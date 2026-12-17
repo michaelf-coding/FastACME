@@ -211,7 +211,7 @@ namespace PKISharp.WACS.Configuration.Settings
             if (VersionService.DotNetTool && settings.Directory?.Exists == true)
             {
                 // Installed as a tool the settings are loaded from a shared location
-                // instead of the program folder, so verify who controls it first.
+                // instead of the program folder, which has to pass the owner check.
                 try
                 {
                     _folderHelpers.EnsureTrustedOwner(settings.Directory, "settings");

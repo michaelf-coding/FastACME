@@ -67,7 +67,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
             try
             {
                 // Names taken from the certificate are reduced to a single file
-                // name component, so they cannot refer to another folder.
+                // name component.
                 var name = string.IsNullOrEmpty(_name) ?
                         ExternalValue.ToFileName(
                             input.CommonName?.Host.Punycode ??

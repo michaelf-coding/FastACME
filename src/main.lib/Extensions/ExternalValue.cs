@@ -8,7 +8,7 @@ namespace PKISharp.WACS.Extensions
     /// <summary>
     /// Validation and normalisation for values that originate outside the local
     /// configuration, such as ACME server responses, DNS answers and certificate
-    /// contents, before they are used in file paths or on command lines.
+    /// contents.
     /// </summary>
     public static partial class ExternalValue
     {
@@ -40,10 +40,9 @@ namespace PKISharp.WACS.Extensions
             DnsNameRegex().IsMatch(value);
 
         /// <summary>
-        /// Convert a value to a string that is safe to use as a single file name
-        /// component. Directory separators and control characters are removed, so
-        /// the result can never refer to a location outside of the folder that it
-        /// is combined with. The wildcard character is replaced by an underscore.
+        /// Convert a value to a single file name component. Directory separators
+        /// and control characters are removed. The wildcard character is replaced
+        /// by an underscore.
         /// </summary>
         /// <param name="value"></param>
         /// <returns></returns>

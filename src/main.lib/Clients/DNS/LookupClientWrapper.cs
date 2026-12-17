@@ -205,8 +205,7 @@ namespace PKISharp.WACS.Clients.DNS
                 var idn = new IdnMapping();
                 canonicalName = canonicalName.ToLowerInvariant().Trim().TrimEnd('.');
                 canonicalName = idn.GetAscii(canonicalName);
-                // The target is handed to validation plugins and scripts, so only
-                // accept names that consist of regular host name characters.
+                // Only accept targets that are regular DNS names.
                 if (!ExternalValue.IsDnsName(canonicalName))
                 {
                     throw new InvalidOperationException($"CNAME for {host} at {IpAddress} does not point to a valid DNS name.");

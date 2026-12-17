@@ -59,7 +59,7 @@ namespace PKISharp.WACS.Configuration.Settings
 
         /// <summary>
         /// Test if a path is located under the folder for application data that is
-        /// shared by all users. On Windows any local account can create folders there.
+        /// shared by all users.
         /// </summary>
         /// <param name="path"></param>
         /// <returns></returns>
@@ -76,11 +76,8 @@ namespace PKISharp.WACS.Configuration.Settings
         }
 
         /// <summary>
-        /// The owner of a folder can always change its access rules. A folder in a
-        /// shared location, such as the default one under ProgramData, may have been
-        /// created by any local account before the program ran for the first time.
-        /// Configuration, keys and plugins may only be used from such a folder when
-        /// it is owned by the current user or by an administrative principal.
+        /// Require that an existing folder in a shared location is owned by the
+        /// current user or by an administrative principal.
         /// </summary>
         /// <param name="di"></param>
         /// <param name="label"></param>
@@ -98,8 +95,7 @@ namespace PKISharp.WACS.Configuration.Settings
             {
                 throw new InvalidOperationException(
                     $"The {label} folder {di.FullName} is owned by {DescribeAccount(owner)}, which is not the current user, " +
-                    $"SYSTEM or the Administrators group. The folder may have been created by another account to control " +
-                    $"the configuration of this program. Review its contents and change the owner, or remove the folder, " +
+                    $"SYSTEM or the Administrators group. Review its contents and change the owner, or remove the folder, " +
                     $"before running the program again.");
             }
 

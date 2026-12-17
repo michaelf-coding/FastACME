@@ -145,9 +145,8 @@ namespace PKISharp.WACS.Clients.Acme
         }
 
         /// <summary>
-        /// Challenge tokens are used to build file paths, URLs and script arguments.
-        /// RFC 8555 section 8 restricts them to the base64url alphabet, so anything
-        /// else is rejected before the challenge is handed to a validation plugin.
+        /// RFC 8555 section 8 restricts challenge tokens to the base64url alphabet.
+        /// Anything else is rejected before the challenge is handed to a validation plugin.
         /// </summary>
         /// <param name="auth"></param>
         /// <param name="challengeType"></param>
