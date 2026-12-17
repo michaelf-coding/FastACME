@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Configuration.Arguments;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Services;
 using System;
 using System.IO;
@@ -42,7 +43,12 @@ namespace PKISharp.WACS.Configuration.Settings
             Uri? defaultBaseUri;
             try
             {
-                defaultBaseUri = ChooseBaseUri(_globalSettings);
+                defaultBaseUri = ChooseBaseUri(_globalSettings, _arguments);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _log.Error(ex.Message);
+                return;
             }
             catch (Exception ex)
             {
@@ -229,42 +235,26 @@ namespace PKISharp.WACS.Configuration.Settings
         /// Choose the base URI based on command line options and/or global settings defaults
         /// </summary>
         /// <returns></returns>
-        /// <exception cref="Exception"></exception>
-        private Uri ChooseBaseUri(InheritSettings settings)
+        /// <exception cref="InvalidOperationException">The selected endpoint is missing or invalid.</exception>
+        internal static Uri ChooseBaseUri(InheritSettings settings, MainArguments arguments)
         {
-            if (!string.IsNullOrWhiteSpace(_arguments?.BaseUri))
+            if (!string.IsNullOrWhiteSpace(arguments.BaseUri))
             {
-                try
-                {
-                    return new Uri(_arguments.BaseUri);
-                } 
-                catch (Exception ex)
-                {
-                    _log.Error(ex, "Invalid --baseuri specified");
-                    throw;
-                }
+                return Uri.TryCreate(arguments.BaseUri, UriKind.Absolute, out var explicitUri) && IsEndpoint(explicitUri)
+                    ? explicitUri
+                    : throw new InvalidOperationException("Invalid --baseuri. Specify an absolute HTTP or HTTPS endpoint.");
             }
-            if (_arguments?.Test ?? false)
-            {
-                if (settings.Acme.DefaultBaseUriTest?.IsAbsoluteUri ?? false)
-                {
-                    return settings.Acme.DefaultBaseUriTest;
-                } 
-                else
-                {
-                    _log.Warning("Setting Acme.DefaultBaseUriTest is unspecified or invalid, fallback to Acme.DefaultBaseUri");
-                }
-            }
-            if (settings.Acme.DefaultBaseUri?.IsAbsoluteUri ?? false)
-            {
-                return settings.Acme.DefaultBaseUri;
-            }
-            else
-            {
-                _log.Error("Setting Acme.DefaultBaseUri is unspecified or invalid, please specify a valid absolute URI");
-                throw new Exception();
-            }
-        }
 
+            var selected = arguments.Test ? settings.Acme.DefaultBaseUriTest : settings.Acme.DefaultBaseUri;
+            if (selected == null || !IsEndpoint(selected))
+            {
+                var key = arguments.Test ? "Acme.DefaultBaseUriTest" : "Acme.DefaultBaseUri";
+                throw new InvalidOperationException($"Set {key} to an absolute HTTP or HTTPS endpoint before continuing.");
+            }
+            return selected;
+
+            static bool IsEndpoint(Uri uri) => uri.IsAbsoluteUri &&
+                (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) && uri.Host.Length > 0;
+        }
     }
 }
