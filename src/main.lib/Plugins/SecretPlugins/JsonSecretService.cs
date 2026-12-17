@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Extensions;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
 using System;
@@ -116,7 +117,7 @@ namespace PKISharp.WACS.Plugins.SecretPlugins
                 var newData = JsonSerializer.Serialize(_secrets, wacsJson.CredentialEntryCollection);
                 if (newData != null)
                 {
-                    await _file.SafeWrite(newData);
+                    await _file.SafeWrite(newData, ownerOnly: true);
                 }
             }
         }

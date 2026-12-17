@@ -1,4 +1,5 @@
-﻿using Org.BouncyCastle.Asn1;
+﻿// Modified by the FastACME project from simple-acme.
+using Org.BouncyCastle.Asn1;
 using Org.BouncyCastle.Asn1.Pkcs;
 using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Crypto;
@@ -107,7 +108,7 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
         private async Task SaveToCache(string cachePath)
         {
             var rawData = _psFactory.Create(_cacheData);
-            await FileInfoExtensions.SafeWrite(cachePath, rawData.DiskValue(_settings.Security.EncryptConfig));
+            await FileInfoExtensions.SafeWrite(cachePath, rawData.DiskValue(_settings.Security.EncryptConfig), ownerOnly: true);
         }
 
         public abstract string GetSignatureAlgorithm();

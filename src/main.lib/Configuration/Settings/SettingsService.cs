@@ -102,7 +102,7 @@ namespace PKISharp.WACS.Configuration.Settings
             }
             try
             {
-                _folderHelpers.EnsureFolderExists(ret.Client.ConfigRoot, "global configuration", true);
+                _folderHelpers.EnsureFolderExists(ret.Client.ConfigRoot, "global configuration", true, true);
             }
             catch (Exception ex)
             {
@@ -128,7 +128,7 @@ namespace PKISharp.WACS.Configuration.Settings
             var settings = LoadServerSettings(_globalSettings);
             if (settings != null)
             {
-                _folderHelpers.EnsureFolderExists(settings.Client.ConfigRoot, "global configuration", true);
+                _folderHelpers.EnsureFolderExists(settings.Client.ConfigRoot, "global configuration", true, true);
             }
             else
             {
@@ -202,6 +202,20 @@ namespace PKISharp.WACS.Configuration.Settings
         private FileInfo? EnsureGlobalSettingsFile()
         {
             var settings = new FileInfo(Path.Combine(VersionService.SettingsPath, _fileName));
+            if (VersionService.DotNetTool && settings.Directory?.Exists == true)
+            {
+                // Installed as a tool the settings are loaded from a shared location
+                // instead of the program folder, so verify who controls it first.
+                try
+                {
+                    _folderHelpers.EnsureTrustedOwner(settings.Directory, "settings");
+                }
+                catch (Exception ex)
+                {
+                    _log.Error(ex.Message);
+                    return null;
+                }
+            }
             if (!settings.Exists)
             {
                 var settingsTemplate = new FileInfo(Path.Combine(VersionService.ResourcePath, TemplateName));

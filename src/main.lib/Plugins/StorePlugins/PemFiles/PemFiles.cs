@@ -157,7 +157,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
                     }
                     if (!string.IsNullOrEmpty(pkPem))
                     {
-                        await FileInfoExtensions.SafeWrite(Path.Combine(_path, $"{name}-key.pem"), pkPem);
+                        await FileInfoExtensions.SafeWrite(Path.Combine(_path, $"{name}-key.pem"), pkPem, ownerOnly: true);
                     }
                     else
                     {

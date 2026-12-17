@@ -1,4 +1,5 @@
-﻿using Org.BouncyCastle.Security;
+﻿// Modified by the FastACME project from simple-acme.
+using Org.BouncyCastle.Security;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Services;
 using System.IO;
@@ -41,7 +42,8 @@ namespace PKISharp.WACS.Extensions
         public static async Task<FileInfo> PfxSave(this ICertificateInfo ci, string path, string? password = null)
         {
             var fi = new FileInfo(path);
-            using var fs = fi.Open(FileMode.Create);
+            // The archive can contain the private key
+            using var fs = FileInfoExtensions.CreateFile(fi.FullName, ownerOnly: true);
             using var stream = PfxStream(ci, password);
             await stream.CopyToAsync(fs);
             await fs.FlushAsync();
