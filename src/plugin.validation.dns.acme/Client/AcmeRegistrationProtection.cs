@@ -13,10 +13,22 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
     internal record StoredRegistration(string RegistrationSafe);
 
+    /// <summary>
+    /// A temporary registration file was found that cannot be resolved automatically.
+    /// </summary>
+    internal sealed class UnfinishedRegistrationWriteException(string file) :
+        IOException("Unfinished acme-dns registration write.")
+    {
+        public string File { get; } = file;
+    }
+
     public sealed class AcmeRegistrationProtection(ISettings settings, ProtectedStringFactory protection) : IPluginDataProtection
     {
         private string Shared => Path.Combine(settings.Client.ConfigRoot, "acme-dns");
         private string Legacy => Path.Combine(settings.Client.ConfigurationPath, "acme-dns");
+
+        // A temporary file this recent may belong to a writer in another process.
+        internal static readonly TimeSpan StaleWriteAge = TimeSpan.FromMinutes(1);
 
         internal string FileForDomain(Uri endpoint, string domain)
         {
@@ -39,13 +51,24 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 foreach (var folder in Directory.EnumerateDirectories(root, "*", options))
                 {
                     // An interrupted move can leave only the temporary file behind.
-                    foreach (var file in Directory.GetFiles(folder, "*.json*", options))
+                    // Resolve those first so that a recovered registration is rewritten too.
+                    foreach (var file in Directory.GetFiles(folder, "*.json.*", options))
                     {
                         if (file.EndsWith(".json.new", StringComparison.OrdinalIgnoreCase) ||
                             file.EndsWith(".json.previous", StringComparison.OrdinalIgnoreCase))
                         {
-                            throw new InvalidDataException($"Unfinished acme-dns registration write for {Path.GetFileName(file)}.");
+                            try
+                            {
+                                await Recover(file[..file.LastIndexOf('.')]);
+                            }
+                            catch (UnfinishedRegistrationWriteException)
+                            {
+                                throw new InvalidDataException($"Unfinished acme-dns registration write for {Path.GetFileName(file)}.");
+                            }
                         }
+                    }
+                    foreach (var file in Directory.GetFiles(folder, "*.json*", options))
+                    {
                         if (!file.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                         {
                             continue;
@@ -63,12 +86,55 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             }
         }
 
+        /// <summary>
+        /// Resolve a temporary file left behind by an interrupted write, or throw
+        /// when the state of the registration cannot be established.
+        /// </summary>
+        private async Task Recover(string file)
+        {
+            var previous = file + ".previous";
+            if (File.Exists(previous))
+            {
+                throw new UnfinishedRegistrationWriteException(previous);
+            }
+            var temporary = file + ".new";
+            if (!File.Exists(temporary))
+            {
+                return;
+            }
+            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(temporary) < StaleWriteAge)
+            {
+                throw new UnfinishedRegistrationWriteException(temporary);
+            }
+            if (File.Exists(file))
+            {
+                // The move into place is atomic, so the registration is complete and
+                // the temporary file is the remainder of an interrupted rewrite.
+                File.Delete(temporary);
+                return;
+            }
+            // An interrupted first save. Keep the issued credentials only if the
+            // temporary file is complete and in the format that Write produces.
+            try
+            {
+                var stored = JsonSerializer.Deserialize(await File.ReadAllTextAsync(temporary), AcmeJson.Default.StoredRegistration);
+                if (stored?.RegistrationSafe == null ||
+                    protection.Parse(stored.RegistrationSafe) is not { Error: false, Value: { } json })
+                {
+                    throw new InvalidDataException();
+                }
+                RegisterResponse.Parse(json);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            {
+                throw new UnfinishedRegistrationWriteException(temporary);
+            }
+            File.Move(temporary, file, overwrite: false);
+        }
+
         internal async Task<RegisterResponse?> Read(string file, bool rewrite = false)
         {
-            if (File.Exists(file + ".new") || File.Exists(file + ".previous"))
-            {
-                throw new IOException("Unfinished acme-dns registration write.");
-            }
+            await Recover(file);
             string original;
             try
             {

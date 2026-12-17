@@ -51,6 +51,56 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             var store = new AcmeRegistrationProtection(context.Settings, context.Protection);
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => store.Encrypt());
             Assert.AreEqual(AcmeDnsTestContext.Registration, await File.ReadAllTextAsync(file + suffix));
+            Assert.Contains(file + suffix, string.Join(" ", context.Log.Errors));
+
+            // Age alone does not make an unverifiable file safe to use or remove.
+            File.SetLastWriteTimeUtc(file + suffix, DateTime.UtcNow.AddHours(-1));
+            Assert.IsFalse(await context.Client(Server).EnsureRegistration("example.com", true));
+            Assert.IsNull(context.Handler.RequestUri);
+            Assert.AreEqual(AcmeDnsTestContext.Registration, await File.ReadAllTextAsync(file + suffix));
+        }
+
+        [TestMethod]
+        public async Task StaleTemporaryFileFromInterruptedRewriteIsRemoved()
+        {
+            using var context = new AcmeDnsTestContext();
+            var file = await context.WriteRegistration(Server);
+            Assert.IsTrue(await context.Client(Server).Update("example.com", "token"));
+            var stored = await File.ReadAllTextAsync(file);
+            await File.WriteAllTextAsync(file + ".new", "{\"Registration");
+
+            // A recent temporary file may belong to another process.
+            Assert.IsFalse(await context.Client(Server).Update("example.com", "token"));
+            Assert.IsTrue(File.Exists(file + ".new"));
+
+            File.SetLastWriteTimeUtc(file + ".new", DateTime.UtcNow - AcmeRegistrationProtection.StaleWriteAge - TimeSpan.FromSeconds(5));
+            Assert.IsTrue(await context.Client(Server).Update("example.com", "token"));
+            Assert.IsFalse(File.Exists(file + ".new"));
+            Assert.AreEqual(stored, await File.ReadAllTextAsync(file));
+        }
+
+        [TestMethod]
+        public async Task InterruptedFirstSaveIsCompletedOnlyWhenTheTemporaryFileIsValid()
+        {
+            using var context = new AcmeDnsTestContext();
+            var file = await context.WriteRegistration(Server);
+            Assert.IsTrue(await context.Client(Server).Update("example.com", "token"));
+            var stored = await File.ReadAllTextAsync(file);
+            File.Move(file, file + ".new");
+            File.SetLastWriteTimeUtc(file + ".new", DateTime.UtcNow.AddHours(-1));
+
+            var store = new AcmeRegistrationProtection(context.Settings, context.Protection);
+            await store.Encrypt();
+            Assert.IsFalse(File.Exists(file + ".new"));
+            Assert.AreEqual(AcmeDnsTestContext.Registration, context.Protection.Parse(await ReadProtectedValue(file)).Value);
+            Assert.IsTrue(await context.Client(Server).Update("example.com", "token"));
+
+            File.Move(file, file + ".new");
+            await File.WriteAllTextAsync(file + ".new", stored[..(stored.Length / 2)]);
+            File.SetLastWriteTimeUtc(file + ".new", DateTime.UtcNow.AddHours(-1));
+            Assert.IsFalse(await context.Client(Server).Update("example.com", "token"));
+            Assert.IsFalse(File.Exists(file));
+            Assert.IsTrue(File.Exists(file + ".new"));
         }
 
         [TestMethod]
