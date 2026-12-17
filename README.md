@@ -9,7 +9,7 @@
 FastACME is an ACME client for Let's Encrypt and other RFC 8555 certificate authorities.<br>
 It reads hostnames from IIS, from a list you enter or from an existing certificate signing request. The command is `wacs`.
 
-[![Release candidate 2.5.0-rc.1](https://img.shields.io/badge/release-2.5.0--rc.1-f59e0b)](docs/release-checks.md)
+[![Release 2.5.0](https://img.shields.io/badge/release-2.5.0-22c55e)](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512bd4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![Platforms: Windows and Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-0ea5e9)](docs/getting-started.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-22c55e)](LICENSE)
@@ -21,7 +21,7 @@ It reads hostnames from IIS, from a list you enter or from an existing certifica
 </div>
 
 > [!NOTE]
-> **[Release candidate 2.5.0-rc.1](docs/release-checks.md)** is available for evaluation from source. Live provider writes, issuance and unattended renewal still need staging verification. Use a disposable name and a separate configuration.
+> **[FastACME 2.5.0](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0)** is the first stable release. Download it for Windows or Linux from the release page, or build it from source. Run a staging order with a separate configuration before you move existing renewals to FastACME.
 
 ## Highlights
 
@@ -34,7 +34,18 @@ It reads hostnames from IIS, from a list you enter or from an existing certifica
 
 ## Quick start on Windows
 
-Install Git and the .NET 10 SDK. On a clean test machine, run these commands in PowerShell. If FastACME is already installed, [check the active settings](docs/getting-started.md#inspect-the-menu) first.
+Download `FastACME.v2.5.0.win-x64.pluggable.zip` and `SHA256SUMS.txt` from the [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0). On a clean test machine, run these commands in PowerShell from the download folder. If FastACME is already installed, [check the active settings](docs/getting-started.md#inspect-the-menu) first.
+
+```powershell
+(Get-FileHash .\FastACME.v2.5.0.win-x64.pluggable.zip -Algorithm SHA256).Hash
+Expand-Archive .\FastACME.v2.5.0.win-x64.pluggable.zip -DestinationPath .\FastACME
+Set-Location .\FastACME
+.\wacs.exe --test --notaskscheduler
+```
+
+Compare the hash with the matching line in `SHA256SUMS.txt`. The [download list](docs/release-checks.md#downloads) describes the other archives.
+
+To build from source instead, install Git and the .NET 10 SDK and run these commands.
 
 ```powershell
 git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
@@ -69,7 +80,7 @@ To build the client on Linux, follow [Build on Linux](docs/getting-started.md#bu
   </tr>
 </table>
 
-The images show output of the 2.5.0-rc.1 client on Linux, rendered in a terminal frame. On Windows the menus also list IIS sources and a scheduled task in place of the cron job.
+The images show output of the 2.5.0 release candidate on Linux, rendered in a terminal frame. On Windows the menus also list IIS sources and a scheduled task in place of the cron job.
 
 ## DNS-01 providers
 
@@ -96,7 +107,7 @@ Read [the migration checklist](DNS-01.md#moving-an-existing-renewal) before poin
 | [DNS-01 operations](DNS-01.md) | Provider requirements, resolver policy, stored credentials and migration |
 | [Renewals](docs/renewals.md) | Inspecting, scheduling, switching over and rolling back |
 | [Troubleshooting](docs/troubleshooting.md) | Startup, permissions and DNS validation |
-| [Release verification](docs/release-checks.md) | Reproducing the build and the acceptance checks for 2.5.0-rc.1 |
+| [Release verification](docs/release-checks.md) | Downloads, checksums, reproducing the build and the acceptance checks for 2.5.0 |
 
 ## Project
 

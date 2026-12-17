@@ -1,99 +1,57 @@
-﻿# Clear previous build results
-ClearFolders
+﻿# Modified by the FastACME project from simple-acme.
+# Publishes the client and plugins to out/publish and packs the tool package.
 
-# Write metadata
-$yaml = "releasename: $env:APPVEYOR_REPO_TAG_NAME
-releasetag: $env:APPVEYOR_REPO_TAG_NAME
-releasebuild: $env:APPVEYOR_BUILD_VERSION
-commit: $env:APPVEYOR_REPO_COMMIT"
-Set-Content -Path "$($Out)build.yml" -Value $yaml
+Reset-Folder $Publish
+Reset-Folder $Out
+Reset-Folder $Temp
 
-# Restore NuGet packages
-& dotnet restore $Root\src\main\wacs.csproj
+Status "Restore $MainProject"
+Invoke-Native "dotnet restore" { dotnet restore $MainProject }
 
-# Clean solution
-if ($Clean) {
-	foreach ($platform in $platforms) 
-	{
-		foreach ($config in $configs) 
-		{
-			Status "Clean $platform $config..."
-			& dotnet clean $Root\src\main\wacs.csproj -c $release -r $arch /p:SelfContained=true
-		}
-	}
-}
-
-# Build regular releases
-foreach ($platform in $platforms) 
-{
-	foreach ($config in $configs) 
-	{
-		Status "Publish $platform $config..."
-
-		$extra = ""
+# Self-contained client for each configuration and platform
+foreach ($platform in $Platforms) {
+	foreach ($config in $Configs) {
+		Status "Publish $platform $config"
+		$target = Join-Path $Publish "$config/$platform"
+		$arguments = @("publish", $MainProject, "-c", $config, "-r", $platform, "--self-contained", "-o", $target)
 		if ($config.EndsWith("Trimmed")) {
-			$extra = "/p:warninglevel=0"
+			$arguments += "/p:WarningLevel=0"
 		}
-		& dotnet publish $Root\src\main\wacs.csproj -c $config -r $platform --self-contained $extra
-		if (-not $?)
-		{
-			Pop-Location
-			throw "The dotnet publish process returned an error code."
-		}
+		Invoke-Native "dotnet publish $platform $config" { dotnet @arguments }
 	}
 }
 
-# Build plugins
-if ($BuildPlugins) {
-	Status "Build reference project..."
+# External plugins. Each archive holds only the libraries that the
+# client does not already ship.
+if (-not $SkipPlugins) {
+	Status "Publish reference library"
+	$referenceDir = Join-Path $Publish "reference"
+	$libProject = Join-Path $Root "src/main.lib/wacs.lib.csproj"
+	Invoke-Native "dotnet publish wacs.lib" { dotnet publish $libProject -c Release -r win-x64 -o $referenceDir }
+	$referenceFiles = (Get-ChildItem $referenceDir).Name
 
-	& dotnet publish $Root\src\main.lib\wacs.lib.csproj -c Release -r "win-x64"
-	$referenceDir = BuildPath "$Root\src\main.lib\bin\Release\$NetVersion\win-x64\Publish"
-	$referenceFiles = (Get-ChildItem $ReferenceDir).Name
-	if (-not $?)
-	{
-		Pop-Location
-		throw "The dotnet publish process returned an error code."
+	$pluginFolders = Get-ChildItem (Join-Path $Root "src") -Directory -Filter "plugin.*" |
+		Where-Object { -not ($_.Name -like "*.common.*") -and -not ($_.Name -like "*.reference") }
+
+	$plugins = @()
+	foreach ($folder in $pluginFolders) {
+		Status "Publish $($folder.Name)"
+		$project = Join-Path $folder.FullName "wacs.$($folder.Name.Replace('plugin.', '')).csproj"
+		$pluginDir = Join-Path $Publish "plugins/$($folder.Name)"
+		Invoke-Native "dotnet publish $($folder.Name)" { dotnet publish $project -c Release -o $pluginDir }
+		$files = (Get-ChildItem $pluginDir -Filter *.dll).Name | Where-Object { -not ($referenceFiles -contains $_) }
+		Write-Host "Detected files: $files" -ForegroundColor Green
+		$plugins += [pscustomobject]@{ Name = $folder.Name; Folder = $pluginDir; Files = @($files) }
 	}
-
-	# Detect all plugins
-	$pluginFolders = (Get-ChildItem $Root\src\ plugin.*).Name
-	$plugins = $pluginFolders | `
-		Where-Object { -not ($_ -like "*.common.*") } | `
-		Where-Object { -not ($_ -like "*.reference") } | `
-		ForEach-Object { @{ Name = $_; Files = @(); Folder = "" } } | `
-		Select-Object -First $BuildPluginsCount
-
-	foreach ($plugin in $plugins) 
-	{
-		Status "Publish $($plugin.Name)..."
-
-		$project = $plugin.Name.Replace("plugin.", "")
-		& dotnet publish $Root\src\$($plugin.Name)\wacs.$project.csproj -c "Release"
-		if (-not $?)
-		{
-			Pop-Location
-			throw "The dotnet publish process returned an error code."
-		}
-		$pluginDir = BuildPath "$Root\src\$($plugin.Name)\bin\Release\$NetVersion\publish"
-		$pluginFiles = (Get-ChildItem $pluginDir *.dll).Name
-		$plugin.Files = $pluginFiles | Where-Object { -not ($referenceFiles -contains $_) }
-		$plugin.Folder = $pluginDir
-		Write-Host "Detected files: " $plugin.Files -ForegroundColor Green
-	}
-
-	# Save plugin metadata for create-artifacts script
-	Export-CliXml -InputObject $plugins -Path $Root\out\plugins.xml
+	Export-CliXml -InputObject $plugins -Path (Join-Path $Publish "plugins.xml")
 }
 
-# Build Nuget packages
-if ($BuildNuget) {	
-	Status "Publish NuGet..."
-	# simple-acme
-	& dotnet pack $Root\src\main\wacs.csproj -c "Release" /p:PublishSingleFile=false /p:PublishReadyToRun=false /p:RuntimeIdentifiers=
-	# win-acme
-	SimpleToWin $Root\src\main
-	& dotnet pack $Root\src\main\wacs.csproj -c "Release" /p:PublishSingleFile=false /p:PublishReadyToRun=false /p:RuntimeIdentifiers=
+# .NET tool package
+if (-not $SkipNuGet) {
+	Status "Pack .NET tool"
+	Invoke-Native "dotnet pack" {
+		dotnet pack $MainProject -c Release -o $Out /p:PublishSingleFile=false /p:PublishReadyToRun=false /p:RuntimeIdentifiers=
+	}
 }
 
-Status "Build complete!"
+Status "Build complete"

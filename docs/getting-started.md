@@ -6,6 +6,8 @@ Use a separate directory and a non-production test name. You can explore the men
 
 ## Build the client
 
+To use a prebuilt client instead, download and verify a `pluggable` archive as described in [downloads](release-checks.md#downloads), extract it to a new directory and continue with [Inspect the menu](#inspect-the-menu).
+
 Install Git and the .NET 10 SDK. In PowerShell, run the following commands.
 
 ```powershell
@@ -68,6 +70,8 @@ robocopy src\plugin.validation.dns.route53\bin\publish src\main\bin\Release\net1
 ```
 
 The `robocopy` switches skip files that already exist, so the client's own libraries are left untouched. An exit code below 8 means the copy succeeded. Use `wacs.validation.dns.googledns.csproj` or `wacs.validation.dns.godaddy.csproj` in the matching project directory for the other providers.
+
+With a downloaded pluggable client, extract `plugin.validation.dns.route53.v2.5.0.zip` into the client directory instead. Plugin archives contain only the libraries that the client does not already include.
 
 Start the client again and choose **M**. After you select a source, the provider appears in the validation list.
 

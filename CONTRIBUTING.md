@@ -13,3 +13,12 @@ dotnet test src/main.test/wacs.test.csproj --filter "FullyQualifiedName~Validati
 For endpoint changes, use `--filter "FullyQualifiedName~AcmeEndpointTests"`. External script suites and public DNS lookups have separate environment requirements. State exactly which tests you ran. For provider changes, cover concurrent values, failed acknowledgments and cleanup.
 
 Use [FastACME issues](https://github.com/michaelf-coding/FastACME/issues/new/choose) for non-sensitive defects. Never include live credentials, private records or raw configuration in a report. Follow [SECURITY.md](SECURITY.md) for confidential matters.
+
+## Releases
+
+1. Set `<Version>` in `src/main/wacs.csproj` to the new version, for example `2.5.1`. Keep `AssemblyVersion` and `FileVersion` on the matching four-part number.
+2. Add release notes at `docs/release-notes/<version>.md` and update the version references in the README and `docs/release-checks.md`.
+3. Merge the change to `main` and wait for the unit tests to pass.
+4. Push the tag `v<version>` on that commit. The [release workflow](.github/workflows/release.yml) runs the tests, builds every archive, verifies the checksums and publishes the GitHub release with the notes file. A version with a suffix such as `-rc.1` is published as a prerelease.
+
+The workflow stops if the tag does not match the project version or the notes file is missing. To rebuild an existing tag, run the workflow manually with that tag. It replaces the files attached to the release and leaves the notes unchanged.

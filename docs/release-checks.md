@@ -1,15 +1,48 @@
-# FastACME 2.5.0-rc.1 verification
+# FastACME 2.5.0 verification
 
-[FastACME](../README.md) / Release candidate
+[FastACME](../README.md) / Release verification
 
-This is a source release for staging evaluation. It includes changes to provider writes, cleanup, credential storage, resolver behavior and endpoint selection. The command remains `wacs`. The executable's numeric file version is 2.5.0.0. Its informational version identifies the release candidate.
+FastACME 2.5.0 is published as prebuilt archives for Windows and Linux and as source. The command remains `wacs`. The executable's numeric file version is 2.5.0.0.
+
+## Downloads
+
+The [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0) lists these archives. Each client archive contains a self-contained executable, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
+
+| Archive | Contents |
+| --- | --- |
+| `FastACME.v2.5.0.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
+| `FastACME.v2.5.0.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
+| `plugin.<type>.<name>.v2.5.0.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
+| `gnutls.v2.5.0.x64.zip` | Native GnuTLS libraries for FTPS with the FTP validation plugin on 64-bit Windows. |
+| `FastACME.2.5.0.nupkg` | The client as a .NET tool package. |
+| `SHA256SUMS.txt` | SHA-256 checksums of every other file in the release. |
+
+`<platform>` is one of `win-x64`, `win-x86`, `win-arm64`, `linux-x64` and `linux-arm64`.
+
+## Verify a download
+
+The archives are not code-signed. Compare each download with `SHA256SUMS.txt` before extracting it.
+
+On Linux, run the check from the download directory. `--ignore-missing` skips the files you did not download.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS.txt
+```
+
+On Windows, compare the output of this command with the line for the same file in `SHA256SUMS.txt`.
+
+```powershell
+(Get-FileHash .\FastACME.v2.5.0.win-x64.pluggable.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+```
+
+The [release workflow](../.github/workflows/release.yml) builds the archives on GitHub-hosted runners from the tagged commit and verifies the checksums before publishing.
 
 ## Reproduce the build
 
 Use a short directory on Windows with Git and a .NET SDK that supports .NET 10. Clone the tag with its pinned submodules. An automatically generated source archive can omit submodule contents.
 
 ```powershell
-git -c core.longpaths=true clone --branch v2.5.0-rc.1 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+git -c core.longpaths=true clone --branch v2.5.0 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 Set-Location FastACME
 git rev-parse HEAD
 git -c core.longpaths=true submodule status
@@ -19,9 +52,17 @@ dotnet test src/main.test/wacs.test.csproj --filter "FullyQualifiedName!~Install
 
 Record the resolved commit and the submodule revisions. The filter excludes script suites and public DNS fixtures. Run public lookups separately with `--filter "FullyQualifiedName~When_resolving_name_servers"`. Review any failures against the current public DNS answers. Run script integration tests only in an isolated environment where those fixtures can execute safely.
 
+To produce the release archives, run the build script with PowerShell 7 from the repository root. It writes the archives and `SHA256SUMS.txt` to `out/release`.
+
+```powershell
+pwsh ./build/build.ps1
+```
+
+Pass `-Platforms` and `-Configs` to build a subset, for example `-Platforms win-x64 -Configs Release`. `-SkipPlugins` and `-SkipNuGet` leave out the plugin archives and the tool package. The executables are not bit-for-bit reproducible, so compare behavior and the reported version rather than checksums.
+
 ## Acceptance checks
 
-Use synthetic identities, a dedicated test configuration, a disposable zone and a staging CA. Track each result as passed, failed or untested. Record the platform, provider version, expected result, actual result and sanitized evidence.
+Run these checks in your own environment before production use. Use synthetic identities, a dedicated test configuration, a disposable zone and a staging CA. Track each result as passed, failed or untested. Record the platform, provider version, expected result, actual result and sanitized evidence.
 
 | Area | Check | Expected outcome |
 | --- | --- | --- |
@@ -32,6 +73,6 @@ Use synthetic identities, a dedicated test configuration, a disposable zone and 
 | Resolver | Exercise a valid alias, a cycle, a delegated subdomain, split TXT strings and an unavailable authoritative server. | Resolution terminates predictably and matches complete record values. Missing evidence stops submission by default. |
 | Lifecycle | Complete a test order, check the installed certificate and run a due renewal under the scheduled identity. | The intended binding serves the replacement certificate, temporary records are accounted for and exactly one scheduled job owns the renewal. |
 
-## Limits before production use
+## Limits
 
 Provider simulations cannot verify account permissions, real propagation or service reloads. An uncertain provider response may require manual reconciliation. GoDaddy legacy cleanup is manual when other TXT values share the challenge name. Windows event log registration may require administrator access. Validate the [rollback steps](renewals.md#switch-over-or-roll-back) before replacing an existing client. Keep production keys, raw logs and customer identifiers out of reports.
