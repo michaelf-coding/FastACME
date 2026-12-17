@@ -1,6 +1,6 @@
 # DNS-01 operations and upgrade notes
 
-This document covers the FastACME development branch. Test each combination of plugin, account permissions, resolver and scheduled identity against a staging CA before using it for production renewals.
+This document covers FastACME 2.5. Test each combination of plugin, account permissions, resolver and scheduled identity against a staging CA before using it for production renewals.
 
 ## Moving an existing renewal
 

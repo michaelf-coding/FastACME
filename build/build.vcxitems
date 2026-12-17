@@ -16,22 +16,7 @@
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)01-helpers.ps1" />
     <None Include="$(MSBuildThisFileDirectory)02-build.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)04-gather-signingbundle.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)06-prepare-release.ps1" />
     <None Include="$(MSBuildThisFileDirectory)03-create-artifacts.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)05-self-sign.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)07-github.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)09-nuget.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)08-docs.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)10-chocolatey.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)11-winget.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)appveyor-local.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)codesigning.pfx" />
-    <None Include="$(MSBuildThisFileDirectory)environment-local.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)publish-local.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)release.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)run.sh" />
-    <None Include="$(MSBuildThisFileDirectory)tool.ps1" />
-    <None Include="$(MSBuildThisFileDirectory)win-acme.ps1" />
+    <None Include="$(MSBuildThisFileDirectory)build.ps1" />
   </ItemGroup>
 </Project>

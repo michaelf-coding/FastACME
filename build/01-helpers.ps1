@@ -1,135 +1,68 @@
-function BuildPath
-{
-	param($path)
-	if (!(Test-Path $path))
-	{
-		# For some reason AppVeyor generates paths like this instead of the above on local systems
-		$path = $path.Replace("\bin\", "\bin\Any CPU\")
-	}
-	return $path
-}
+# Modified by the FastACME project from simple-acme.
+# Shared functions and paths for the build scripts. Dot-sourced by build.ps1.
 
-function ClearFolder
-{
-	param($path)
-	if (Test-Path $path)
-	{
-		Remove-Item $path -Recurse
-	} else {
-		Write-Host "$path not removed"
-	}
-
-}
-
-function EnsureFolder
-{
-	param($path)
-	if (-not (Test-Path $path))
-	{
-		New-Item $path -Type Directory | Out-Null
-	}
-}
-
-function Get-FriendlySize {
-    param($Bytes)
-    $sizes='Bytes,KB,MB,GB,TB,PB,EB,ZB' -split ','
-    for($i=0; ($Bytes -ge 1kb) -and
-        ($i -lt $sizes.Count); $i++) {$Bytes/=1kb}
-    $N=1; if($i -eq 0) {$N=0}
-    "{0:N$($N)} {1}" -f $Bytes, $sizes[$i]
-}
-
-function Get-YamlValue {
-	param($key, $yaml)
-	if ($yaml -match "$($key): ([\S]+)") {
-		if (![string]::IsNullOrWhiteSpace($Matches[1])) {
-			Write-Host "$key $($Matches[1]) detected"
-			return $Matches[1]
-		} else {
-			Write-Host "No $key detected 1"
-			exit
-		}
-	} else {
-		Write-Host "No $key detected 2"
-		exit
-	}
-}
-
-function Compress {
-	param($Dir, $Target)
-	Add-Type -Assembly "system.io.compression.filesystem"
-	[io.compression.zipfile]::CreateFromDirectory($Dir, $Target)
-}
-
-function Decompress {
-	param($Dir, $Target)
-	Add-Type -Assembly "system.io.compression.filesystem"
-	[io.compression.zipfile]::ExtractToDirectory($Target, $Dir)
-}
+Add-Type -Assembly "System.IO.Compression.FileSystem"
 
 function Status {
 	param($Message)
-
 	Write-Host ""
-	Write-Host "------------------------------------"	-ForegroundColor Green
-	Write-Host $Message									-ForegroundColor Green
-	Write-Host "------------------------------------"	-ForegroundColor Green
+	Write-Host "------------------------------------" -ForegroundColor Green
+	Write-Host $Message -ForegroundColor Green
+	Write-Host "------------------------------------" -ForegroundColor Green
 	Write-Host ""
 }
 
-function ClearFolders {
-	EnsureFolder $Temp
-	EnsureFolder $Out
-	EnsureFolder $Final
-	EnsureFolder $Bundle
-	Remove-Item $Temp\* -recurse
-	Remove-Item $Out\* -recurse
-	Remove-Item $Final\* -recurse
-	Remove-Item $Bundle\* -recurse
-}
-
-function SimpleToWin($folder) {
-	
-	# Modify settings file
-	$settings = @("$folder\settings_default.json", "$folder\settings.json", "$folder\settings.linux.json")
-	foreach ($setting in $settings) {
-		if (Test-Path $setting) {
-			$config = Get-Content $setting -Raw | ConvertFrom-Json 
-			$config.Client.ClientName = "win-acme"
-			$config.Acme.DefaultBaseUri = "https://acme.zerossl.com/v2/DV90/"
-			$config.Acme.DefaultBaseUriTest = $null
-			$config.Acme.DefaultBaseUriImport = $null
-			Set-Content $setting ($config | ConvertTo-Json -Depth 10)
-		}
-	}
-
-	# Modify csproj file
-	$csproj = "$folder\wacs.csproj"
-	if (Test-Path $csproj) {
-		$xml = [xml]::new() 
-		$xml.PreserveWhitespace = $true
-		$xml.Load($csproj)
-		$xml.SelectSingleNode("//PackageId").InnerText = "win-acme"
-		$xml.Save($csproj)
+function Invoke-Native {
+	param(
+		[Parameter(Mandatory = $true)] [string] $Description,
+		[Parameter(Mandatory = $true)] [scriptblock] $Command
+	)
+	& $Command
+	if ($LASTEXITCODE -ne 0) {
+		throw "$Description failed with exit code $LASTEXITCODE."
 	}
 }
 
-$Version = $env:APPVEYOR_BUILD_VERSION
-$Configs = $env:Configs.Split()
-$Platforms = $env:Platforms.Split()
-$NetVersion = $env:NetVersion
-$BuildNuget = ($env:NuGet -eq "1")
-$BuildPlugins = ($env:Plugins -eq "1")
-$BuildPluginsCount = $env:PluginsCount
-$Clean = ($env:Clean -eq "1")
-$Root = $env:APPVEYOR_BUILD_FOLDER
-$Temp = "$Root\out\temp\"
-$Out = "$Root\out\unsigned\"
-$Bundle = "$Root\out\bundle\"
-$Final = "$Root\out\signed\"
-
-try {
-	cls
-} catch {
-	# Ignore
+function Reset-Folder {
+	param($Path)
+	if (Test-Path $Path) {
+		Remove-Item $Path -Recurse -Force
+	}
+	New-Item $Path -ItemType Directory | Out-Null
 }
+
+function Compress-Folder {
+	param($Dir, $Target)
+	if (Test-Path $Target) {
+		Remove-Item $Target -Force
+	}
+	[IO.Compression.ZipFile]::CreateFromDirectory($Dir, $Target)
+}
+
+function New-Archive {
+	param($Dir, $Files, $Target)
+	Reset-Folder $Temp
+	foreach ($file in $Files) {
+		Copy-Item (Join-Path $Dir $file) $Temp
+	}
+	Compress-Folder $Temp $Target
+}
+
+function Get-ProjectProperty {
+	param($Project, $Name)
+	[xml] $xml = Get-Content $Project -Raw
+	$node = $xml.SelectSingleNode("//PropertyGroup/$Name")
+	if ($null -eq $node -or [string]::IsNullOrWhiteSpace($node.InnerText)) {
+		throw "Property $Name not found in $Project."
+	}
+	return $node.InnerText.Trim()
+}
+
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$MainProject = Join-Path $Root "src/main/wacs.csproj"
+$Version = Get-ProjectProperty $MainProject "Version"
+$NetVersion = Get-ProjectProperty $MainProject "TargetFramework"
+$Commit = (git -C $Root rev-parse HEAD)
+$Temp = Join-Path $Root "out/temp"
+$Publish = Join-Path $Root "out/publish"
+$Out = Join-Path $Root "out/release"

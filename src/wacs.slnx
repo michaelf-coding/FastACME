@@ -165,7 +165,7 @@
   <Folder Name="/Solution Items/">
     <File Path="../.github/dependabot.yml" />
     <File Path="../.gitignore" />
-    <File Path="../appveyor.yml" />
+    <File Path="../.github/workflows/release.yml" />
   </Folder>
   <Folder Name="/Solution Items/.github/">
     <File Path="../.github/ISSUE_TEMPLATE/bug_report.md" />
