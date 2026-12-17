@@ -11,16 +11,15 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
-    internal sealed class Route53ZoneChanges(IAmazonRoute53 client, ILogService log, string zone, TimeSpan? propagationTimeout = null)
+    internal sealed class Route53ZoneChanges(IAmazonRoute53 client, ILogService log, string zone)
     {
-        /// <summary>
-        /// Maximum time to wait for Route 53 to report a change as synchronised
-        /// </summary>
-        internal static readonly TimeSpan DefaultPropagationTimeout = TimeSpan.FromMinutes(10);
-        private readonly TimeSpan _propagationTimeout = propagationTimeout ?? DefaultPropagationTimeout;
-
         private readonly Dictionary<string, HashSet<string>> _pending = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, HashSet<string>> _added = new(StringComparer.OrdinalIgnoreCase);
+
+        // Route 53 normally reports INSYNC within a minute. A change that stays
+        // PENDING must not block the renewal run indefinitely.
+        internal TimeSpan PropagationTimeout { get; init; } = TimeSpan.FromMinutes(5);
+        internal TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(2);
 
         internal void Add(string name, string token) =>
             ValuesFor(_pending, name.TrimEnd('.')).Add($"\"{token}\"");
@@ -52,11 +51,11 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 change = (await client.GetChangeAsync(request)).ChangeInfo;
                 if (change.Status == ChangeStatus.PENDING)
                 {
-                    if (waited.Elapsed >= _propagationTimeout)
+                    if (waited.Elapsed >= PropagationTimeout)
                     {
-                        throw new TimeoutException($"Route 53 did not confirm propagation in zone {zone} in time.");
+                        throw new TimeoutException($"Route 53 did not confirm propagation in zone {zone} within {PropagationTimeout.TotalSeconds:0} seconds.");
                     }
-                    await Task.Delay(2000);
+                    await Task.Delay(PollInterval);
                 }
             }
             if (change.Status != ChangeStatus.INSYNC)

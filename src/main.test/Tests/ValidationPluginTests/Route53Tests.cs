@@ -45,12 +45,10 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             internal string ZoneId { get; set; } = "zone";
             internal Action? BeforeWrite { get; set; }
             internal bool FailPropagation { get; set; }
-            internal bool OmitId { get; set; }
             internal bool StayPending { get; set; }
             internal int Polls { get; private set; }
+            internal bool OmitId { get; set; }
             internal Route53ZoneChanges Zone => new((IAmazonRoute53)this, new LogService(), ZoneId);
-            internal Route53ZoneChanges ZoneWithTimeout(TimeSpan timeout) =>
-                new((IAmazonRoute53)this, new LogService(), ZoneId, timeout);
 
             internal static FakeRoute53 Create() => (FakeRoute53)Create<IAmazonRoute53, FakeRoute53>();
 
@@ -82,7 +80,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                             Polls++;
                             return Task.FromResult(new GetChangeResponse
                             {
-                                ChangeInfo = new ChangeInfo { Id = change.Id, Status = ChangeStatus.PENDING }
+                                ChangeInfo = new ChangeInfo { Id = "change", Status = ChangeStatus.PENDING }
                             });
                         }
                         throw new TimeoutException();
@@ -275,16 +273,25 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         }
 
         [TestMethod]
-        public async Task PropagationThatNeverCompletesStopsAfterTheTimeout()
+        public async Task PropagationWaitIsBoundedAndLeavesTheRecordOwnedForCleanup()
         {
             var client = FakeRoute53.Create();
-            var zone = client.ZoneWithTimeout(TimeSpan.Zero);
-            client.Reads.Enqueue(null);
             client.FailPropagation = true;
             client.StayPending = true;
+            var zone = new Route53ZoneChanges((IAmazonRoute53)client, new LogService(), client.ZoneId)
+            {
+                PropagationTimeout = TimeSpan.FromMilliseconds(50),
+                PollInterval = TimeSpan.FromMilliseconds(5)
+            };
+            client.Reads.Enqueue(null);
             zone.Add(Name, "token");
-            await Assert.ThrowsExactlyAsync<TimeoutException>(zone.SaveChanges);
-            Assert.AreEqual(1, client.Polls);
+            var error = await Assert.ThrowsExactlyAsync<TimeoutException>(zone.SaveChanges);
+            StringAssert.Contains(error.Message, client.ZoneId);
+            Assert.IsGreaterThan(1, client.Polls);
+
+            client.Reads.Enqueue([Txt(Name, 1, "\"token\"")]);
+            await zone.CleanUp();
+            AssertSet(client.Writes[1].Single(), ChangeAction.DELETE, Name, 1, "\"token\"");
         }
 
         [TestMethod]

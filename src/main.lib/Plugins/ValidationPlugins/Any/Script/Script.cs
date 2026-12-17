@@ -138,7 +138,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
                 var result = await client.RunScript(script, actualArguments, censoredArguments);
                 if (!result.Success)
                 {
-                    throw new InvalidOperationException("Challenge cleanup script failed. Check the remaining validation records.");
+                    var leftover = options.ChallengeType == Constants.Http01ChallengeType ? "file" : "record";
+                    throw new InvalidOperationException($"The challenge cleanup script failed. Check whether the validation {leftover} was removed.");
                 }
             }
             else

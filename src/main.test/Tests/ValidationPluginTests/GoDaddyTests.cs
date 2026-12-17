@@ -77,6 +77,8 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             public bool OmitSecondPage { get; set; }
             public bool ConcurrentRemoval { get; set; }
             public bool ConflictingLocation { get; set; }
+            public bool AlternateLocationPath { get; set; }
+            public int? NormalizedTtl { get; set; }
             public Action? BeforeAdd { get; set; }
 
             private static HttpResponseMessage Reply(object body, HttpStatusCode status = HttpStatusCode.OK) =>
@@ -108,11 +110,22 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                     {
                         return Reply(new { items = Array.Empty<Txt>(), totalPages = Records.Count });
                     }
+                    if (Records.Count == 0)
+                    {
+                        // The service omits the count fields when nothing matches.
+                        return Reply(new { items = Array.Empty<Txt>() });
+                    }
                     return Reply(new { items = Records.Skip(page - 1).Take(1), totalPages = Records.Count });
+                }
+                if (request.Method == HttpMethod.Delete && Legacy)
+                {
+                    // The v1 API removes every value of this type at the name.
+                    Assert.AreEqual(v1 + "/TXT/" + Owner, path);
+                    Records.Clear();
+                    return new(HttpStatusCode.NoContent);
                 }
                 if (request.Method == HttpMethod.Delete)
                 {
-                    Assert.IsFalse(Legacy);
                     Assert.AreEqual(1, Records.RemoveAll(r => path == $"{v3}/{r.RecordId}"));
                     return new(ConcurrentRemoval ? HttpStatusCode.NotFound : HttpStatusCode.NoContent);
                 }
@@ -134,10 +147,42 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                 {
                     return new(HttpStatusCode.NoContent);
                 }
+                if (NormalizedTtl is int normalized)
+                {
+                    added = added with { Ttl = normalized };
+                    Records[^1] = added;
+                }
                 var response = Reply(OmitId ? supplied : added, HttpStatusCode.Created);
-                response.Headers.Location = new Uri(request.RequestUri, $"{v3}/{(ConflictingLocation ? "wrong" : added.RecordId)}");
+                var locationPath = AlternateLocationPath ? "/v3/domains/zones/zone-id/dns-records" : v3;
+                response.Headers.Location = new Uri(request.RequestUri, $"{locationPath}/{(ConflictingLocation ? "wrong" : added.RecordId)}");
                 return response;
             }
+        }
+
+        [TestMethod]
+        public async Task EmptyListingWithoutCountsAllowsCreationAndCleanup()
+        {
+            using var provider = new Provider();
+            using var plugin = await Plugin(provider);
+            var record = Record("mine");
+            Assert.IsTrue(await plugin.CreateRecord(record));
+            Assert.AreEqual("mine", provider.Records.Single().Data);
+            await plugin.DeleteRecord(record);
+            Assert.IsEmpty(provider.Records);
+            Assert.IsTrue(provider.Requests.SequenceEqual([HttpMethod.Get, HttpMethod.Post, HttpMethod.Get, HttpMethod.Delete]));
+        }
+
+        [TestMethod]
+        public async Task NormalizedTtlAndAlternateLocationPathKeepOwnership()
+        {
+            using var provider = new Provider { NormalizedTtl = 3600, AlternateLocationPath = true };
+            using var plugin = await Plugin(provider);
+            var record = Record("mine");
+            Assert.IsTrue(await plugin.CreateRecord(record));
+            Assert.AreEqual(3600, provider.Records.Single().Ttl);
+            await plugin.DeleteRecord(record);
+            Assert.IsEmpty(provider.Records);
+            Assert.AreEqual(HttpMethod.Delete, provider.Requests.Last());
         }
 
         [TestMethod]
@@ -148,10 +193,31 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             using var plugin = await Plugin(provider);
             var record = Record("mine");
             Assert.IsTrue(await plugin.CreateRecord(record));
+            Assert.IsEmpty(provider.Log.WarningMessages);
             await plugin.DeleteRecord(record);
             Assert.IsTrue(provider.Records.SequenceEqual([new(null, "original", 1800), new(null, "mine", 1800)]));
-            Assert.IsTrue(provider.Requests.SequenceEqual([HttpMethod.Get, HttpMethod.Patch]));
+            Assert.IsTrue(provider.Requests.SequenceEqual([HttpMethod.Get, HttpMethod.Patch, HttpMethod.Get]));
             Assert.Contains("manual cleanup", provider.Log.WarningMessages.Single());
+        }
+
+        [TestMethod]
+        public async Task LegacyApiRemovesItsValueOnlyWhenNoOtherValueExists()
+        {
+            using var provider = new Provider(legacy: true);
+            using var plugin = await Plugin(provider);
+            var record = Record("mine");
+            Assert.IsTrue(await plugin.CreateRecord(record));
+            await plugin.DeleteRecord(record);
+            Assert.IsEmpty(provider.Records);
+            Assert.IsTrue(provider.Requests.SequenceEqual([HttpMethod.Get, HttpMethod.Patch, HttpMethod.Get, HttpMethod.Delete]));
+            Assert.IsEmpty(provider.Log.WarningMessages);
+
+            // A value that someone else already removed needs no request and no warning.
+            Assert.IsTrue(await plugin.CreateRecord(record));
+            provider.Records.Clear();
+            await plugin.DeleteRecord(record);
+            Assert.AreEqual(HttpMethod.Get, provider.Requests.Last());
+            Assert.IsEmpty(provider.Log.WarningMessages);
         }
 
         [TestMethod]

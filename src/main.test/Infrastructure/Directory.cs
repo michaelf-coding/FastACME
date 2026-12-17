@@ -1,5 +1,4 @@
-﻿using System;
-using System.IO;
+﻿using System.IO;
 
 namespace PKISharp.WACS.UnitTests.Infrastructure
 {
@@ -7,7 +6,9 @@ namespace PKISharp.WACS.UnitTests.Infrastructure
     {
         public static DirectoryInfo Temp()
         {
-            var tempPath = new DirectoryInfo(Environment.ExpandEnvironmentVariables("%TEMP%\\wacs-test"));
+            // Path.GetTempPath resolves to %TEMP% on Windows and to a writable
+            // directory on other platforms, where %TEMP% is usually not defined.
+            var tempPath = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "wacs-test"));
             if (!tempPath.Exists)
             {
                 tempPath.Create();
