@@ -34,4 +34,4 @@ Use synthetic identities, a dedicated test configuration, a disposable zone and 
 
 ## Limits before production use
 
-Provider simulations cannot verify account permissions, real propagation or service reloads. An uncertain provider response may require manual reconciliation. GoDaddy legacy cleanup is manual. Windows event log registration may require administrator access. Validate the [rollback steps](renewals.md#switch-over-or-roll-back) before replacing an existing client. Keep production keys, raw logs and customer identifiers out of reports.
+Provider simulations cannot verify account permissions, real propagation or service reloads. An uncertain provider response may require manual reconciliation. GoDaddy legacy cleanup is manual when other TXT values share the challenge name. Windows event log registration may require administrator access. Validate the [rollback steps](renewals.md#switch-over-or-roll-back) before replacing an existing client. Keep production keys, raw logs and customer identifiers out of reports.
