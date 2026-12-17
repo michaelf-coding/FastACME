@@ -68,14 +68,9 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                 var domain = domainParser.GetRegisterableDomain(name);
                 var client = await GetClient();
                 var created = await client.CreateRecord(domain, RelativeRecordName(domain, name), RecordType.TXT, record.Value);
-                if (created?.RecordId != null)
+                if (created != null)
                 {
                     _created[record] = created;
-                }
-                else if (created != null)
-                {
-                    _log.Warning("GoDaddy's legacy API requires manual cleanup. After validation remove only TXT value {value} at {name}. " +
-                        "Use --godaddytoken for automatic cleanup.", record.Value, name);
                 }
                 return true;
             }
@@ -91,8 +86,14 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             if (_created.TryGetValue(record, out var created))
             {
                 var client = await GetClient();
-                await client.DeleteRecord(created);
+                var removed = await client.DeleteRecord(created);
                 _created.TryRemove(record, out _);
+                if (!removed)
+                {
+                    // The legacy API cannot delete one value among several at the same name.
+                    _log.Warning("GoDaddy's legacy API requires manual cleanup here. Remove only TXT value {value} at {name}. " +
+                        "Use --godaddytoken for automatic cleanup.", created.Data, $"{created.Name}.{created.Domain}");
+                }
             }
         }
     }
