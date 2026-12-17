@@ -1,19 +1,19 @@
 ---
 name: Validation problem
-about: You are not able to get a certificate because validation fails
-title: ''
+about: Diagnose a failed challenge in FastACME
 labels: question
-assignees: ''
-
 ---
 
-This software has been used for many years by many users. Especially if you're new to ACME, 
-the chance that your validation problems are caused by some misconfiguration instead of a bug 
-in the program are pretty high. Therefor we ask that you first please check the 
-FAQ/guide at https://simple-acme.com/manual/validation-problems.
+<!-- Modified by the FastACME project from simple-acme. -->
 
-If - and only if - you still believe that your validation issue is caused by a bug you can open 
-an issue here, supported by the appropriate evidence (e.g. logs, screenshots). 
+## Challenge
 
-Otherwise please first ask for help at https://github.com/simple-acme/simple-acme/discussions or 
-the appropriate support channel at your ACME service provider.
+Include the build, plugin, validation method and whether the CA is staging or production.
+
+## Last successful step
+
+Did the provider acknowledge the change? For DNS, did every authoritative server return the expected answer? Did cleanup complete?
+
+## What happened
+
+Review the [troubleshooting guide](https://github.com/michaelf-coding/FastACME/blob/main/docs/troubleshooting.md). Include the minimal redacted error and steps to reproduce. Omit real names, tokens, credentials and full logs.

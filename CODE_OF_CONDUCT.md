@@ -1,5 +1,7 @@
 # Contributor Covenant Code of Conduct
 
+<!-- Modified by the FastACME project from simple-acme. -->
+
 ## Our Pledge
 
 In the interest of fostering an open and welcoming environment, we as
@@ -54,8 +56,9 @@ further defined and clarified by project maintainers.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported by contacting the project team at win.acme.simple@gmail.com. All
+Use GitHub's reporting controls to report abusive, harassing or otherwise
+unacceptable behavior. To reach the FastACME maintainers directly, request
+a private contact channel without posting incident details in public. All
 complaints will be reviewed and investigated and will result in a response that
 is deemed necessary and appropriate to the circumstances. The project team is
 obligated to maintain confidentiality with regard to the reporter of an incident.

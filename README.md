@@ -2,36 +2,39 @@
 
 <!-- Modified by the FastACME project from simple-acme. -->
 
-FastACME is a cross-platform ACME client for issuing and renewing TLS certificates. It is an independent fork of [simple-acme](https://github.com/simple-acme/simple-acme), which descends from [win-acme](https://github.com/win-acme/win-acme). The command remains `wacs` for compatibility.
+Issue and renew TLS certificates from the terminal. FastACME can read hostnames from IIS, work from a list you enter or accept an existing certificate signing request. The command is `wacs`.
 
-**Development build.** Start with a staging CA and a disposable DNS zone. The provider tests use simulated responses. No production issuance, live provider writes or unattended renewals have been certified for this build.
+**[Get started](docs/getting-started.md) · [DNS providers](DNS-01.md) · [Renewals](docs/renewals.md) · [Troubleshooting](docs/troubleshooting.md)**
 
-## Build from source
+![FastACME main menu in test mode with options for creating a certificate, managing renewals and opening more options](docs/screenshots/main-menu.png)
 
-Install a .NET SDK that supports .NET 10 and the .NET 10 runtime. From the repository root on Windows, run these commands.
+**Development preview.** This build is ready for local evaluation. Live provider writes, issuance and unattended renewal still need staging verification. Use a disposable name and a separate configuration.
+
+## Try it on Windows
+
+Install Git and the .NET 10 SDK. On a clean test machine, run these commands in PowerShell. If FastACME is already installed, [check the active settings](docs/getting-started.md#inspect-the-menu) first.
 
 ```powershell
+git clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+Set-Location FastACME
 dotnet build src/main/wacs.csproj -c Release -r win-x64
-dotnet test src/main.test/wacs.test.csproj --filter "FullyQualifiedName~ValidationPluginTests&FullyQualifiedName!~DnsScriptTests"
+Set-Location src/main/bin/Release/net10.0/win-x64
+.\wacs.exe --test --notaskscheduler
 ```
 
-The Windows CLI is in `src/main/bin/Release/net10.0/win-x64/`. For Linux x64, use `-r linux-x64`. External DNS plugins have separate projects. Build a matching version of each plugin you use. The targeted test command covers mocked DNS workflows and excludes script fixtures.
+Choose **M** to explore the certificate options. Press **C** at the source prompt to cancel, then **Q** to quit. Test mode selects the configured staging CA. It can still change DNS and install certificates if you complete an order.
 
-## What changed
+## Why FastACME
 
-- DNS-01 verification checks whole zone labels, follows at most 16 CNAME links and stops on cycles. Parallel challenges share one client. Failed pre-validation stops submission by default.
-- acme-dns requires HTTPS, checks provider acknowledgments and protects saved registrations according to the configured storage policy.
-- Route 53 and Google Cloud DNS preserve other TXT values and existing TTLs. GoDaddy can clean up individual records with the v3 API. Legacy GoDaddy credentials require manual cleanup.
-- Diagnostic HTTP logs omit URL paths, queries and bodies. The command line masks declared secret options. The optional release check points to FastACME and is off by default.
+- **Keep shared TXT records intact.** The Route 53 and Google Cloud DNS plugins preserve other values and existing TTLs when updating a challenge.
+- **Catch DNS problems before submission.** FastACME detects CNAME loops and stops by default if the expected TXT value never appears.
+- **Control cleanup.** GoDaddy v3 can remove the record it created. The legacy API path leaves cleanup to the operator.
+- **Limit credential exposure.** The acme-dns plugin requires HTTPS. HTTP diagnostics omit URL paths, queries and bodies. Secret command options are masked in client logs.
 
-Read the [DNS operations and upgrade notes](DNS-01.md) before switching a renewal. In particular, a fresh FastACME installation has a different default data directory. Keep existing scheduled tasks under review to avoid running two renewal jobs for the same certificate.
+## Work with an existing installation
 
-## Project and support
+Read [the migration checklist](DNS-01.md#moving-an-existing-renewal) before pointing FastACME at existing renewals. The default client name changes where data is stored. Check the scheduled identity, credential protection and active jobs before switching over.
 
-Use [FastACME issues](https://github.com/michaelf-coding/FastACME/issues) for reproducible defects in this fork. Read the [security policy](SECURITY.md) before sending logs or reporting sensitive issues. The [upstream manual](https://simple-acme.com/manual/getting-started) describes inherited commands. Fork-specific changes are documented here.
+[Report a bug](https://github.com/michaelf-coding/FastACME/issues/new/choose) · [Report a security concern](SECURITY.md) · [Contribute](CONTRIBUTING.md)
 
-## Attribution and license
-
-Based on [simple-acme at 762a6913](https://github.com/simple-acme/simple-acme/commit/762a69130413c36bc42477e3d85b9979c726b7d8). Credit to Wouter Tinus and [all upstream contributors](https://github.com/simple-acme/simple-acme/graphs/contributors). The upstream project accepts [sponsorship](https://github.com/sponsors/WouterTinus).
-
-FastACME contributors modified the DNS providers, validation flow, credential handling, diagnostics, tests, project metadata and documentation. Source is licensed under the [Apache License 2.0](LICENSE). Third-party components retain their respective licenses.
+FastACME is an independent fork of simple-acme. [Project history and credits](ATTRIBUTION.md) · [Apache License 2.0](LICENSE)
