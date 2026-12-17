@@ -58,6 +58,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         }
 
         protected override bool RetryAtParent => false;
+        protected override bool RetryFailedDeletes => true;
 
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {

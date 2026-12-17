@@ -38,8 +38,18 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 }
                 foreach (var folder in Directory.EnumerateDirectories(root, "*", options))
                 {
-                    foreach (var file in Directory.EnumerateFiles(folder, "*.json", options))
+                    // An interrupted move can leave only the temporary file behind.
+                    foreach (var file in Directory.GetFiles(folder, "*.json*", options))
                     {
+                        if (file.EndsWith(".json.new", StringComparison.OrdinalIgnoreCase) ||
+                            file.EndsWith(".json.previous", StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidDataException($"Unfinished acme-dns registration write for {Path.GetFileName(file)}.");
+                        }
+                        if (!file.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
                         try
                         {
                             await Read(file, rewrite: true);
@@ -80,7 +90,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                     throw new InvalidDataException();
                 }
                 json = parsed.Value;
-                rewrite |= settings.Security.EncryptConfig && text == parsed.DiskValue(false);
+                // Clear-prefixed and line-wrapped Base64 values also parse successfully.
+                rewrite |= !parsed.WasEncrypted && (settings.Security.EncryptConfig || text != parsed.DiskValue(false));
             }
             else
             {

@@ -74,6 +74,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             public bool OmitId { get; set; }
             public bool Reject { get; set; }
             public bool FailRead { get; set; }
+            public bool OmitSecondPage { get; set; }
             public bool ConcurrentRemoval { get; set; }
             public bool ConflictingLocation { get; set; }
             public Action? BeforeAdd { get; set; }
@@ -103,6 +104,10 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                     Assert.Contains("type=TXT&name=" + Owner, request.RequestUri.Query);
                     // Deliberately paginate at one record to exercise ownership checks beyond the first page.
                     var page = int.Parse(request.RequestUri.Query.Split("&page=")[1].Split('&')[0]);
+                    if (page == 2 && OmitSecondPage)
+                    {
+                        return Reply(new { items = Array.Empty<Txt>(), totalPages = Records.Count });
+                    }
                     return Reply(new { items = Records.Skip(page - 1).Take(1), totalPages = Records.Count });
                 }
                 if (request.Method == HttpMethod.Delete)
@@ -214,6 +219,25 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             await plugin.DeleteRecord(record);
             Assert.IsEmpty(provider.Records);
             Assert.AreEqual(HttpMethod.Get, provider.Requests.Last());
+        }
+
+        [TestMethod]
+        public async Task IncompleteListingCannotAuthorizeCreationOrForgetCleanup()
+        {
+            using var provider = new Provider();
+            provider.Records.Add(new("old", "original", 600));
+            using var plugin = await Plugin(provider);
+            var record = Record("mine");
+            Assert.IsTrue(await plugin.CreateRecord(record));
+            provider.OmitSecondPage = true;
+            Assert.IsFalse(await plugin.CreateRecord(Record("mine")));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => plugin.DeleteRecord(record));
+            Assert.AreEqual(1, provider.Requests.Count(method => method == HttpMethod.Post));
+            Assert.DoesNotContain(HttpMethod.Delete, provider.Requests);
+
+            provider.OmitSecondPage = false;
+            await plugin.DeleteRecord(record);
+            Assert.AreEqual("original", provider.Records.Single().Data);
         }
 
         [TestMethod]

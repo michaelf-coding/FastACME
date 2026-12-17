@@ -5,6 +5,7 @@ using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
 using PKISharp.WACS.UnitTests.Mock.Services;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -44,6 +45,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             internal string ZoneId { get; set; } = "zone";
             internal Action? BeforeWrite { get; set; }
             internal bool FailPropagation { get; set; }
+            internal bool OmitId { get; set; }
             internal Route53ZoneChanges Zone => new((IAmazonRoute53)this, new LogService(), ZoneId);
 
             internal static FakeRoute53 Create() => (FakeRoute53)Create<IAmazonRoute53, FakeRoute53>();
@@ -65,7 +67,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                         {
                             ChangeInfo = new ChangeInfo
                             {
-                                Id = "change",
+                                Id = OmitId ? null : "change",
                                 Status = FailPropagation ? ChangeStatus.PENDING : ChangeStatus.INSYNC
                             }
                         });
@@ -200,6 +202,49 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             await zone.CleanUp();
             await zone.SaveChanges();
             Assert.AreEqual(3, client.Writes.Count);
+        }
+
+        [TestMethod]
+        public async Task MissingChangeIdDoesNotAuthorizeCleanup()
+        {
+            var client = FakeRoute53.Create();
+            var zone = client.Zone;
+            client.Reads.Enqueue(null);
+            client.OmitId = true;
+            zone.Add(Name, "mine");
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(zone.SaveChanges);
+            await zone.CleanUp();
+            Assert.AreEqual(1, client.Writes.Count);
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task UnconfirmedBatchCleanupNeverReplaysAgainstRecreatedTokens(bool timeout)
+        {
+            var client = FakeRoute53.Create();
+            var zone = client.Zone;
+            client.Reads.Enqueue(null);
+            client.Reads.Enqueue(null);
+            zone.Add(Name, "first");
+            zone.Add(Other, "second");
+            await zone.SaveChanges();
+
+            client.Reads.Enqueue([Txt(Name, 60, "\"first\"")]);
+            client.Reads.Enqueue([Txt(Other, 60, "\"second\"")]);
+            client.OmitId = !timeout;
+            if (timeout)
+            {
+                client.BeforeWrite = () => throw new TimeoutException();
+            }
+            await Assert.ThrowsExactlyAsync<IOException>(zone.CleanUp);
+            client.OmitId = false;
+            client.BeforeWrite = null;
+            client.Reads.Enqueue([Txt(Name, 300, "\"first\"")]);
+            client.Reads.Enqueue([Txt(Other, 300, "\"second\"")]);
+            await zone.CleanUp();
+            Assert.AreEqual(2, client.Writes.Count);
+            Assert.AreEqual(4, client.Names.Count);
         }
 
         [TestMethod]

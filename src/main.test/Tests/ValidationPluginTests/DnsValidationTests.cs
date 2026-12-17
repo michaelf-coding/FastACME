@@ -133,7 +133,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             return scope;
         }
 
-        private sealed class TestProvider(bool? strict = null, int validOnAttempt = int.MaxValue)
+        private sealed class TestProvider(bool? strict = null, int validOnAttempt = int.MaxValue, bool retryDeletes = false)
             : DnsValidation<TestProvider, object>(new Resolver(_ => null), new LogService(),
                 new MockSettingsService(new Settings
                 {
@@ -147,6 +147,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                     }
                 }), new ProxyService())
         {
+            protected override bool RetryFailedDeletes => retryDeletes;
             public int Queries, Creates, Deletes;
             public bool FailDelete, FailInitialize;
             public string? Token;
@@ -206,6 +207,23 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             var ex = await Assert.ThrowsExactlyAsync<AggregateException>(() => provider.CleanUp());
             Assert.AreEqual(2, ex.InnerExceptions.Count);
             Assert.AreEqual(2, provider.Deletes);
+        }
+
+        [TestMethod]
+        [DataRow(true, 2)]
+        [DataRow(false, 1)]
+        public async Task FailedDeletesAreOnlyRetriedByOptedInProviders(bool retry, int deletes)
+        {
+            using var provider = new TestProvider(retryDeletes: retry) { FailDelete = true };
+            using var scope = CreateContext(provider, new AcmeOptions(), false, out var context);
+            Assert.IsTrue(await provider.PrepareChallenge(context));
+            await Assert.ThrowsExactlyAsync<AggregateException>(() => provider.CleanUp());
+            provider.FailDelete = false;
+            await provider.Commit();
+            Assert.AreEqual(0, provider.Queries);
+            await provider.CleanUp();
+            await provider.CleanUp();
+            Assert.AreEqual(deletes, provider.Deletes);
         }
 
         [TestMethod]
@@ -280,6 +298,16 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         {
             var resolver = new Resolver(name => name == "a.example" ? "b.example" : "A.EXAMPLE.");
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => resolver.GetAuthority("a.example"));
+        }
+
+        [TestMethod]
+        public async Task AllowsExactlySixteenAliases()
+        {
+            var calls = 0;
+            var resolver = new Resolver(_ => ++calls <= 16 ? $"name{calls}.example" : null);
+            var authority = await resolver.GetAuthority("name0.example");
+            Assert.AreEqual("name16.example", authority.Domain);
+            Assert.AreEqual(17, calls);
         }
 
         [TestMethod]

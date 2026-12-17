@@ -115,6 +115,10 @@ namespace PKISharp.WACS.Services
             }
         }
 
+        internal static string DisplayVersion =>
+            Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                .InformationalVersion.Split('+')[0] ?? SoftwareVersion.ToString();
+
         public static Version SoftwareVersion => 
             Assembly.GetEntryAssembly()?.GetName().Version ?? 
             new Version("2.2.0.0");

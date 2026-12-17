@@ -63,6 +63,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         }
 
         protected override bool RetryAtParent => false;
+        protected override bool RetryFailedDeletes => true;
 
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
@@ -98,11 +99,20 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            // Cloud DNS has no stable per-value ID. Do not replay an ambiguous deletion.
             if (_created.TryRemove(record, out var txt))
             {
-                var client = await GetClient();
-                await client.ChangeTxtRecord(txt, add: false);
+                try
+                {
+                    var client = await GetClient();
+                    await client.ChangeTxtRecord(txt, add: false);
+                }
+                catch (Exception ex) when (ex is not CloudDnsService.UnconfirmedChangeException)
+                {
+                    // A failed read or rejected change is safe to retry. An unconfirmed
+                    // deletion could have succeeded and the same value been recreated.
+                    _created.TryAdd(record, txt);
+                    throw;
+                }
             }
         }
     }

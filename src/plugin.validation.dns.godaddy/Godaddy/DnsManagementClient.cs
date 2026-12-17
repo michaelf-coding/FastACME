@@ -55,6 +55,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Godaddy
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var path = RecordsPath(domain);
             var escapedName = Uri.EscapeDataString(name);
+            int? totalPages = null;
             for (var page = 1; ; page++)
             {
                 var url = _legacy
@@ -70,16 +71,23 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Godaddy
                 {
                     throw new InvalidOperationException("Unexpected GoDaddy DNS record list");
                 }
-                if (!_legacy && items.Length > 0 && (result?.TotalPages == null || result.TotalPages < page))
+                if (!_legacy)
                 {
-                    throw new InvalidOperationException("Invalid GoDaddy DNS record page count");
+                    // An incomplete listing cannot establish that a value or record ID is absent.
+                    if (result?.TotalPages is not int count || count < 0 ||
+                        (totalPages.HasValue && count != totalPages) ||
+                        (items.Length == 0 ? page != 1 || count > 1 : count < page))
+                    {
+                        throw new InvalidOperationException("Incomplete or inconsistent GoDaddy DNS record pagination");
+                    }
+                    totalPages = count;
                 }
                 if (items.Any(x => !seen.Add(_legacy ? x.Data : x.RecordId!)))
                 {
                     throw new InvalidOperationException("GoDaddy DNS records changed during pagination");
                 }
                 records.AddRange(items);
-                if (items.Length == 0 || (_legacy ? items.Length < pageSize : page == result!.TotalPages))
+                if (items.Length == 0 || (_legacy ? items.Length < pageSize : page == totalPages))
                 {
                     return records;
                 }

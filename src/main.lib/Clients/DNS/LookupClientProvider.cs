@@ -12,6 +12,7 @@ namespace PKISharp.WACS.Clients.DNS
 {
     public class LookupClientProvider
     {
+        internal const int MaxAliases = 16;
         private readonly ConcurrentDictionary<string, IEnumerable<IPAddress>> _authoritativeNs;
         private readonly ConcurrentDictionary<string, string?> _cnames;
         private readonly ConcurrentDictionary<IPAddress, LookupClientWrapper> _lookupClients;
@@ -29,7 +30,7 @@ namespace PKISharp.WACS.Clients.DNS
             _log = logService;
             _settings = settings;
             _domainParser = domainParser;
-            _authoritativeNs = new ConcurrentDictionary<string, IEnumerable<IPAddress>>();
+            _authoritativeNs = new ConcurrentDictionary<string, IEnumerable<IPAddress>>(StringComparer.OrdinalIgnoreCase);
             _cnames = new ConcurrentDictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
             _lookupClients = new ConcurrentDictionary<IPAddress, LookupClientWrapper>();
             _systemClient = new LookupClientWrapper(_log, ParseDefaultClients());
@@ -90,7 +91,6 @@ namespace PKISharp.WACS.Clients.DNS
 
         public async Task<DnsLookupResult> GetAuthority(string domainName, bool followCnames = true, DnsLookupResult? from = null)
         {
-            const int maxAliases = 16;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             while (true)
             {
@@ -98,9 +98,9 @@ namespace PKISharp.WACS.Clients.DNS
                 {
                     throw new InvalidOperationException($"CNAME loop at {domainName}");
                 }
-                if (seen.Count > maxAliases + 1)
+                if (seen.Count > MaxAliases + 1)
                 {
-                    throw new InvalidOperationException($"CNAME chain exceeds {maxAliases} aliases");
+                    throw new InvalidOperationException($"CNAME chain exceeds {MaxAliases} aliases");
                 }
 
                 var result = await Produce(domainName, from);
@@ -176,13 +176,15 @@ namespace PKISharp.WACS.Clients.DNS
                 {
                     if (unverified.Any())
                     {
+                        // A delegated child has its own servers. Its parent cannot answer
+                        // authoritatively, so leave this empty to use the configured resolver.
                         _log.Warning("Unable to contact name servers for {domainName}", domainName);
                     }
                     else
                     {
                         _log.Verbose("No specific name servers identified for {domainName}", domainName);
+                        verified = backup?.ToList() ?? [];
                     }
-                    verified = backup?.ToList() ?? [];
                 }
                 _authoritativeNs.TryAdd(domainName, verified);
             }

@@ -8,14 +8,14 @@ Issue and renew TLS certificates from the terminal. FastACME can read hostnames 
 
 ![FastACME main menu in test mode with options for creating a certificate, managing renewals and opening more options](docs/screenshots/main-menu.png)
 
-**Development preview.** This build is ready for local evaluation. Live provider writes, issuance and unattended renewal still need staging verification. Use a disposable name and a separate configuration.
+**[Release candidate 2.5.0-rc.1](docs/release-checks.md)** is available for evaluation from source. Live provider writes, issuance and unattended renewal still need staging verification. Use a disposable name and a separate configuration.
 
 ## Try it on Windows
 
 Install Git and the .NET 10 SDK. On a clean test machine, run these commands in PowerShell. If FastACME is already installed, [check the active settings](docs/getting-started.md#inspect-the-menu) first.
 
 ```powershell
-git clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 Set-Location FastACME
 dotnet build src/main/wacs.csproj -c Release -r win-x64
 Set-Location src/main/bin/Release/net10.0/win-x64

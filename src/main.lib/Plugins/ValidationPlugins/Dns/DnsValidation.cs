@@ -24,6 +24,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         protected readonly ILogService _log = log;
         protected readonly ISettings _settings = settings;
         private readonly ConcurrentBag<DnsValidationRecord> _recordsCreated = new();
+        private readonly List<DnsValidationRecord> _pendingDeletes = [];
+
+        // Only providers that recheck ownership and guard against replay can retry a delete.
+        protected virtual bool RetryFailedDeletes => false;
 
         // Some providers update by identifier, independent of the resolved TXT owner.
         protected virtual bool RetryAtParent => true;
@@ -168,7 +172,11 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         public override sealed async Task CleanUp()
         {
             var failures = new List<Exception>();
-            foreach (var record in _recordsCreated)
+            // Failed deletes belong to cleanup only. A later batch must not pre-validate them.
+            var records = _pendingDeletes.Concat(_recordsCreated).ToArray();
+            _pendingDeletes.Clear();
+            _recordsCreated.Clear();
+            foreach (var record in records)
             {
                 try
                 {
@@ -177,6 +185,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                 }
                 catch (Exception ex)
                 {
+                    if (RetryFailedDeletes)
+                    {
+                        _pendingDeletes.Add(record);
+                    }
                     _log.Warning(ex, "[{identifier}] DNS cleanup failed for {domain}", record.Context.Label, record.Authority.Domain);
                     failures.Add(ex);
                 }
@@ -188,10 +200,6 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             catch (Exception ex)
             {
                 failures.Add(ex);
-            }
-            finally
-            {
-                _recordsCreated.Clear();
             }
             if (failures.Count != 0)
             {

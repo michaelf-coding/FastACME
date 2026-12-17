@@ -31,8 +31,8 @@ namespace PKISharp.WACS.Host
             logService.Dirty = true;
             inputService.CreateSpace();
             logService.Information(LogType.Screen, "{client} is a cross-platform ACME client based on simple-acme.", VersionService.DefaultClientName);
-            logService.Information(LogType.Screen, "Software version {version} ({build}, {bitness})", VersionService.SoftwareVersion, VersionService.BuildType, VersionService.Bitness);
-            logService.Information(LogType.Disk | LogType.Event, "Software version {version} ({build}, {bitness}) started", VersionService.SoftwareVersion, VersionService.BuildType, VersionService.Bitness);
+            logService.Information(LogType.Screen, "Software version {version} ({build}, {bitness})", VersionService.DisplayVersion, VersionService.BuildType, VersionService.Bitness);
+            logService.Information(LogType.Disk | LogType.Event, "Software version {version} ({build}, {bitness}) started", VersionService.DisplayVersion, VersionService.BuildType, VersionService.Bitness);
             logService.Debug("Running on {platform} {version}", Environment.OSVersion.Platform, Environment.OSVersion.Version);
             argumentsParser.ShowCommandLine();
             await networkCheck.ConnectionTest();

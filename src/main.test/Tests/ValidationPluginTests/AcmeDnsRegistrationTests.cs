@@ -48,7 +48,36 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             Assert.IsFalse(await context.Client(Server).EnsureRegistration("example.com", true));
             Assert.IsNull(context.Handler.RequestUri);
             Assert.IsFalse(File.Exists(file));
+            var store = new AcmeRegistrationProtection(context.Settings, context.Protection);
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => store.Encrypt());
             Assert.AreEqual(AcmeDnsTestContext.Registration, await File.ReadAllTextAsync(file + suffix));
+        }
+
+        [TestMethod]
+        [DataRow(true, true)]
+        [DataRow(true, false)]
+        [DataRow(false, true)]
+        [DataRow(false, false)]
+        public async Task NoncanonicalPortableRegistrationIsReprotectedOnRead(bool encrypt, bool clearText)
+        {
+            using var context = new AcmeDnsTestContext(encrypt: encrypt);
+            var portable = context.Protection.Create(AcmeDnsTestContext.Registration).DiskValue(false)!;
+            var value = clearText ? "clear-" + AcmeDnsTestContext.Registration : portable.Insert(8, "\r\n");
+            var content = JsonSerializer.Serialize(new StoredRegistration(value), AcmeJson.Default.StoredRegistration);
+            var file = await context.WriteRegistration(Server, content);
+
+            Assert.IsTrue(await context.Client(Server).Update("example.com", "token"));
+            var rewritten = await ReadProtectedValue(file);
+            if (encrypt)
+            {
+                Assert.StartsWith("enc-", rewritten);
+            }
+            else
+            {
+                Assert.AreEqual(portable, rewritten);
+            }
+            Assert.AreEqual(AcmeDnsTestContext.Registration, context.Protection.Parse(rewritten).Value);
+            AssertPrivate(file);
         }
 
         [TestMethod]

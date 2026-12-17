@@ -9,14 +9,14 @@ Use a separate directory and a non-production test name. You can explore the men
 Install Git and the .NET 10 SDK. In PowerShell, run the following commands.
 
 ```powershell
-git clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 Set-Location FastACME
 git submodule status
 dotnet build src/main/wacs.csproj -c Release -r win-x64
 Set-Location src/main/bin/Release/net10.0/win-x64
 ```
 
-A leading minus on a submodule entry means the source is missing. Run `git submodule update --init --recursive` in the repository root and build again. Keep the build output together. The executable loads adjacent libraries and resources. Back up any edited settings before rebuilding.
+Use a short checkout path on Windows. The clone command enables long paths for this invocation because the parser submodule contains deeply nested tests. A leading minus on a submodule entry means the source is missing. Run `git -c core.longpaths=true submodule update --init --recursive` in the repository root and build again. Keep the build output together. The executable loads adjacent libraries and resources. Back up any edited settings before rebuilding.
 
 ## Inspect the menu
 

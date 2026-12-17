@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿// Modified by the FastACME project from simple-acme.
+using System.Text;
 
 namespace PKISharp.WACS.Services.Serialization
 {
@@ -30,6 +31,10 @@ namespace PKISharp.WACS.Services.Serialization
         /// Indicates if there was an error decoding or decrypting the string
         /// </summary>
         public bool Error { get; private set; } = false;
+
+        /// <summary>True only when the input was successfully decrypted.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool WasEncrypted { get; }
 
         /// <summary>
         /// Clear value, should be used for operations
@@ -104,6 +109,7 @@ namespace PKISharp.WACS.Services.Serialization
                     try
                     {
                         Value = Unprotect(rawValue[EncryptedPrefix.Length..]);
+                        WasEncrypted = true;
                     }
                     catch
                     {

@@ -19,7 +19,6 @@ namespace PKISharp.WACS.Clients.DNS
         private readonly IPAddress? _ipAddress;
         private readonly LookupClient _lookupClient;
 
-        private bool? _connected = null;
         public string IpAddress => _ipAddress?.ToString() ?? "[System]";
 
         /// <summary>
@@ -51,6 +50,7 @@ namespace PKISharp.WACS.Clients.DNS
             _ipAddress = ipAddress;
             var clientOptions = new LookupClientOptions(new[] { _ipAddress })
             {
+                Recursion = false,
                 UseCache = false
             };
             _lookupClient = new LookupClient(clientOptions);
@@ -58,20 +58,32 @@ namespace PKISharp.WACS.Clients.DNS
             _system = system;
         }
 
+        internal virtual Task<IDnsQueryResponse> QueryAsync(string host, QueryType type,
+            CancellationToken cancellationToken = default) =>
+            _lookupClient.QueryAsync(host, type, cancellationToken: cancellationToken);
+
+        private bool IsAuthoritativeWhenRequired(IDnsQueryResponse response) =>
+            ReferenceEquals(this, _system) || response.Header.HasAuthorityAnswer;
+
+        private static bool MatchesOwner(DnsResourceRecord record, string host) =>
+            record.DomainName.Value.TrimEnd('.').Equals(host.TrimEnd('.'), StringComparison.OrdinalIgnoreCase);
+
         public async Task<IEnumerable<IPAddress>> GetNameServers(string host)
         {
             host = host.TrimEnd('.');
             _log.Debug("Querying name servers for {part} at {server}", host, IpAddress);
-            var nsResponse = await _lookupClient.QueryAsync(host, QueryType.NS);
+            var nsResponse = await QueryAsync(host, QueryType.NS);
             if (nsResponse.HasError)
             {
                 _log.Verbose("Error from {server}: {message}", IpAddress, nsResponse.ErrorMessage);
             }
-            var nsRecords = nsResponse.Answers.NsRecords();
+            // A recursive response may include the NS set of a CNAME target.
+            // Only an exact delegation applies to this name.
+            var nsRecords = nsResponse.Answers.NsRecords().Where(ns => MatchesOwner(ns, host));
             var cnameRecords = nsResponse.Answers.CnameRecords();
             if (!nsRecords.Any() && !cnameRecords.Any())
             {
-                nsRecords = nsResponse.Authorities.OfType<NsRecord>();
+                nsRecords = nsResponse.Authorities.OfType<NsRecord>().Where(ns => MatchesOwner(ns, host));
             }
             if (nsRecords.Any())
             {
@@ -107,38 +119,46 @@ namespace PKISharp.WACS.Clients.DNS
 
         internal async Task<bool> Connect(string domain)
         {
-            if (_connected == null)
+            // Reachability is zone-specific, even when zones share a server IP.
+            // LookupClientProvider caches the verified servers for each zone.
+            try
             {
-                try
-                {
-                    // Use a bounded reachability probe for the requested zone. TXT checks
-                    // retain their own retries and timeout after the record is published.
-                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                    await _lookupClient.QueryAsync(domain, QueryType.SOA, cancellationToken: deadline.Token);
-                    _connected = true;
-                }
-                catch (Exception ex)
-                {
-                    _log.Warning(ex, "Unable to contact name server {ip}", IpAddress);
-                    _connected = false;
-                }
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                var response = await QueryAsync(domain, QueryType.SOA, deadline.Token);
+                return !response.HasError && IsAuthoritativeWhenRequired(response);
             }
-            return _connected == true;
+            catch (Exception ex)
+            {
+                _log.Warning(ex, "Unable to contact name server {ip}", IpAddress);
+                return false;
+            }
         }
 
         public async Task<IEnumerable<string>> GetTxtRecords(string host)
         {
-            var txtResult = await _lookupClient.QueryAsync(host, QueryType.TXT);
-            if (txtResult.HasError)
+            var txtResult = await QueryAsync(host, QueryType.TXT);
+            if (txtResult.HasError || !IsAuthoritativeWhenRequired(txtResult))
             {
-                _log.Verbose("Error from {server}: {message}", IpAddress, txtResult.ErrorMessage);
+                _log.Verbose("No usable TXT response from {server}: {message}", IpAddress, txtResult.ErrorMessage);
+                return [];
             }
-            return txtResult.Answers.TxtRecords().
-                Where(txtRecord => txtRecord != null).
-                SelectMany(txtRecord => txtRecord.EscapedText).
-                Where(txtRecord => txtRecord != null).
-                OfType<string>().
-                ToList();
+            // Recursive resolvers may return both the alias chain and the final TXT set.
+            // Avoid accepting unrelated owners or individual fragments of a longer value.
+            var aliases = txtResult.Answers.CnameRecords().ToList();
+            for (var depth = 0; ; depth++)
+            {
+                var alias = aliases.FirstOrDefault(record => MatchesOwner(record, host));
+                if (alias == null)
+                {
+                    return txtResult.Answers.TxtRecords().Where(record => MatchesOwner(record, host))
+                        .Select(record => string.Concat(record.Text)).ToList();
+                }
+                if (depth >= LookupClientProvider.MaxAliases)
+                {
+                    return [];
+                }
+                host = alias.CanonicalName.Value;
+            }
         }
 
         public async Task<IEnumerable<IPAddress>> GetIps(string host)
@@ -169,15 +189,18 @@ namespace PKISharp.WACS.Clients.DNS
 
         public async Task<string?> GetCname(string host)
         {
-            var cnames = await _lookupClient.QueryAsync(host, QueryType.CNAME);
-            if (cnames.HasError)
+            var cnames = await QueryAsync(host, QueryType.CNAME);
+            // An unpublished challenge name may legitimately return NXDOMAIN. Other DNS
+            // failures cannot establish that it is safe to publish at the original owner.
+            if ((cnames.HasError && cnames.Header.ResponseCode != DnsHeaderResponseCode.NotExistentDomain) ||
+                !IsAuthoritativeWhenRequired(cnames))
             {
-                _log.Verbose("Error from {server}: {message}", IpAddress, cnames.ErrorMessage);
+                throw new InvalidOperationException($"Unable to determine CNAME for {host} at {IpAddress} ({cnames.Header.ResponseCode}).");
             }
-            var cnameRecords = cnames.Answers.CnameRecords();
-            if (cnameRecords.Any())
+            var alias = cnames.Answers.CnameRecords().FirstOrDefault(record => MatchesOwner(record, host));
+            if (alias != null)
             {
-                var canonicalName = cnameRecords.First().CanonicalName.Value;
+                var canonicalName = alias.CanonicalName.Value;
                 var idn = new IdnMapping();
                 canonicalName = canonicalName.ToLowerInvariant().Trim().TrimEnd('.');
                 canonicalName = idn.GetAscii(canonicalName);

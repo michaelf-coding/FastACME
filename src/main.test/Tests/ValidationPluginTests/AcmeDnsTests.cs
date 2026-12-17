@@ -59,6 +59,35 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         }
 
         [TestMethod]
+        [DataRow(HttpStatusCode.OK)]
+        [DataRow(HttpStatusCode.Unauthorized)]
+        public void HttpDiagnosticsOmitCredentialsAndPayloads(HttpStatusCode status)
+        {
+            var log = new AcmeDnsTestContext.RecordingLogService();
+            var logger = new Services.RequestLogger(log);
+            using var request = new HttpRequestMessage(HttpMethod.Post,
+                "https://user:private-password@acme-dns.example/private-path?token=private-token")
+            {
+                Content = new StringContent("""{"txt":"private-proof"}""", Encoding.UTF8, "application/json")
+            };
+            request.Headers.Add("X-Api-Key", "private-header");
+            using var response = new HttpResponseMessage(status)
+            {
+                RequestMessage = request,
+                ReasonPhrase = "private-reason",
+                Content = new StringContent(AcmeDnsTestContext.Registration, Encoding.UTF8, "application/json")
+            };
+            logger.PreSend(request);
+            logger.PostSend(response);
+
+            var diagnostics = string.Join(" ", log.Diagnostics);
+            Assert.Contains("acme-dns.example", diagnostics);
+            Assert.Contains(status.ToString(), diagnostics);
+            Assert.DoesNotContain("private", diagnostics);
+            Assert.DoesNotContain("api-key", diagnostics);
+        }
+
+        [TestMethod]
         public async Task SensitiveHandlersDisableRedirects()
         {
             using var context = new AcmeDnsTestContext();

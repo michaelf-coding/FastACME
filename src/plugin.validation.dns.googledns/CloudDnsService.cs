@@ -13,6 +13,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
     internal sealed class CloudDnsService(DnsService client) : IDisposable
     {
         internal sealed record TxtRecord(string Project, string ZoneId, string Name, string Value);
+        internal sealed class UnconfirmedChangeException(Exception? inner = null) :
+            InvalidOperationException("Google Cloud DNS did not confirm the change. Check the TXT record manually.", inner) { }
 
         public void Dispose() => client.Dispose();
 
@@ -86,20 +88,31 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                         Rrdatas = values
                     }]
                 };
+                Change result;
                 try
                 {
-                    var result = await client.Changes.Create(change, record.Project, record.ZoneId).ExecuteAsync();
-                    if (string.IsNullOrWhiteSpace(result?.Id) || result.Status is not ("pending" or "done"))
-                    {
-                        throw new InvalidOperationException("Google Cloud DNS did not acknowledge the change");
-                    }
-                    return true;
+                    result = await client.Changes.Create(change, record.Project, record.ZoneId).ExecuteAsync();
                 }
                 catch (GoogleApiException ex) when (attempt < 3 &&
                     ex.HttpStatusCode is HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed)
                 {
                     // A concurrent writer changed or created the set. Rebuild from a fresh read.
+                    continue;
                 }
+                catch (GoogleApiException ex) when ((int)ex.HttpStatusCode is >= 400 and < 500 &&
+                    ex.HttpStatusCode != HttpStatusCode.RequestTimeout)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    throw new UnconfirmedChangeException(ex);
+                }
+                if (string.IsNullOrWhiteSpace(result?.Id) || result.Status is not ("pending" or "done"))
+                {
+                    throw new UnconfirmedChangeException();
+                }
+                return true;
             }
         }
     }

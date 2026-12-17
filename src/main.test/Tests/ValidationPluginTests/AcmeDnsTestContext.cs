@@ -112,6 +112,11 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         internal sealed class RecordingLogService : Mock.Services.LogService, ILogService
         {
             public List<string> Errors { get; } = [];
+            public List<string> Diagnostics { get; } = [];
+            public new void Debug(string message, params object?[] items) =>
+                Diagnostics.Add($"{message} {string.Join(" ", items)}");
+            public new void Verbose(string message, params object?[] items) =>
+                Diagnostics.Add($"{message} {string.Join(" ", items)}");
             public new void Error(Exception? ex, string message, params object?[] items) =>
                 Errors.Add($"{message} {string.Join(" ", items)} {ex}");
             public new void Error(string message, params object?[] items) => Error(null, message, items);

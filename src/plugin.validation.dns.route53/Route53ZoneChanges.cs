@@ -3,7 +3,9 @@ using Amazon.Route53.Model;
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
@@ -143,8 +145,12 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 {
                     var result = await client.ChangeResourceRecordSetsAsync(
                         new ChangeResourceRecordSetsRequest(zone, new ChangeBatch(changes)));
-                    var change = result.ChangeInfo ?? throw new InvalidOperationException(
-                        $"Missing change confirmation for Route 53 zone {zone}.");
+                    var change = result.ChangeInfo;
+                    if (string.IsNullOrWhiteSpace(change?.Id) ||
+                        (change.Status != ChangeStatus.PENDING && change.Status != ChangeStatus.INSYNC))
+                    {
+                        throw new InvalidDataException("Missing or invalid Route 53 change confirmation.");
+                    }
                     // Track ownership as soon as the batch is accepted, even if
                     // propagation or another hosted zone subsequently fails.
                     foreach (var (name, values) in additions)
@@ -158,6 +164,21 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                     // Another writer may have changed a set. Re-read every name
                     // and recompute which values are ours on the next attempt.
                     await Task.Delay(250 << attempt);
+                }
+                catch (AmazonRoute53Exception ex) when (ex is InvalidChangeBatchException or PriorRequestNotCompleteException ||
+                    ((int)ex.StatusCode is >= 400 and < 500 && ex.StatusCode != HttpStatusCode.RequestTimeout))
+                {
+                    throw;
+                }
+                catch (Exception ex) when (remove)
+                {
+                    // The deletion may have completed. Never replay it against a
+                    // later writer's identical value, even in per-owner fallback.
+                    foreach (var record in records.ToArray())
+                    {
+                        _added.Remove(record.Key);
+                    }
+                    throw new IOException($"Route 53 did not confirm cleanup in zone {zone}. Check the TXT records manually.", ex);
                 }
             }
         }

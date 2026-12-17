@@ -50,6 +50,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             public int ZoneLookups { get; private set; }
             public Action? BeforeChange { get; set; }
             public bool Reject { get; set; }
+            public bool FailRead { get; set; }
             public bool OmitAcknowledgment { get; set; }
 
             private static HttpResponseMessage Reply(object body, HttpStatusCode status = HttpStatusCode.OK) =>
@@ -66,6 +67,10 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                 }
                 if (request.Method == HttpMethod.Get && path == $"{zones}/123/rrsets/{Owner}/TXT")
                 {
+                    if (FailRead)
+                    {
+                        return Reply(new { error = new { code = 403 } }, HttpStatusCode.Forbidden);
+                    }
                     return Current == null
                         ? Reply(new { error = new { code = 404 } }, HttpStatusCode.NotFound)
                         : Reply(Current);
@@ -199,6 +204,44 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             await plugin.DeleteRecord(first);
             Assert.AreEqual("\"uncertain\"", provider.Current!.Rrdatas.Single());
             Assert.AreEqual(4, provider.Attempts);
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task FailedReadOrRejectedCleanupCanRetryAgainstLatestSet(bool failRead)
+        {
+            using var provider = new Provider();
+            using var plugin = new Plugin(provider);
+            var record = Record("mine");
+            Assert.IsTrue(await plugin.CreateRecord(record));
+            provider.FailRead = failRead;
+            provider.Reject = !failRead;
+            await Assert.ThrowsAsync<Google.GoogleApiException>(() => plugin.DeleteRecord(record));
+
+            provider.FailRead = provider.Reject = false;
+            provider.Current = Set(1200, "\"mine\"", "\"other\"");
+            await plugin.DeleteRecord(record);
+            Assert.AreEqual("\"other\"", provider.Current!.Rrdatas.Single());
+            Assert.AreEqual(1200, provider.Current.Ttl);
+        }
+
+        [TestMethod]
+        public async Task UnconfirmedCleanupDoesNotDeleteRecreatedToken()
+        {
+            using var provider = new Provider();
+            using var plugin = new Plugin(provider);
+            var record = Record("mine");
+            Assert.IsTrue(await plugin.CreateRecord(record));
+            provider.OmitAcknowledgment = true;
+            await Assert.ThrowsExactlyAsync<CloudDnsService.UnconfirmedChangeException>(() => plugin.DeleteRecord(record));
+            Assert.IsNull(provider.Current);
+
+            provider.OmitAcknowledgment = false;
+            provider.Current = Set(600, "\"mine\"");
+            await plugin.DeleteRecord(record);
+            Assert.AreEqual(2, provider.Attempts);
+            Assert.AreEqual("\"mine\"", provider.Current!.Rrdatas.Single());
         }
 
         [TestMethod]
