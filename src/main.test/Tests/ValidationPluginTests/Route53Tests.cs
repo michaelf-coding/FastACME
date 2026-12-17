@@ -46,7 +46,11 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             internal Action? BeforeWrite { get; set; }
             internal bool FailPropagation { get; set; }
             internal bool OmitId { get; set; }
+            internal bool StayPending { get; set; }
+            internal int Polls { get; private set; }
             internal Route53ZoneChanges Zone => new((IAmazonRoute53)this, new LogService(), ZoneId);
+            internal Route53ZoneChanges ZoneWithTimeout(TimeSpan timeout) =>
+                new((IAmazonRoute53)this, new LogService(), ZoneId, timeout);
 
             internal static FakeRoute53 Create() => (FakeRoute53)Create<IAmazonRoute53, FakeRoute53>();
 
@@ -73,6 +77,14 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                         });
                     case GetChangeRequest change:
                         Assert.AreEqual("change", change.Id);
+                        if (StayPending)
+                        {
+                            Polls++;
+                            return Task.FromResult(new GetChangeResponse
+                            {
+                                ChangeInfo = new ChangeInfo { Id = change.Id, Status = ChangeStatus.PENDING }
+                            });
+                        }
                         throw new TimeoutException();
                     default:
                         throw new NotSupportedException(method?.Name);
@@ -260,6 +272,19 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             client.Reads.Enqueue([Txt(Name, 1, "\"token\"")]);
             await zone.CleanUp();
             AssertSet(client.Writes[1].Single(), ChangeAction.DELETE, Name, 1, "\"token\"");
+        }
+
+        [TestMethod]
+        public async Task PropagationThatNeverCompletesStopsAfterTheTimeout()
+        {
+            var client = FakeRoute53.Create();
+            var zone = client.ZoneWithTimeout(TimeSpan.Zero);
+            client.Reads.Enqueue(null);
+            client.FailPropagation = true;
+            client.StayPending = true;
+            zone.Add(Name, "token");
+            await Assert.ThrowsExactlyAsync<TimeoutException>(zone.SaveChanges);
+            Assert.AreEqual(1, client.Polls);
         }
 
         [TestMethod]

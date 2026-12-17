@@ -3,6 +3,7 @@ using Amazon.Route53.Model;
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -10,8 +11,14 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
-    internal sealed class Route53ZoneChanges(IAmazonRoute53 client, ILogService log, string zone)
+    internal sealed class Route53ZoneChanges(IAmazonRoute53 client, ILogService log, string zone, TimeSpan? propagationTimeout = null)
     {
+        /// <summary>
+        /// Maximum time to wait for Route 53 to report a change as synchronised
+        /// </summary>
+        internal static readonly TimeSpan DefaultPropagationTimeout = TimeSpan.FromMinutes(10);
+        private readonly TimeSpan _propagationTimeout = propagationTimeout ?? DefaultPropagationTimeout;
+
         private readonly Dictionary<string, HashSet<string>> _pending = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, HashSet<string>> _added = new(StringComparer.OrdinalIgnoreCase);
 
@@ -39,11 +46,16 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 
             log.Information("Waiting for DNS changes propagation");
             var request = new GetChangeRequest(change.Id);
+            var waited = Stopwatch.StartNew();
             while (change.Status == ChangeStatus.PENDING)
             {
                 change = (await client.GetChangeAsync(request)).ChangeInfo;
                 if (change.Status == ChangeStatus.PENDING)
                 {
+                    if (waited.Elapsed >= _propagationTimeout)
+                    {
+                        throw new TimeoutException($"Route 53 did not confirm propagation in zone {zone} in time.");
+                    }
                     await Task.Delay(2000);
                 }
             }

@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Services;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
 using System;
 using System.Collections.Generic;
@@ -48,6 +49,14 @@ namespace PKISharp.WACS.Extensions
             }
             return Path.GetInvalidFileNameChars().Aggregate(fileName, (current, c) => current.Replace(c.ToString(), string.Empty));
         }
+
+        /// <summary>
+        /// Quote a value for use as a single word in a POSIX shell script. Nothing
+        /// is expanded or interpreted within single quotes.
+        /// </summary>
+        /// <param name="value"></param>
+        /// <returns></returns>
+        public static string ShellQuote(this string value) => $"'{value.Replace("'", "'\\''")}'";
 
         /// <summary>
         /// Convert newlines to spaces

@@ -56,6 +56,12 @@ namespace PKISharp.WACS.Configuration.Settings
                 return;
             }
 
+            if (defaultBaseUri.Scheme == Uri.UriSchemeHttp && !defaultBaseUri.IsLoopback)
+            {
+                _log.Warning("The ACME endpoint {uri} does not use HTTPS. Responses from the server, including validation " +
+                    "challenges and certificates, can be modified in transit. Only use this for testing.", defaultBaseUri);
+            }
+
             try
             {
                 _settings = ForBaseUri(defaultBaseUri);
