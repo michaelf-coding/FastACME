@@ -1,16 +1,38 @@
-# FastACME
-
 <!-- Modified by the FastACME project from simple-acme. -->
 
-Issue and renew TLS certificates from the terminal. FastACME can read hostnames from IIS, work from a list you enter or accept an existing certificate signing request. The command is `wacs`.
+<div align="center">
 
-**[Get started](docs/getting-started.md) · [DNS providers](DNS-01.md) · [Renewals](docs/renewals.md) · [Troubleshooting](docs/troubleshooting.md)**
+# FastACME
 
-![FastACME main menu in test mode with options for creating a certificate, managing renewals and opening more options](docs/screenshots/main-menu.png)
+**Issue and renew TLS certificates from the terminal.**
 
-**[Release candidate 2.5.0-rc.1](docs/release-checks.md)** is available for evaluation from source. Live provider writes, issuance and unattended renewal still need staging verification. Use a disposable name and a separate configuration.
+FastACME is an ACME client for Let's Encrypt and other RFC 8555 certificate authorities.<br>
+It reads hostnames from IIS, from a list you enter or from an existing certificate signing request. The command is `wacs`.
 
-## Try it on Windows
+[![Release candidate 2.5.0-rc.1](https://img.shields.io/badge/release-2.5.0--rc.1-f59e0b)](docs/release-checks.md)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512bd4)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![Platforms: Windows and Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-0ea5e9)](docs/getting-started.md)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-22c55e)](LICENSE)
+
+[Get started](docs/getting-started.md) · [DNS providers](DNS-01.md) · [Renewals](docs/renewals.md) · [Troubleshooting](docs/troubleshooting.md)
+
+<img src="docs/screenshots/main-menu.png" width="620" alt="FastACME main menu in test mode with options for creating a certificate, running and managing renewals, more options and quit">
+
+</div>
+
+> [!NOTE]
+> **[Release candidate 2.5.0-rc.1](docs/release-checks.md)** is available for evaluation from source. Live provider writes, issuance and unattended renewal still need staging verification. Use a disposable name and a separate configuration.
+
+## Highlights
+
+| Area | What FastACME does |
+| --- | --- |
+| **Shared TXT records stay intact** | The Route 53 and Google Cloud DNS plugins preserve other values and existing TTLs when they update a challenge record. |
+| **DNS problems surface before submission** | FastACME detects CNAME loops and stops by default if the expected TXT value never appears on the name servers. |
+| **Cleanup is explicit** | GoDaddy v3 removes only the record it created. The legacy GoDaddy API path leaves cleanup to the operator. |
+| **Credential exposure is limited** | The acme-dns plugin requires HTTPS. HTTP diagnostics omit URL paths, queries and bodies. Secret command options are masked in client logs. |
+
+## Quick start on Windows
 
 Install Git and the .NET 10 SDK. On a clean test machine, run these commands in PowerShell. If FastACME is already installed, [check the active settings](docs/getting-started.md#inspect-the-menu) first.
 
@@ -24,16 +46,57 @@ Set-Location src/main/bin/Release/net10.0/win-x64
 
 Choose **M** to explore the certificate options. Press **C** at the source prompt to cancel, then **Q** to quit. Test mode selects the configured staging CA. It can still change DNS and install certificates if you complete an order.
 
-## Why FastACME
+## A look at the client
 
-- **Keep shared TXT records intact.** The Route 53 and Google Cloud DNS plugins preserve other values and existing TTLs when updating a challenge.
-- **Catch DNS problems before submission.** FastACME detects CNAME loops and stops by default if the expected TXT value never appears.
-- **Control cleanup.** GoDaddy v3 can remove the record it created. The legacy API path leaves cleanup to the operator.
-- **Limit credential exposure.** The acme-dns plugin requires HTTPS. HTTP diagnostics omit URL paths, queries and bodies. Secret command options are masked in client logs.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/certificate-source.png" alt="Source prompt offering manual host name entry, an existing CSR and an abort command">
+      <p align="center"><b>Choose a source.</b> Enter host names, or hand over a CSR created elsewhere.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/more-options.png" alt="More options menu with secrets, global validation options, scheduling, notifications, account, configuration protection and updates">
+      <p align="center"><b>Manage the installation.</b> Secrets, scheduling, notifications and configuration protection.</p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <img src="docs/screenshots/validation-methods.png" alt="Validation method list with HTTP, DNS, TLS-ALPN and script options, including GoDaddy, Google Cloud DNS, Route 53 and acme-dns">
+      <p align="center"><b>Pick a validation method.</b> DNS providers appear once their plugins are <a href="docs/getting-started.md#add-a-dns-provider-plugin">built and placed next to the executable</a>.</p>
+    </td>
+  </tr>
+</table>
+
+The images show output of the 2.5.0-rc.1 client on Linux, rendered in a terminal frame. On Windows the menus also list IIS sources and a scheduled task in place of the cron job.
+
+## DNS-01 providers
+
+| Provider | Included in the default build | Cleanup |
+| --- | --- | --- |
+| acme-dns | Yes | Nothing to remove. The registration file is a credential. |
+| Amazon Route 53 | Plugin | Removes only the values it added. |
+| Google Cloud DNS | Plugin | Removes only the values it added. |
+| GoDaddy v3 (personal access token) | Plugin | Removes the record it created after rechecking its ID and value. |
+| GoDaddy legacy (API key and secret) | Plugin | Manual. |
+| Your own script | Yes | Defined by the script. |
+
+[Provider requirements and upgrade notes](DNS-01.md) list the permissions each provider needs and the resolver policy. The repository also carries the other provider plugins inherited from simple-acme, such as Azure DNS and Cloudflare. They are unchanged in this release.
 
 ## Work with an existing installation
 
 Read [the migration checklist](DNS-01.md#moving-an-existing-renewal) before pointing FastACME at existing renewals. The default client name changes where data is stored. Check the scheduled identity, credential protection and active jobs before switching over.
+
+## Documentation
+
+| Guide | Covers |
+| --- | --- |
+| [First run on Windows](docs/getting-started.md) | Building, the menus, provider plugins and preparing a staging order |
+| [DNS-01 operations](DNS-01.md) | Provider requirements, resolver policy, stored credentials and migration |
+| [Renewals](docs/renewals.md) | Inspecting, scheduling, switching over and rolling back |
+| [Troubleshooting](docs/troubleshooting.md) | Startup, permissions and DNS validation |
+| [Release verification](docs/release-checks.md) | Reproducing the build and the acceptance checks for 2.5.0-rc.1 |
+
+## Project
 
 [Report a bug](https://github.com/michaelf-coding/FastACME/issues/new/choose) · [Report a security concern](SECURITY.md) · [Contribute](CONTRIBUTING.md)
 

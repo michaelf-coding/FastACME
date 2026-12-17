@@ -30,15 +30,36 @@ Confirm the startup address points to the expected staging CA. The supplied test
 
 Choose **M** at the main menu to select how FastACME gets the names for a certificate.
 
-![Source menu in test mode with IIS unavailable, manual entry selected, an existing CSR option and an abort command](screenshots/certificate-source.png)
+![Source prompt in test mode offering manual host name entry, an existing CSR and an abort command](screenshots/certificate-source.png)
+
+The image shows the prompt on Linux. On Windows the list starts with the IIS binding sources, which are disabled when IIS is not installed or the account cannot read it.
 
 | Source | When to use it |
 | --- | --- |
-| IIS bindings | IIS defines the hostnames and the account has access to those bindings. Check the selected sites before proceeding. |
+| IIS bindings (Windows) | IIS defines the hostnames and the account has access to those bindings. Check the selected sites before proceeding. |
 | Manual | You want an explicit set of names independent of a web server. |
 | Existing CSR | Another system created the request and controls its private key. Keep the key on that system. |
 
 To leave without starting an order, press **C** here and **Q** at the main menu. Use `.\wacs.exe --test --help --closeonfinish` for the options available in this build.
+
+## Add a DNS provider plugin
+
+The default build includes acme-dns and script validation. Other DNS providers, including Amazon Route 53, Google Cloud DNS and GoDaddy, are separate projects under `src/plugin.validation.dns.*`. The client loads every plugin library it finds next to the executable.
+
+From the repository root, publish the plugin and copy the files that the build output does not already contain. This example adds Route 53.
+
+```powershell
+dotnet publish src/plugin.validation.dns.route53/wacs.validation.dns.route53.csproj -c Release -o src/plugin.validation.dns.route53/bin/publish
+robocopy src\plugin.validation.dns.route53\bin\publish src\main\bin\Release\net10.0\win-x64 /E /XC /XN /XO
+```
+
+The `robocopy` switches skip files that already exist, so the client's own libraries are left untouched. An exit code below 8 means the copy succeeded. Use `wacs.validation.dns.googledns.csproj` or `wacs.validation.dns.godaddy.csproj` in the matching project directory for the other providers.
+
+Start the client again and choose **M**. After you select a source, the provider appears in the validation list.
+
+![Validation method list with HTTP, DNS, TLS-ALPN and script options, including GoDaddy, Google Cloud DNS, Route 53 and acme-dns](screenshots/validation-methods.png)
+
+Build plugins from the same commit as the client. Review the [provider requirements](../DNS-01.md#provider-requirements) before the first order.
 
 ## Prepare a staging order
 
