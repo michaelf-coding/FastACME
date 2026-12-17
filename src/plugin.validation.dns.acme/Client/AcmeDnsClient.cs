@@ -49,9 +49,9 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             {
                 registration = await _registrations.Read(file);
             }
-            catch
+            catch (Exception ex)
             {
-                _log.Error("Unable to read or protect the acme-dns registration for {domain}. Check permissions and encryption settings.", domain);
+                LogReadFailure(domain, ex);
                 return false;
             }
             if (registration == null)
@@ -196,9 +196,9 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             {
                 reg = await _registrations.Read(_registrations.FileForDomain(_baseUri, domain));
             }
-            catch
+            catch (Exception ex)
             {
-                _log.Error("Unable to read or protect the acme-dns registration for {domain}. Check permissions and encryption settings.", domain);
+                LogReadFailure(domain, ex);
                 return false;
             }
             if (reg == null)
@@ -235,6 +235,20 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             {
                 _log.Error("Error updating acme-dns registration for {domain} ({error})", domain, ex.GetType().Name);
                 return false;
+            }
+        }
+
+        // Exception messages may include file content, so only the kind of failure is reported.
+        private void LogReadFailure(string domain, Exception ex)
+        {
+            if (ex is UnfinishedRegistrationWriteException unfinished)
+            {
+                _log.Error("An unfinished write blocks the acme-dns registration for {domain}. " +
+                    "If no other FastACME process is running, check the registration and remove {file}.", domain, unfinished.File);
+            }
+            else
+            {
+                _log.Error("Unable to read or protect the acme-dns registration for {domain}. Check permissions and encryption settings.", domain);
             }
         }
 

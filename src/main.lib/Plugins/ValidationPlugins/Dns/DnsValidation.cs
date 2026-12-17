@@ -29,6 +29,9 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         // Only providers that recheck ownership and guard against replay can retry a delete.
         protected virtual bool RetryFailedDeletes => false;
 
+        // Pause before the second attempt, so that a transient provider error can pass.
+        internal TimeSpan DeleteRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
+
         // Some providers update by identifier, independent of the resolved TXT owner.
         protected virtual bool RetryAtParent => true;
 
@@ -176,6 +179,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             var records = _pendingDeletes.Concat(_recordsCreated).ToArray();
             _pendingDeletes.Clear();
             _recordsCreated.Clear();
+            var retries = new List<DnsValidationRecord>();
             foreach (var record in records)
             {
                 try
@@ -183,14 +187,36 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                     await DeleteRecord(record);
                     _log.Debug("[{identifier}] Completed DNS cleanup step for {domain}", record.Context.Label, record.Authority.Domain);
                 }
+                catch (Exception ex) when (RetryFailedDeletes)
+                {
+                    _log.Debug("[{identifier}] DNS cleanup for {domain} will be retried: {message}", record.Context.Label, record.Authority.Domain, ex.Message);
+                    retries.Add(record);
+                }
                 catch (Exception ex)
                 {
-                    if (RetryFailedDeletes)
-                    {
-                        _pendingDeletes.Add(record);
-                    }
                     _log.Warning(ex, "[{identifier}] DNS cleanup failed for {domain}", record.Context.Label, record.Authority.Domain);
                     failures.Add(ex);
+                }
+            }
+            if (retries.Count > 0)
+            {
+                // Most plugins are created once per authorization, so a later
+                // cleanup call on this instance cannot be relied upon. Retry here
+                // and keep the record pending only for instances that are reused.
+                await Task.Delay(DeleteRetryDelay);
+                foreach (var record in retries)
+                {
+                    try
+                    {
+                        await DeleteRecord(record);
+                        _log.Debug("[{identifier}] Completed DNS cleanup step for {domain}", record.Context.Label, record.Authority.Domain);
+                    }
+                    catch (Exception ex)
+                    {
+                        _pendingDeletes.Add(record);
+                        _log.Warning(ex, "[{identifier}] DNS cleanup failed for {domain}", record.Context.Label, record.Authority.Domain);
+                        failures.Add(ex);
+                    }
                 }
             }
             try

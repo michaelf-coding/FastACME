@@ -19,40 +19,28 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         {
             _log = log;
             var https = options.Https == true;
-            var protocol = https ? "https" : "http";
             Port = options.Port ?? settings.Validation.Http.SelfHosting.Port ?? (https ? 443 : 80);
             var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
-            if (OperatingSystem.IsWindows())
-            {
-                builder.WebHost.UseHttpSys(options => options.UrlPrefixes.Add($"{protocol}://+:{Port}/{Http01ChallengeValidationDetails.HttpPathPrefix}/"));
-            }
-            else
-            {
-                builder.WebHost.ConfigureKestrel(options => {
-                    options.ListenAnyIP(Port, listenOptions =>
+            // This project is only referenced by the Linux builds, so Kestrel
+            // is the only server. HTTP.sys is not part of every .NET SDK
+            // distribution and must not be required to compile.
+            builder.WebHost.ConfigureKestrel(options => {
+                options.ListenAnyIP(Port, listenOptions =>
+                {
+                    if (https)
                     {
-                        if (https)
-                        {
-                            using var rsa = RSA.Create(2048);
-                            var name = new X500DistinguishedName($"CN=www.example.com");
-                            var request = new CertificateRequest(name, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-                            var now = DateTime.UtcNow;
-                            var certificate = request.CreateSelfSigned(new DateTimeOffset(now.AddDays(-1)), new DateTimeOffset(now.AddDays(1)));
-                            listenOptions.UseHttps(certificate);
-                        }
-                    });
+                        using var rsa = RSA.Create(2048);
+                        var name = new X500DistinguishedName($"CN=www.example.com");
+                        var request = new CertificateRequest(name, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                        var now = DateTime.UtcNow;
+                        var certificate = request.CreateSelfSigned(new DateTimeOffset(now.AddDays(-1)), new DateTimeOffset(now.AddDays(1)));
+                        listenOptions.UseHttps(certificate);
+                    }
                 });
-            }
+            });
             _app = builder.Build();
-            if (OperatingSystem.IsWindows())
-            {
-                _app.MapGet($"{{*path}}", ReceiveRequest);
-            }
-            else
-            {
-                _app.MapGet($"/{Http01ChallengeValidationDetails.HttpPathPrefix}/{{*path}}", ReceiveRequest);
-            }
+            _app.MapGet($"/{Http01ChallengeValidationDetails.HttpPathPrefix}/{{*path}}", ReceiveRequest);
         }
 
         private async Task ReceiveRequest(HttpContext context, string path)

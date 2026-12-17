@@ -18,6 +18,20 @@ Set-Location src/main/bin/Release/net10.0/win-x64
 
 Use a short checkout path on Windows. The clone command enables long paths for this invocation because the parser submodule contains deeply nested tests. A leading minus on a submodule entry means the source is missing. Run `git -c core.longpaths=true submodule update --init --recursive` in the repository root and build again. Keep the build output together. The executable loads adjacent libraries and resources. Back up any edited settings before rebuilding.
 
+### Build on Linux
+
+The same sources build a Linux client. Install Git and the .NET 10 SDK, then run the following commands in a shell. Use `linux-arm64` on 64-bit ARM.
+
+```bash
+git clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+cd FastACME
+dotnet build src/main/wacs.csproj -c Release -r linux-x64
+cd src/main/bin/Release/net10.0/linux-x64
+./wacs --test --notaskscheduler
+```
+
+The rest of this guide uses Windows paths and PowerShell. On Linux the executable is `./wacs`, the default settings are stored under `/usr/share/FastACME` for a privileged user, and a cron job takes the place of the scheduled task.
+
 ## Inspect the menu
 
 **Check existing settings first.** The Windows x64 build above can reuse `%ProgramData%\FastACME\settings.json` across build directories. On first run it can copy the template from the build output to that location. If the file already exists, changing the template may have no effect. Check `Client.ConfigurationPath`, `Client.LogPath` and `Acme.DefaultBaseUriTest` in the active configuration. Use a separate test machine or VM if an existing installation manages live certificates.

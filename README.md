@@ -29,7 +29,7 @@ It reads hostnames from IIS, from a list you enter or from an existing certifica
 | --- | --- |
 | **Shared TXT records stay intact** | The Route 53 and Google Cloud DNS plugins preserve other values and existing TTLs when they update a challenge record. |
 | **DNS problems surface before submission** | FastACME detects CNAME loops and stops by default if the expected TXT value never appears on the name servers. |
-| **Cleanup is explicit** | GoDaddy v3 removes only the record it created. The legacy GoDaddy API path leaves cleanup to the operator. |
+| **Cleanup is explicit** | GoDaddy v3 removes only the record it created. The legacy GoDaddy API path removes its value only when no other value shares the name, and otherwise asks the operator to clean up. |
 | **Credential exposure is limited** | The acme-dns plugin requires HTTPS. HTTP diagnostics omit URL paths, queries and bodies. Secret command options are masked in client logs. |
 
 ## Quick start on Windows
@@ -45,6 +45,8 @@ Set-Location src/main/bin/Release/net10.0/win-x64
 ```
 
 Choose **M** to explore the certificate options. Press **C** at the source prompt to cancel, then **Q** to quit. Test mode selects the configured staging CA. It can still change DNS and install certificates if you complete an order.
+
+To build the client on Linux, follow [Build on Linux](docs/getting-started.md#build-on-linux).
 
 ## A look at the client
 
@@ -77,7 +79,7 @@ The images show output of the 2.5.0-rc.1 client on Linux, rendered in a terminal
 | Amazon Route 53 | Plugin | Removes only the values it added. |
 | Google Cloud DNS | Plugin | Removes only the values it added. |
 | GoDaddy v3 (personal access token) | Plugin | Removes the record it created after rechecking its ID and value. |
-| GoDaddy legacy (API key and secret) | Plugin | Manual. |
+| GoDaddy legacy (API key and secret) | Plugin | Automatic when the challenge value is the only TXT value at the name. Manual otherwise. |
 | Your own script | Yes | Defined by the script. |
 
 [Provider requirements and upgrade notes](DNS-01.md) list the permissions each provider needs and the resolver policy. The repository also carries the other provider plugins inherited from simple-acme, such as Azure DNS and Cloudflare. They are unchanged in this release.

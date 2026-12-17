@@ -2,6 +2,7 @@ using DnsClient;
 using DnsClient.Protocol;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.Clients.DNS;
+using PKISharp.WACS.Configuration.Settings;
 using PKISharp.WACS.UnitTests.Mock.Services;
 using System;
 using System.Collections.Generic;
@@ -71,6 +72,37 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         {
             var server = new Authority(new Response(true, DnsHeaderResponseCode.NotExistentDomain));
             Assert.IsNull(await server.GetCname("_acme-challenge.example"));
+        }
+
+        private sealed class Provider() : LookupClientProvider(null!, new LogService(),
+            new MockSettingsService(new Settings()))
+        {
+            public Task<string?> Cname(DnsLookupResult result) => QueryCname(result);
+        }
+
+        [TestMethod]
+        public async Task CnameDiscoveryUsesTheNextNameServerAfterAFailure()
+        {
+            var failing = new Authority(new Response(true, DnsHeaderResponseCode.ServerFailure));
+            var lame = new Authority(new Response(false, DnsHeaderResponseCode.NoError));
+            var working = new Authority(new Response(true, DnsHeaderResponseCode.NoError,
+                Alias("_acme-challenge.example", "target.example.")));
+            var unused = new Authority();
+            var result = new DnsLookupResult("_acme-challenge.example", [failing, lame, working, unused]);
+            Assert.AreEqual("target.example", await new Provider().Cname(result));
+            Assert.IsEmpty(unused.Queries);
+        }
+
+        [TestMethod]
+        public async Task CnameDiscoveryFailsClosedWhenNoNameServerAnswers()
+        {
+            var first = new Authority(new Response(true, DnsHeaderResponseCode.Refused));
+            var second = new Authority(new Response(false, DnsHeaderResponseCode.NoError));
+            var result = new DnsLookupResult("_acme-challenge.example", [first, second]);
+            var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => new Provider().Cname(result));
+            Assert.IsNotNull(error.InnerException);
+            Assert.HasCount(1, first.Queries);
+            Assert.HasCount(1, second.Queries);
         }
 
         [TestMethod]

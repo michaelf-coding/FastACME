@@ -73,6 +73,12 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Godaddy
                 }
                 if (!_legacy)
                 {
+                    // The v3 API omits totalItems and totalPages when nothing matches,
+                    // so a first page without items and without a count is a complete answer.
+                    if (page == 1 && items.Length == 0 && result?.TotalPages is null)
+                    {
+                        return records;
+                    }
                     // An incomplete listing cannot establish that a value or record ID is absent.
                     if (result?.TotalPages is not int count || count < 0 ||
                         (totalPages.HasValue && count != totalPages) ||
@@ -119,24 +125,68 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Godaddy
             using var created = await _client.PostAsync(path, content);
             CheckStatus(created, HttpStatusCode.Created);
             var saved = JsonConvert.DeserializeObject<DnsRecord>(await created.Content.ReadAsStringAsync());
+            // The provider may normalize the TTL. Cleanup compares against the value it
+            // reported, so a different TTL must not leave the new record without an owner.
             if (saved == null || !string.Equals(saved.Name, identifier, StringComparison.OrdinalIgnoreCase) ||
-                saved.Type != recordType || saved.Data != value || saved.Ttl != ttl ||
+                saved.Type != recordType || saved.Data != value || saved.Ttl <= 0 ||
                 string.IsNullOrWhiteSpace(saved.RecordId) || saved.RecordId is "." or ".." ||
                 records.Any(r => r.RecordId == saved.RecordId) ||
-                (created.Headers.Location is { } location && new Uri(_client.BaseAddress!, location) !=
-                    new Uri(_client.BaseAddress!, $"{path}/{Uri.EscapeDataString(saved.RecordId)}")))
+                (created.Headers.Location is { } location && !IdentifiesRecord(location, saved.RecordId)))
             {
                 throw new InvalidOperationException("Could not verify the new GoDaddy record. Check the TXT record manually.");
             }
-            return new(domain, saved.Name, recordType, value, ttl, saved.RecordId);
+            return new(domain, saved.Name, recordType, value, saved.Ttl, saved.RecordId);
         }
 
-        internal async Task DeleteRecord(CreatedRecord created)
+        // The Location header names the new record. Only its final path segment is
+        // compared, because the service may address the same zone by another path.
+        private bool IdentifiesRecord(Uri location, string recordId)
         {
-            if (_legacy || created.RecordId == null)
+            var absolute = new Uri(_client.BaseAddress!, location);
+            var segment = absolute.AbsolutePath.TrimEnd('/');
+            segment = segment[(segment.LastIndexOf('/') + 1)..];
+            return Uri.UnescapeDataString(segment) == recordId;
+        }
+
+        /// <summary>
+        /// Remove a record that this client created. Returns false when the legacy API
+        /// cannot remove the value without also removing values that belong to others.
+        /// </summary>
+        internal async Task<bool> DeleteRecord(CreatedRecord created)
+        {
+            if (_legacy)
+            {
+                return await DeleteLegacyRecord(created);
+            }
+            if (created.RecordId == null)
             {
                 throw new InvalidOperationException("GoDaddy cleanup requires an individual record ID");
             }
+            await DeleteRecordById(created);
+            return true;
+        }
+
+        // The v1 API can only delete every value of a type at a name. That is equivalent
+        // to removing our value when a fresh read shows that it is the only one there.
+        private async Task<bool> DeleteLegacyRecord(CreatedRecord created)
+        {
+            var records = await GetRecords(created.Domain, created.Name, created.Type);
+            if (!records.Any(r => r.Data == created.Data))
+            {
+                return true;
+            }
+            if (records.Count != 1)
+            {
+                return false;
+            }
+            var path = $"{RecordsPath(created.Domain)}/{created.Type}/{Uri.EscapeDataString(created.Name)}";
+            using var response = await _client.DeleteAsync(path);
+            CheckStatus(response, HttpStatusCode.OK, HttpStatusCode.NoContent);
+            return true;
+        }
+
+        private async Task DeleteRecordById(CreatedRecord created)
+        {
             var records = await GetRecords(created.Domain, created.Name, created.Type);
             var current = records.SingleOrDefault(r => r.RecordId == created.RecordId);
             if (current == null)
@@ -149,7 +199,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Godaddy
             }
 
             // v3 deletes by stable ID. There is no conditional delete for in-place edits to this ID.
-            var path = $"{RecordsPath(created.Domain)}/{Uri.EscapeDataString(created.RecordId)}";
+            var path = $"{RecordsPath(created.Domain)}/{Uri.EscapeDataString(created.RecordId!)}";
             using var response = await _client.DeleteAsync(path);
             if (response.StatusCode == HttpStatusCode.NotFound &&
                 !(await GetRecords(created.Domain, created.Name, created.Type)).Any(r => r.RecordId == created.RecordId))
