@@ -1,4 +1,5 @@
-﻿using ACMESharp.Protocol;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Protocol;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
@@ -151,7 +152,7 @@ namespace PKISharp.WACS.Clients.Acme
             {
                 log.Debug("Saving signer to {SignerPath}", path);
                 var x = protectedStringFactory.Create(JsonSerializer.Serialize(signer, AcmeClientJson.Default.AccountSigner));
-                await FileInfoExtensions.SafeWrite(path, x.DiskValue(settings.Security.EncryptConfig));
+                await FileInfoExtensions.SafeWrite(path, x.DiskValue(settings.Security.EncryptConfig), ownerOnly: true);
             }
         }
 

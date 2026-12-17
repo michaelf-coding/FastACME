@@ -1,5 +1,6 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using DnsClient;
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Concurrent;
@@ -116,6 +117,10 @@ namespace PKISharp.WACS.Clients.DNS
                 if (cname == null)
                 {
                     return result;
+                }
+                if (!ExternalValue.IsDnsName(cname))
+                {
+                    throw new InvalidOperationException($"CNAME for {domainName} does not point to a valid DNS name");
                 }
                 _log.Verbose("Following CNAME from {domainName} to {cname}", domainName, cname);
                 from = result;

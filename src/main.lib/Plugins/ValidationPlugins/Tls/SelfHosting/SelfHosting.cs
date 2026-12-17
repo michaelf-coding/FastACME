@@ -1,4 +1,5 @@
-﻿using ACMESharp.Authorizations;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Authorizations;
 using Org.BouncyCastle.Asn1;
 using PKISharp.WACS.Context;
 using PKISharp.WACS.DomainObjects.Identifiers;
@@ -30,24 +31,92 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Tls
         private CancellationTokenSource? _tokenSource;
         private X509Certificate2? _certificate;
 
+        /// <summary>
+        /// Maximum time that a single client gets to complete the TLS handshake
+        /// </summary>
+        internal static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
+
+        /// <summary>
+        /// Pause after a failure to accept a connection
+        /// </summary>
+        private static readonly TimeSpan AcceptRetryDelay = TimeSpan.FromMilliseconds(100);
+
         public async Task RecieveRequests()
         {
             if (_tokenSource == null || _listener == null)
             {
                 throw new InvalidOperationException();
             }
-            while (!_tokenSource.Token.IsCancellationRequested)
+            var listener = _listener;
+            var cancellationToken = _tokenSource.Token;
+            while (!cancellationToken.IsCancellationRequested)
             {
-                using var client = await _listener.AcceptTcpClientAsync();
-                using var sslStream = new SslStream(client.GetStream());
-                var sslOptions = new SslServerAuthenticationOptions
+                TcpClient client;
+                try
                 {
-                    ApplicationProtocols = [new("acme-tls/1")],
-                    ServerCertificate = _certificate
-                };
-                sslStream.AuthenticateAsServer(sslOptions);
-                sslStream.Flush();
-                client.Close();
+                    client = await listener.AcceptTcpClientAsync(cancellationToken);
+                }
+                catch (SocketException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // A connection that is reset before it is accepted is not a
+                    // reason to stop listening for the request of the ACME server.
+                    log.Verbose("TLS-ALPN listener failed to accept a connection: {message}", ex.Message);
+                    try
+                    {
+                        await Task.Delay(AcceptRetryDelay, cancellationToken);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                    continue;
+                }
+                catch (Exception ex)
+                {
+                    if (!cancellationToken.IsCancellationRequested)
+                    {
+                        log.Verbose("TLS-ALPN listener stopped: {message}", ex.Message);
+                    }
+                    return;
+                }
+                // The port is reachable by anyone, so a slow or malformed connection
+                // is handled on its own and can never keep the listener from
+                // accepting the request of the ACME server.
+                _ = HandleClient(client, _certificate, HandshakeTimeout, log, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// Perform the TLS handshake that presents the validation certificate
+        /// </summary>
+        /// <param name="client"></param>
+        /// <param name="certificate"></param>
+        /// <param name="handshakeTimeout"></param>
+        /// <param name="log"></param>
+        /// <param name="cancellationToken"></param>
+        /// <returns></returns>
+        internal static async Task HandleClient(TcpClient client, X509Certificate2? certificate, TimeSpan handshakeTimeout, ILogService log, CancellationToken cancellationToken)
+        {
+            try
+            {
+                using (client)
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    timeout.CancelAfter(handshakeTimeout);
+                    using var sslStream = new SslStream(client.GetStream());
+                    var sslOptions = new SslServerAuthenticationOptions
+                    {
+                        ApplicationProtocols = [new("acme-tls/1")],
+                        ServerCertificate = certificate
+                    };
+                    await sslStream.AuthenticateAsServerAsync(sslOptions, timeout.Token);
+                    await sslStream.FlushAsync(timeout.Token);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Port scans and clients that do not offer the acme-tls/1 protocol end up here
+                log.Verbose("TLS-ALPN connection closed: {message}", ex.Message);
             }
         }
 

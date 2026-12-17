@@ -1,5 +1,7 @@
-﻿using PKISharp.WACS.Clients;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients;
 using PKISharp.WACS.DomainObjects;
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
@@ -49,12 +51,12 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
                 { "CacheFile", cachedCertificate?.CacheFile.FullName },
                 { "CacheFolder", cachedCertificate?.CacheFile.Directory?.FullName },
                 { "CachePassword", censor ? renewal.PfxPassword?.DisplayValue : renewal.PfxPassword?.Value },
-                { "CertCommonName", newCertificate.CommonName?.Host.Punycode },
+                { "CertCommonName", ExternalValue.ToHostArgument(newCertificate.CommonName?.Host.Punycode) },
                 { "CertFriendlyName", newCertificate.FriendlyName },
                 { "CertThumbprint", newCertificate.Thumbprint },
                 { "StorePath", defaultStoreInfo?.Path },
                 { "StoreType", defaultStoreInfo?.Name },
-                { "OldCertCommonName",oldCertificate?.CommonName?.Host.Punycode },
+                { "OldCertCommonName", ExternalValue.ToHostArgument(oldCertificate?.CommonName?.Host.Punycode) },
                 { "OldCertFriendlyName", oldCertificate?.FriendlyName },
                 { "OldCertThumbprint", oldCertificate?.Thumbprint }
             };

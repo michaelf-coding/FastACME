@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services.Serialization;
 using System;
@@ -166,7 +167,7 @@ namespace PKISharp.WACS.Services
             {
                 var x = _psFactory.Parse(File.ReadAllText(f.FullName));
                 _log.Information("Rewriting {x}", f.Name);
-                await f.SafeWrite(x.DiskValue(_settings.Security.EncryptConfig));
+                await f.SafeWrite(x.DiskValue(_settings.Security.EncryptConfig), ownerOnly: true);
             }
         }
 

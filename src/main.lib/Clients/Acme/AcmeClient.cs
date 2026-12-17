@@ -1,4 +1,5 @@
-﻿using ACMESharp;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp;
 using ACMESharp.Authorizations;
 using ACMESharp.Crypto;
 using ACMESharp.Protocol;
@@ -7,6 +8,7 @@ using Org.BouncyCastle.Asn1.X509;
 using PKISharp.WACS.Context;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
@@ -138,7 +140,30 @@ namespace PKISharp.WACS.Clients.Acme
             {
                 throw new NotSupportedException("Missing challenge type");
             }
+            EnsureValidTokens(auth, challenge.Type);
             return AuthorizationDecoder.DecodeChallengeValidation(auth, challenge.Type, _client.Signer, null, null);
+        }
+
+        /// <summary>
+        /// Challenge tokens are used to build file paths, URLs and script arguments.
+        /// RFC 8555 section 8 restricts them to the base64url alphabet, so anything
+        /// else is rejected before the challenge is handed to a validation plugin.
+        /// </summary>
+        /// <param name="auth"></param>
+        /// <param name="challengeType"></param>
+        /// <exception cref="InvalidOperationException"></exception>
+        internal static void EnsureValidTokens(AcmeAuthorization auth, string challengeType)
+        {
+            if (challengeType == DnsPersist01ChallengeValidationDetails.DnsPersist01ChallengeType)
+            {
+                // This challenge type does not use a token
+                return;
+            }
+            var challenges = auth.Challenges?.Where(c => c.Type == challengeType) ?? [];
+            if (challenges.Any(c => !ExternalValue.IsAcmeToken(c.Token)))
+            {
+                throw new InvalidOperationException($"The ACME server provided an invalid token for the {challengeType} challenge");
+            }
         }
 
         /// <summary>

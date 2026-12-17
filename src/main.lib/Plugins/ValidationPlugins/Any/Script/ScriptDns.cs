@@ -1,5 +1,8 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -23,6 +26,13 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
 
         internal Dictionary<string, string?> ReplaceTokens(string identifier, string recordName, bool censor, string token)
         {
+            // The record name can be the target of a CNAME published by a third
+            // party, so it has to be a plain DNS name before it is placed on the
+            // command line of the script.
+            if (!ExternalValue.IsDnsName(recordName))
+            {
+                throw new InvalidOperationException("The validation record name is not a valid DNS name");
+            }
             var zoneName = domainParseService.GetRegisterableDomain(recordName);
             var nodeName = DnsValidation<Script>.RelativeRecordName(zoneName, recordName);
             return new Dictionary<string, string?>

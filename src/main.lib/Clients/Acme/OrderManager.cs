@@ -1,4 +1,5 @@
-﻿using ACMESharp.Protocol;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Protocol;
 using ACMESharp.Protocol.Resources;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Context;
@@ -415,7 +416,7 @@ namespace PKISharp.WACS.Clients.Acme
             {
                 var x = psFactory.Parse(File.ReadAllText(f.FullName));
                 log.Information("Rewriting {x}", f.Name);
-                await f.SafeWrite(x.DiskValue(settings.Security.EncryptConfig));
+                await f.SafeWrite(x.DiskValue(settings.Security.EncryptConfig), ownerOnly: true);
             }
         }
 

@@ -17,8 +17,8 @@ namespace PKISharp.WACS.Services.AutoRenew
         private string CronScriptTemplate => $@"
 #!/bin/sh
 # Automatically created by {VersionService.DefaultClientName} ({VersionService.RepositoryUrl})
-cd {Path.GetDirectoryName(VersionService.ExePath)}
-./wacs --{nameof(MainArguments.Renew).ToLowerInvariant()} --{nameof(MainArguments.BaseUri).ToLowerInvariant()} ""{settings.BaseUri}""";
+cd {(Path.GetDirectoryName(VersionService.ExePath) ?? ".").ShellQuote()}
+./wacs --{nameof(MainArguments.Renew).ToLowerInvariant()} --{nameof(MainArguments.BaseUri).ToLowerInvariant()} {settings.BaseUri.ToString().ShellQuote()}";
 
         /// <summary>
         /// Test current status of the cronjob

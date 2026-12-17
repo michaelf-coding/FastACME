@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Modified by the FastACME project from simple-acme.
+using System;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
@@ -6,11 +7,55 @@ using System.Threading.Tasks;
 namespace PKISharp.WACS.Extensions
 {
     public static class FileInfoExtensions
-    {  
-        public static async Task SafeWrite(string path, string? content)
+    {
+        /// <summary>
+        /// File mode for files that hold private keys or other secrets on
+        /// platforms that use Unix permissions
+        /// </summary>
+        public const UnixFileMode OwnerOnlyMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+        public static async Task SafeWrite(string path, string? content, bool ownerOnly = false)
         {
             var newFile = new FileInfo(path);
-            await newFile.SafeWrite(content);
+            await newFile.SafeWrite(content, ownerOnly);
+        }
+
+        /// <summary>
+        /// Create or truncate a file for writing. With <paramref name="ownerOnly"/> the
+        /// file is only accessible to the account that runs the program on platforms
+        /// that use Unix permissions. Windows relies on the ACL of the parent folder.
+        /// </summary>
+        /// <param name="path"></param>
+        /// <param name="ownerOnly"></param>
+        /// <param name="options"></param>
+        /// <returns></returns>
+        public static FileStream CreateFile(string path, bool ownerOnly, FileOptions options = FileOptions.None)
+        {
+            var streamOptions = new FileStreamOptions()
+            {
+                Mode = FileMode.Create,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 4096,
+                Options = options
+            };
+            if (!ownerOnly || OperatingSystem.IsWindows())
+            {
+                return new FileStream(path, streamOptions);
+            }
+            streamOptions.UnixCreateMode = OwnerOnlyMode;
+            var stream = new FileStream(path, streamOptions);
+            try
+            {
+                // The create mode does not apply to a file that already existed
+                File.SetUnixFileMode(stream.SafeFileHandle, OwnerOnlyMode);
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
+            }
+            return stream;
         }
 
         /// <summary>
@@ -18,9 +63,10 @@ namespace PKISharp.WACS.Extensions
         /// </summary>
         /// <param name="file"></param>
         /// <param name="content"></param>
+        /// <param name="ownerOnly">Restrict access to the current account, for private keys and other secrets</param>
         /// <returns></returns>
         /// <exception cref="InvalidOperationException"></exception>
-        public static async Task SafeWrite(this FileInfo file, string? content)
+        public static async Task SafeWrite(this FileInfo file, string? content, bool ownerOnly = false)
         {
             var newFile = new FileInfo(file.FullName + ".new");
             var previousFile = new FileInfo(file.FullName + ".previous");
@@ -34,7 +80,7 @@ namespace PKISharp.WACS.Extensions
             file.Refresh();
             if (file.Exists)
             {
-                await WriteToDisk(newFile.FullName, content);
+                await WriteToDisk(newFile.FullName, content, ownerOnly);
                 verify = await File.ReadAllTextAsync(newFile.FullName);
                 if (verify != content)
                 {
@@ -44,7 +90,7 @@ namespace PKISharp.WACS.Extensions
             }
             else
             {
-                await WriteToDisk(file.FullName, content);
+                await WriteToDisk(file.FullName, content, ownerOnly);
             }
 
             // Verify if written content can be read back
@@ -72,10 +118,11 @@ namespace PKISharp.WACS.Extensions
         /// </summary>
         /// <param name="filePath"></param>
         /// <param name="fileContent"></param>
+        /// <param name="ownerOnly"></param>
         /// <returns></returns>
-        private static async Task WriteToDisk(string filePath, string? fileContent)
+        private static async Task WriteToDisk(string filePath, string? fileContent, bool ownerOnly)
         {
-            using var fileStream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
+            using var fileStream = CreateFile(filePath, ownerOnly, FileOptions.WriteThrough);
             var data = fileContent != null ? new UTF8Encoding(true).GetBytes(fileContent) : [];
             await fileStream.WriteAsync(data);
             await fileStream.FlushAsync();

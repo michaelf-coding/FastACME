@@ -1,6 +1,7 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using DnsClient;
 using DnsClient.Protocol;
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
@@ -204,6 +205,12 @@ namespace PKISharp.WACS.Clients.DNS
                 var idn = new IdnMapping();
                 canonicalName = canonicalName.ToLowerInvariant().Trim().TrimEnd('.');
                 canonicalName = idn.GetAscii(canonicalName);
+                // The target is handed to validation plugins and scripts, so only
+                // accept names that consist of regular host name characters.
+                if (!ExternalValue.IsDnsName(canonicalName))
+                {
+                    throw new InvalidOperationException($"CNAME for {host} at {IpAddress} does not point to a valid DNS name.");
+                }
                 return canonicalName;
             }
             return null;
