@@ -65,8 +65,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
         }
 
         /// <summary>
-        /// Identifiers are taken from the certificate, so they are reduced to a
-        /// single file name component that cannot refer to another folder.
+        /// Identifiers are reduced to a single file name component.
         /// </summary>
         /// <param name="identifier"></param>
         /// <returns></returns>
