@@ -148,7 +148,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                 }), new ProxyService())
         {
             protected override bool RetryFailedDeletes => retryDeletes;
-            public int Queries, Creates, Deletes;
+            public int Queries, Creates, Deletes, FailDeletes;
             public bool FailDelete, FailInitialize;
             public string? Token;
             public readonly TaskCompletionSource Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -168,7 +168,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             public override Task DeleteRecord(DnsValidationRecord record)
             {
                 Deletes++;
-                if (FailDelete) throw new InvalidOperationException("Test deletion failed");
+                if (FailDelete || FailDeletes-- > 0) throw new InvalidOperationException("Test deletion failed");
                 return Task.CompletedTask;
             }
             internal override Task<IEnumerable<string>> QueryTxt(LookupClientWrapper client, string domain) =>
@@ -210,11 +210,11 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         }
 
         [TestMethod]
-        [DataRow(true, 2)]
+        [DataRow(true, 3)]
         [DataRow(false, 1)]
         public async Task FailedDeletesAreOnlyRetriedByOptedInProviders(bool retry, int deletes)
         {
-            using var provider = new TestProvider(retryDeletes: retry) { FailDelete = true };
+            using var provider = new TestProvider(retryDeletes: retry) { FailDelete = true, DeleteRetryDelay = TimeSpan.Zero };
             using var scope = CreateContext(provider, new AcmeOptions(), false, out var context);
             Assert.IsTrue(await provider.PrepareChallenge(context));
             await Assert.ThrowsExactlyAsync<AggregateException>(() => provider.CleanUp());
@@ -222,6 +222,26 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             await provider.Commit();
             Assert.AreEqual(0, provider.Queries);
             await provider.CleanUp();
+            await provider.CleanUp();
+            Assert.AreEqual(deletes, provider.Deletes);
+        }
+
+        [TestMethod]
+        [DataRow(true, 2)]
+        [DataRow(false, 1)]
+        public async Task TransientDeleteFailureIsRetriedWithinTheSameCleanup(bool retry, int deletes)
+        {
+            using var provider = new TestProvider(retryDeletes: retry) { FailDeletes = 1, DeleteRetryDelay = TimeSpan.Zero };
+            using var scope = CreateContext(provider, new AcmeOptions(), false, out var context);
+            Assert.IsTrue(await provider.PrepareChallenge(context));
+            if (retry)
+            {
+                await provider.CleanUp();
+            }
+            else
+            {
+                await Assert.ThrowsExactlyAsync<AggregateException>(() => provider.CleanUp());
+            }
             await provider.CleanUp();
             Assert.AreEqual(deletes, provider.Deletes);
         }

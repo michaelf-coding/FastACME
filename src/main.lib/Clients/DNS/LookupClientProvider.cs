@@ -123,11 +123,28 @@ namespace PKISharp.WACS.Clients.DNS
             }
         }
 
-        internal virtual Task<string?> QueryCname(DnsLookupResult result)
+        /// <summary>
+        /// Ask the name servers in turn until one of them gives a usable
+        /// answer. A single unreachable or misconfigured server should not
+        /// fail validation while another one can answer authoritatively.
+        /// </summary>
+        internal virtual async Task<string?> QueryCname(DnsLookupResult result)
         {
-            var server = result.Nameservers.First();
-            _log.Verbose("Query CNAME for {domainName} at {pickNs}", result.Domain, server.IpAddress);
-            return server.GetCname(result.Domain);
+            Exception? failure = null;
+            foreach (var server in result.Nameservers)
+            {
+                _log.Verbose("Query CNAME for {domainName} at {pickNs}", result.Domain, server.IpAddress);
+                try
+                {
+                    return await server.GetCname(result.Domain);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or DnsResponseException)
+                {
+                    _log.Debug("Unable to determine CNAME for {domainName} at {pickNs}: {message}", result.Domain, server.IpAddress, ex.Message);
+                    failure = ex;
+                }
+            }
+            throw new InvalidOperationException($"Unable to determine CNAME for {result.Domain} at any of its name servers.", failure);
         }
 
         private async Task<IEnumerable<IPAddress>> GetNameServers(string domainName)
