@@ -1,6 +1,8 @@
-﻿using ACMESharp.Authorizations;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Authorizations;
 using PKISharp.WACS.Context;
 using PKISharp.WACS.DomainObjects;
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using System;
@@ -134,6 +136,13 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         /// <param name="fileContents">the contents of the file to write</param>
         private async Task WriteAuthorizationFile(Http01ChallengeValidationDetails challenge)
         {
+            // The resource name becomes part of a path, so it may not contain
+            // anything other than the token characters allowed by RFC 8555.
+            if (!ExternalValue.IsAcmeToken(challenge.HttpResourceName))
+            {
+                throw new InvalidOperationException("The challenge resource name is not a valid token");
+            }
+
             // Create full path from the base path
             var path = CreatePath(challenge.HttpResourceName);
             await WriteFile(path, challenge.HttpResourceValue);

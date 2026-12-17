@@ -1,4 +1,5 @@
-﻿using Org.BouncyCastle.Asn1.Nist;
+﻿// Modified by the FastACME project from simple-acme.
+using Org.BouncyCastle.Asn1.Nist;
 using Org.BouncyCastle.Asn1.Pkcs;
 using Org.BouncyCastle.OpenSsl;
 using Org.BouncyCastle.Pkcs;
@@ -76,10 +77,13 @@ namespace PKISharp.WACS.Plugins.StorePlugins
             try
             {
                 // Determine name
+                // Names taken from the certificate are reduced to a single file
+                // name component, so they cannot refer to another folder.
                 var name = string.IsNullOrEmpty(_name) ?
-                        input.CommonName?.Host.Punycode ?? 
-                        input.SanNames.OfType<DnsIdentifier>().FirstOrDefault()?.Host.Punycode ?? 
-                        input.SanNames.First().Value :
+                        ExternalValue.ToFileName(
+                            input.CommonName?.Host.Punycode ?? 
+                            input.SanNames.OfType<DnsIdentifier>().FirstOrDefault()?.Host.Punycode ?? 
+                            input.SanNames.First().Value) :
                         friendlyNameInfo.GetIntermediate(_name);
                 name = name.Replace("*", "_");
 

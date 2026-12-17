@@ -67,6 +67,26 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         }
 
         [TestMethod]
+        [DataRow("$(value).example.net.")]
+        [DataRow("a\\032b.example.net.")]
+        [DataRow("a'b.example.net.")]
+        [DataRow("a&b.example.net.")]
+        public async Task AliasTargetsMustBeRegularDnsNames(string target)
+        {
+            var server = new Authority(new Response(true, DnsHeaderResponseCode.NoError,
+                Alias("_acme-challenge.example.", target)));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => server.GetCname("_acme-challenge.example"));
+        }
+
+        [TestMethod]
+        public async Task AliasTargetsAreNormalised()
+        {
+            var server = new Authority(new Response(true, DnsHeaderResponseCode.NoError,
+                Alias("_acme-challenge.example.", "Validation.Example.NET.")));
+            Assert.AreEqual("validation.example.net", await server.GetCname("_acme-challenge.example"));
+        }
+
+        [TestMethod]
         public async Task MissingChallengeOwnerIsValidBeforePublication()
         {
             var server = new Authority(new Response(true, DnsHeaderResponseCode.NotExistentDomain));

@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.Base.Capabilities;
@@ -119,7 +120,9 @@ namespace PKISharp.WACS.Plugins.StorePlugins
                 }
 
                 // Save to disk
-                var name = string.IsNullOrEmpty(_name) ? certName : friendlyNameInfo.GetIntermediate(_name);
+                // Names taken from the certificate are reduced to a single file
+                // name component, so they cannot refer to another folder.
+                var name = string.IsNullOrEmpty(_name) ? ExternalValue.ToFileName(certName) : friendlyNameInfo.GetIntermediate(_name);
                 var dest = PathForIdentifier(name);
                 var outInfo = new CertificateInfo(output);
                 await outInfo.PfxSave(dest, await GetPassword());

@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.Base.Capabilities;
@@ -63,7 +64,13 @@ namespace PKISharp.WACS.Plugins.StorePlugins
             }
         }
 
-        private string PathForIdentifier(DnsIdentifier identifier) => Path.Combine(_path, $"{identifier.Host.Unicode.Replace("*", "_")}.pfx");
+        /// <summary>
+        /// Identifiers are taken from the certificate, so they are reduced to a
+        /// single file name component that cannot refer to another folder.
+        /// </summary>
+        /// <param name="identifier"></param>
+        /// <returns></returns>
+        private string PathForIdentifier(DnsIdentifier identifier) => Path.Combine(_path, $"{ExternalValue.ToFileName(identifier.Host.Unicode)}.pfx");
 
         public async Task<StoreInfo?> Save(ICertificateInfo input, IFriendlyNameInfo friendlyNameInfo)
         {
@@ -79,10 +86,10 @@ namespace PKISharp.WACS.Plugins.StorePlugins
 
             foreach (var identifier in converted.SanNames.OfType<DnsIdentifier>())
             {
-                var dest = PathForIdentifier(identifier);
-                _log.Information("Saving certificate to CentralSsl location {dest}", dest);
                 try
                 {
+                    var dest = PathForIdentifier(identifier);
+                    _log.Information("Saving certificate to CentralSsl location {dest}", dest);
                     await converted.PfxSave(dest, await GetPassword());
                 }
                 catch (Exception ex)
@@ -101,7 +108,16 @@ namespace PKISharp.WACS.Plugins.StorePlugins
             _log.Information("Removing certificate from the CentralSsl store");
             foreach (var identifier in input.SanNames.OfType<DnsIdentifier>())
             {
-                var dest = PathForIdentifier(identifier);
+                string dest;
+                try
+                {
+                    dest = PathForIdentifier(identifier);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    _log.Warning("Skipping {identifier}: {message}", identifier.Value, ex.Message);
+                    continue;
+                }
                 var fi = new FileInfo(dest);
                 var cert = await LoadCertificate(fi);
                 if (cert != null)
