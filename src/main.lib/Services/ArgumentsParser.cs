@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Configuration.Arguments;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
@@ -152,7 +153,26 @@ namespace PKISharp.WACS.Configuration
         /// <summary>
         /// Get list of secret arguments that should be censored in the logs
         /// </summary>
-        internal IEnumerable<string> SecretArguments => Arguments.Where(x => x.Secret).Select(x => x.ArgumentName);
+        internal IEnumerable<string> SecretArguments =>
+            Providers.SelectMany(provider => provider.Configuration).Where(x => x.Secret).Select(x => x.ArgumentName);
+
+        internal static IEnumerable<string> RedactArguments(IEnumerable<string> arguments, IEnumerable<string> secretNames)
+        {
+            var names = secretNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            const string mask = "********";
+            var maskNext = false;
+            foreach (var argument in arguments)
+            {
+                var prefix = argument.StartsWith("--", StringComparison.Ordinal) ? 2 :
+                    argument.StartsWith('/') || argument.StartsWith('-') ? 1 : 0;
+                var delimiter = argument.IndexOfAny(['=', ':']);
+                var secret = prefix > 0 && names.Contains(argument[prefix..(delimiter < 0 ? argument.Length : delimiter)]);
+                var value = maskNext ? mask : secret && delimiter >= 0 ? argument[..(delimiter + 1)] + mask : argument;
+                // A missing value must never expose a following secret option's argument.
+                maskNext = secret && delimiter < 0;
+                yield return value;
+            }
+        }
 
         /// <summary>
         /// Show current command line
@@ -161,30 +181,10 @@ namespace PKISharp.WACS.Configuration
         {
             try
             {
-                var censoredArgs = new List<string>();
-                var censor = false;
-                for (var i = 0; i < args.Length; i++)
-                {
-                    if (!censor)
-                    {
-                        var value = args[i];
-                        value = value.Replace("\"", "\\\"");
-                        if (value.Contains(' '))
-                        {
-                            value = $"\"{value}\"";
-                        }
-                        censoredArgs.Add(value);
-                        censor = SecretArguments.Any(c => 
-                            args[i].Equals($"--{c}", StringComparison.CurrentCultureIgnoreCase) || 
-                            args[i].Equals($"/{c}", StringComparison.CurrentCultureIgnoreCase));
-                    }
-                    else
-                    {
-                        censoredArgs.Add("********");
-                        censor = false;
-                    }
-                }
-                var argsFormat = censoredArgs.Count != 0 ? $"Arguments: {string.Join(" ", censoredArgs)}" : "No command line arguments provided";
+                var censoredArgs = RedactArguments(args, SecretArguments)
+                    .Select(arg => arg.Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n"))
+                    .Select(arg => arg.Contains(' ') ? $"\"{arg}\"" : arg);
+                var argsFormat = args.Length != 0 ? $"Arguments: {string.Join(" ", censoredArgs)}" : "No command line arguments provided";
                 log.Verbose(argsFormat);
             }
             catch (Exception ex)

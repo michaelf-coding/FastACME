@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Modified by the FastACME project from simple-acme.
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -11,7 +12,8 @@ namespace PKISharp.WACS.Services
         /// <summary>
         /// Default client name if none can be determined from the settings
         /// </summary>
-        public const string DefaultClientName = "simple-acme";
+        public const string DefaultClientName = "FastACME";
+        internal const string RepositoryUrl = "https://github.com/michaelf-coding/FastACME";
 
         /// <summary>
         /// File where the resources are (like template settings)

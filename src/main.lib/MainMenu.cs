@@ -1,4 +1,5 @@
-﻿using Autofac;
+﻿// Modified by the FastACME project from simple-acme.
+using Autofac;
 using Autofac.Core;
 using PKISharp.WACS.Clients;
 using PKISharp.WACS.Clients.Acme;
@@ -159,7 +160,7 @@ namespace PKISharp.WACS.Host
                 input.Show(null, "To remove machine-dependent protections, use the following steps.");
                 input.Show(null, "  1. On your old machine, set the EncryptConfig setting to false");
                 input.Show(null, "  2. Run this option; all protected values will be unprotected.");
-                input.Show(null, "  3. Copy your data files to the new machine.");
+                input.Show(null, "  3. Securely transfer all data files, including DNS registrations, to the new machine.");
                 input.Show(null, "  4. On the new machine, set the EncryptConfig setting to true");
                 input.Show(null, "  5. Run this option; all unprotected values will be saved with protection");
                 input.CreateSpace();
@@ -186,6 +187,11 @@ namespace PKISharp.WACS.Host
 
                 var validationOptionsService = container.Resolve<IValidationOptionsService>();
                 await validationOptionsService.Encrypt(); //re-saves all global validation options
+
+                foreach (var pluginData in container.Resolve<IEnumerable<IPluginDataProtection>>())
+                {
+                    await pluginData.Encrypt();
+                }
 
                 log.Information("Your files are re-saved with encryption turned {onoff}", encryptConfig ? "on" : "off");
             }

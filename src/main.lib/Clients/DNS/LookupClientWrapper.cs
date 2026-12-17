@@ -1,4 +1,5 @@
-﻿using DnsClient;
+﻿// Modified by the FastACME project from simple-acme.
+using DnsClient;
 using DnsClient.Protocol;
 using PKISharp.WACS.Services;
 using System;
@@ -6,6 +7,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Clients.DNS
@@ -101,18 +103,23 @@ namespace PKISharp.WACS.Clients.DNS
         /// Verify that we can connect to the main server
         /// </summary>
         /// <returns></returns>
-        public async Task<bool> Connect()
+        public Task<bool> Connect() => Connect(".");
+
+        internal async Task<bool> Connect(string domain)
         {
             if (_connected == null)
             {
                 try
                 {
-                    await GetTxtRecords("www.example.com");
+                    // Use a bounded reachability probe for the requested zone. TXT checks
+                    // retain their own retries and timeout after the record is published.
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                    await _lookupClient.QueryAsync(domain, QueryType.SOA, cancellationToken: deadline.Token);
                     _connected = true;
                 }
                 catch (Exception ex)
                 {
-                    _log.Warning(ex, "Error connection to {ip}", IpAddress);
+                    _log.Warning(ex, "Unable to contact name server {ip}", IpAddress);
                     _connected = false;
                 }
             }

@@ -1,11 +1,10 @@
+// Modified by the FastACME project from simple-acme.
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
 using PKISharp.WACS.Services;
-using PKISharp.WACS.Services.Encryption;
 using PKISharp.WACS.Services.Serialization;
-using PKISharp.WACS.UnitTests.Mock.Services;
 using System;
 using System.Linq;
 using System.Text.Json;
@@ -17,6 +16,112 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
     public class AcmeOptionsTests
     {
         private const string Server = "https://acme-dns.example/";
+
+        [TestMethod]
+        public void LegacyLiteralPasswordCannotBecomeAVaultReference()
+        {
+            using var context = new AcmeDnsTestContext();
+            var uri = new Uri("https://user:vault%3A%2F%2Fmock%2Fkey1@acme-dns.example/");
+            Assert.ThrowsExactly<JsonException>(() => context.Client(uri));
+            Assert.IsNull(context.Handler.RequestUri);
+        }
+
+        [TestMethod]
+        public async Task BasicAuthStaysOnConfiguredServicePath()
+        {
+            using var context = new AcmeDnsTestContext();
+            var endpoint = new Uri("https://user:private@acme-dns.example:8443/reverse-proxy");
+            await context.Client(endpoint).EnsureRegistration("example.com", true);
+            Assert.AreEqual(new Uri("https://acme-dns.example:8443/reverse-proxy/register"), context.Handler.RequestUri);
+            Assert.AreEqual("", context.Handler.RequestUri?.UserInfo);
+            AcmeDnsTests.AssertAuthorization(context.Handler, "user:private");
+        }
+
+        [TestMethod]
+        public void CorruptBasicPasswordDoesNotReappearInRenewalJson()
+        {
+            using var context = new AcmeDnsTestContext();
+            var metadata = context.Json.AcmeOptions;
+            const string data = """{"BaseUri":"https://acme-dns.example/","Credential":{"UserName":"user","PasswordSafe":"bad-value!"}}""";
+            var loaded = JsonSerializer.Deserialize(data, metadata);
+            Assert.IsTrue(loaded?.Credential?.Password?.Error);
+            Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Serialize(loaded, metadata));
+        }
+
+        [TestMethod]
+        [DataRow("http://user:private@acme-dns.example/")]
+        [DataRow("ftp://acme-dns.example/")]
+        [DataRow("https://acme-dns.example/?token=private")]
+        [DataRow("https://acme-dns.example/#private")]
+        public async Task RejectsUnsafeEndpointsBeforeAnyRequest(string endpoint)
+        {
+            using var context = new AcmeDnsTestContext();
+            var factory = context.Factory(["--acmednsserver", endpoint]);
+            var error = await Assert.ThrowsAsync<Exception>(() => factory.Default());
+            Assert.Contains("HTTPS", error.Message);
+            Assert.DoesNotContain("private", error.Message);
+            Assert.ThrowsExactly<ArgumentException>(() => context.Client(new Uri(endpoint)));
+            Assert.IsNull(context.Handler.RequestUri);
+        }
+
+        [TestMethod]
+        public async Task InteractiveHttpEndpointIsRejectedAndReprompted()
+        {
+            using var context = new AcmeDnsTestContext(["http://user:private@acme-dns.example/", Server, "n"]);
+            var options = await context.Factory([]).Aquire(context.Input, RunLevel.Interactive);
+            Assert.AreEqual(Server, options?.BaseUri);
+            Assert.IsNull(options?.Credential);
+            Assert.DoesNotContain("private", context.Log.Errors.Single());
+        }
+
+        [TestMethod]
+        [DataRow("https")]
+        [DataRow("http")]
+        public void LegacyRenewalsMigrateBasicCredentialsOnResave(string scheme)
+        {
+            using var context = new AcmeDnsTestContext();
+            var metadata = context.RenewalJson.Renewal;
+            const string plugin = "c13acc1b-7571-432b-9652-7a68a5f506c5";
+            var json = $$"""
+                {
+                  "TargetPluginOptions": { "Plugin": "e239db3b-b42f-48aa-b64f-46d4f3e9941b" },
+                  "ValidationPluginOptions": {
+                    "Plugin": "{{plugin}}",
+                    "BaseUri": "{{scheme}}://user:private%2Bword%3A%40@acme-dns.example/"
+                  }
+                }
+                """;
+            var renewal = JsonSerializer.Deserialize(json, metadata);
+            var loaded = renewal?.ValidationPluginOptions as AcmeOptions;
+            Assert.IsNotNull(loaded);
+            Assert.AreEqual($"{scheme}://acme-dns.example/", loaded.BaseUri);
+            Assert.AreEqual("private+word:@", loaded.Credential?.Password?.Value);
+            var saved = JsonSerializer.Serialize(renewal, metadata);
+            Assert.DoesNotContain("private", saved);
+            Assert.Contains("PasswordSafe", saved);
+            var restored = JsonSerializer.Deserialize(saved, metadata)?.ValidationPluginOptions as AcmeOptions;
+            Assert.AreEqual(plugin, restored?.Plugin);
+            Assert.AreEqual("user", restored?.Credential?.UserName);
+            Assert.AreEqual("private+word:@", restored?.Credential?.Password?.Value);
+        }
+
+        [TestMethod]
+        public async Task ExplicitCredentialsWinAndLegacyPasswordIsNeverSerialized()
+        {
+            using var context = new AcmeDnsTestContext();
+            const string url = "https://old:private@acme-dns.example/";
+            var factory = context.Factory(["--acmednsserver", url, "--username", "new", "--password", "new-secret"]);
+            var options = await factory.Default();
+            Assert.IsNotNull(options);
+            Assert.AreEqual(Server, options.BaseUri);
+            Assert.AreEqual("new-secret", options.Credential?.Password?.Value);
+            options.BaseUri = url;
+            Assert.AreEqual(Server, factory.Describe(options).First().Item2);
+            var saved = JsonSerializer.Serialize(options, context.Json.AcmeOptions);
+            Assert.DoesNotContain("private", saved);
+            Assert.DoesNotContain("new-secret", saved);
+            Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Serialize(options, AcmeJson.Default.AcmeOptions));
+        }
 
         [TestMethod]
         [DataRow("user", "abc+/xyz")]
@@ -87,8 +192,9 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             using var context = new AcmeDnsTestContext([legacyServer]);
             var options = await context.Factory([]).Aquire(context.Input, RunLevel.Interactive);
             Assert.IsNotNull(options);
-            Assert.AreEqual(legacyServer, options.BaseUri);
-            Assert.IsNull(options.Credential);
+            Assert.AreEqual(Server, options.BaseUri);
+            Assert.AreEqual("user", options.Credential?.UserName);
+            Assert.AreEqual("abc+/xyz", options.Credential?.Password?.Value);
             Assert.IsEmpty(context.Input.Questions);
         }
 
@@ -113,8 +219,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             using var context = new AcmeDnsTestContext();
             var options = await context.Factory(["--acmednsserver", Server, "--username", "user", "--password", password]).Default();
             Assert.IsNotNull(options);
-            var psFactory = new ProtectedStringFactory(new MockProtector(), new Mock.Services.LogService());
-            var jsonContext = new AcmeJson(new WacsJsonPluginsOptionsFactory(context.Settings, psFactory));
+            var jsonContext = context.Json;
             var json = JsonSerializer.Serialize(options, jsonContext.AcmeOptions);
             Assert.Contains("\"PasswordSafe\"", json);
             if (!password.StartsWith(SecretServiceManager.VaultPrefix))
@@ -148,6 +253,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             var factory = context.Factory(["--acmednsserver", Server, "--username", "user", "--password", "abc+/xyz"]);
             var options = await factory.Default();
             Assert.IsNotNull(options);
+            Assert.IsTrue(factory.Describe(options).Single(item => item.Item1.ArgumentName == "acmednsserver").Item1.Secret);
             var description = factory.Describe(options).Single(item => item.Item1.ArgumentName == "password");
             Assert.IsTrue(description.Item1.Secret);
             Assert.IsInstanceOfType<ProtectedString>(description.Item2);

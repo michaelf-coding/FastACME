@@ -1,4 +1,5 @@
-﻿using Amazon;
+﻿// Modified by the FastACME project from simple-acme.
+using Amazon;
 using Amazon.Route53;
 using Amazon.Route53.Model;
 using Amazon.Runtime;
@@ -30,7 +31,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
     {
         internal const string DefaultRegion = "us-east-1";
 
-        private readonly Dictionary<string, List<ResourceRecordSet>> _pendingZoneUpdates = [];
+        private readonly Dictionary<string, Route53ZoneChanges> _zones = [];
         public override ParallelOperations Parallelism => ParallelOperations.Answer;
 
         private async Task<AWSCredentials?> GetCredentials()
@@ -69,117 +70,61 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             return new AmazonRoute53Client(credential, config);
         }
 
-        private void CreateOrUpdateResourceRecordSet(string hostedZone, string name, string record)
-        {
-            lock (_pendingZoneUpdates)
-            {
-                if (!_pendingZoneUpdates.TryGetValue(hostedZone, out List<ResourceRecordSet>? value))
-                {
-                    value = [];
-                    _pendingZoneUpdates.Add(hostedZone, value);
-                }
-                var pendingRecordSets = value;
-                var existing = pendingRecordSets.FirstOrDefault(x => x.Name == name);
-                if (existing == null)
-                {
-                    existing = new ResourceRecordSet
-                    {
-                        Name = name,
-                        Type = RRType.TXT,
-                        ResourceRecords = [],
-                        TTL = 1L
-                    };
-                    pendingRecordSets.Add(existing);
-                }
-                var formattedValue = $"\"{record}\"";
-                if (!existing.ResourceRecords.Any(x => x.Value == formattedValue))
-                {
-                    existing.ResourceRecords.Add(new ResourceRecord(formattedValue));
-                }
-            }
-        }
-
         /// <summary>
-        /// Only create a list of which sets we are going to create in each zone.
-        /// Changes are only submitted in the SaveChanges phase.
+        /// Collect all tokens for a zone before publishing its changes together.
         /// </summary>
-        /// <param name="record"></param>
-        /// <returns></returns>
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
             try
             {
                 var recordName = record.Authority.Domain;
-                var token = record.Value;
-                var hostedZoneIds = await GetHostedZoneIds(recordName);
+                var client = await GetClient();
+                var hostedZoneIds = await GetHostedZoneIds(client, recordName);
                 if (hostedZoneIds == null)
                 {
                     return false;
                 }
-                _log.Information("Creating TXT record {recordName} with value {token}", recordName, token);
+                _log.Information("Preparing TXT record {recordName}", recordName);
                 foreach (var zone in hostedZoneIds)
                 {
-                    CreateOrUpdateResourceRecordSet(zone, recordName, token);
+                    QueueRecord(client, zone, recordName, record.Value);
                 }
                 return true;
             }
             catch (Exception ex)
             {
-                _log.Warning(ex, $"Error creating TXT record");
+                _log.Warning(ex, "Error preparing TXT record");
                 return false;
             }
         }
 
-        /// <summary>
-        /// Start pending zone updates
-        /// </summary>
-        /// <returns></returns>
-        public override async Task SaveChanges()
+        internal void QueueRecord(IAmazonRoute53 client, string zone, string name, string token)
         {
-            var client = await GetClient();
-            var updateTasks = new List<Task<ChangeResourceRecordSetsResponse>>();
-            foreach (var zone in _pendingZoneUpdates.Keys)
+            lock (_zones)
             {
-                var recordSets = _pendingZoneUpdates[zone];
-                updateTasks.Add(client.ChangeResourceRecordSetsAsync(
-                    new ChangeResourceRecordSetsRequest(
-                        zone,
-                        new ChangeBatch(recordSets.Select(x => new Change(ChangeAction.UPSERT, x)).ToList()))));
+                if (!_zones.TryGetValue(zone, out var changes))
+                {
+                    changes = new Route53ZoneChanges(client, _log, zone);
+                    _zones.Add(zone, changes);
+                }
+                changes.Add(name, token);
             }
-
-            var results = await Task.WhenAll(updateTasks);
-            var pendingChanges = results.Select(result => result.ChangeInfo);
-            var propagationTasks = pendingChanges.Select(WaitChangesPropagation);
-            await Task.WhenAll(propagationTasks);
         }
 
-        /// <summary>
-        /// Delete created records, do not wait for propagation here
-        /// </summary>
-        /// <returns></returns>
+        public override Task SaveChanges() =>
+            Task.WhenAll(_zones.Values.Select(zone => zone.SaveChanges()));
+
         public override async Task Finalize()
         {
-            var client = await GetClient();
-            var deleteTasks = new List<Task<ChangeResourceRecordSetsResponse>>();
-            foreach (var zone in _pendingZoneUpdates.Keys)
-            {
-                var recordSets = _pendingZoneUpdates[zone];
-                deleteTasks.Add(client.ChangeResourceRecordSetsAsync(
-                    new ChangeResourceRecordSetsRequest(
-                        zone,
-                        new ChangeBatch(recordSets.Select(x => new Change(ChangeAction.DELETE, x)).ToList()))));
-            }
-            _ = await Task.WhenAll(deleteTasks);
-        }      
+            await Task.WhenAll(_zones.Values.Select(zone => zone.CleanUp()));
+            _zones.Clear();
+        }
 
         /// <summary>
         /// Find matching hosted zones
         /// </summary>
-        /// <param name="recordName"></param>
-        /// <returns></returns>
-        private async Task<IEnumerable<string>?> GetHostedZoneIds(string recordName)
+        private async Task<IEnumerable<string>?> GetHostedZoneIds(IAmazonRoute53 client, string recordName)
         {
-            var client = await GetClient();
             var hostedZones = new List<HostedZone>();
             var response = await client.ListHostedZonesAsync();
             hostedZones.AddRange(response.HostedZones);
@@ -202,26 +147,6 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             }
             _log.Error($"Can't find hosted zone for domain {recordName}");
             return null;
-        }
-
-        /// <summary>
-        /// Wait for changes to propagate
-        /// </summary>
-        /// <param name="changeInfo"></param>
-        /// <returns></returns>
-        private async Task WaitChangesPropagation(ChangeInfo changeInfo)
-        {
-            var client = await GetClient();
-            if (changeInfo.Status == ChangeStatus.INSYNC)
-            {
-                return;
-            }
-            _log.Information("Waiting for DNS changes propagation");
-            var changeRequest = new GetChangeRequest(changeInfo.Id);
-            while ((await client.GetChangeAsync(changeRequest)).ChangeInfo.Status == ChangeStatus.PENDING)
-            {
-                await Task.Delay(2000);
-            }
         }
     }
 }

@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Clients;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients;
 using PKISharp.WACS.Clients.IIS;
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Services;
@@ -29,7 +30,7 @@ namespace PKISharp.WACS.Host
             // Version information
             logService.Dirty = true;
             inputService.CreateSpace();
-            logService.Information(LogType.Screen, "A simple cross platform ACME client (WACS)");
+            logService.Information(LogType.Screen, "{client} is a cross-platform ACME client based on simple-acme.", VersionService.DefaultClientName);
             logService.Information(LogType.Screen, "Software version {version} ({build}, {bitness})", VersionService.SoftwareVersion, VersionService.BuildType, VersionService.Bitness);
             logService.Information(LogType.Disk | LogType.Event, "Software version {version} ({build}, {bitness}) started", VersionService.SoftwareVersion, VersionService.BuildType, VersionService.Bitness);
             logService.Debug("Running on {platform} {version}", Environment.OSVersion.Platform, Environment.OSVersion.Version);
@@ -79,8 +80,7 @@ namespace PKISharp.WACS.Host
             taskSchedulerService.ConfirmAutoRenew();
 
             // Further information and tests
-            logService.Information(LogType.Screen, "Check the manual at {webiste}", "https://simple-acme.com");
-            logService.Information(LogType.Screen, "Please leave a {star} at {url}", "★", "https://github.com/simple-acme/simple-acme");
+            logService.Information(LogType.Screen, "Project and support at {url}", VersionService.RepositoryUrl);
             logService.Verbose("Unicode test: Mandarin/{chinese} Cyrillic/{russian} Arabic/{arab}", "語言", "язык", "لغة");
         }
 

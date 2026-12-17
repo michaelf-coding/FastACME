@@ -1,4 +1,5 @@
-﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
+﻿// Modified by the FastACME project from simple-acme.
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Plugins.ValidationPlugins.Any;
 using PKISharp.WACS.Services;
@@ -6,6 +7,7 @@ using PKISharp.WACS.Services.Encryption;
 using PKISharp.WACS.Services.Serialization;
 using PKISharp.WACS.UnitTests.Mock;
 using PKISharp.WACS.UnitTests.Mock.Services;
+using System;
 using System.IO;
 
 namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
@@ -133,16 +135,9 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         [DataRow("--validationpreparescript")]
         public void WrongPath(string arg1)
         {
-            try
-            {
-                var options = Options($"{arg1} {createScript.FullName}error");
-                Assert.Fail("Should have thrown exception");
-            }
-            catch
-            {
-
-            }
-
+            var error = Assert.ThrowsExactly<AggregateException>(
+                () => Options($"{arg1} {createScript.FullName}error"));
+            Assert.Contains("invalid file", error.InnerException!.Message);
         }
     }
 }

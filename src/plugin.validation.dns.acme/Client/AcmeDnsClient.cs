@@ -1,9 +1,9 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Configuration;
-using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
+using PKISharp.WACS.Services.Serialization;
 using System;
-using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -13,100 +13,89 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
-    internal partial class AcmeDnsClient
+    internal class AcmeDnsClient
     {
         private readonly IProxyService _proxy;
         private readonly LookupClientProvider _dnsClient;
         private readonly ILogService _log;
-        private readonly string _dnsConfigPath;
+        private readonly AcmeRegistrationProtection _registrations;
         private readonly Uri _baseUri;
         private readonly NetworkCredentialOptions? _credential;
         private readonly SecretServiceManager _secretService;
         private readonly IInputService? _input;
-        private readonly ISettings _settings;   
+        private readonly ISettings _settings;
 
         public AcmeDnsClient(LookupClientProvider dnsClient, IProxyService proxy, ILogService log,
-                             ISettings settings, IInputService? input, Uri baseUri,
-                             NetworkCredentialOptions? credential, SecretServiceManager secretService)
+                             ISettings settings, IInputService? input, AcmeOptions options,
+                             SecretServiceManager secretService, ProtectedStringFactory protection)
         {
+            var endpoint = options.Normalize(protection);
             _settings = settings;
-            _baseUri = baseUri;
-            _credential = credential;
+            _baseUri = new Uri(endpoint.BaseUri!);
+            _credential = endpoint.Credential;
+            _registrations = new AcmeRegistrationProtection(settings, protection);
             _secretService = secretService;
             _proxy = proxy;
             _dnsClient = dnsClient;
             _log = log;
             _input = input;
-            var configDir = new DirectoryInfo(settings.Client.ConfigurationPath);
-            var legacyPath = Path.Combine(configDir.FullName, "acme-dns", _baseUri.CleanUri());
-            var legacyDirectory = new DirectoryInfo(legacyPath);
-            if (!legacyDirectory.Exists)
-            {
-                // Go up one level so that multiple ACME servers
-                // can share the same acme-dns registrations
-                var parentPath = Path.Combine(configDir.Parent!.FullName, "acme-dns", _baseUri.CleanUri());
-                var parentDirectory = new DirectoryInfo(parentPath);
-                if (!parentDirectory.Exists)
-                {
-                    parentDirectory.Create();
-                }
-                _dnsConfigPath = parentPath;
-            }
-            else
-            {
-                _dnsConfigPath = legacyPath;
-            }
-            _log.Debug("Using {path} for acme-dns configuration", _dnsConfigPath);
         }
 
-        /// <summary>
-        /// Check for existing registration linked to the domain, or create a new one
-        /// </summary>
-        /// <param name="domain"></param>
         public async Task<bool> EnsureRegistration(string domain, bool interactive)
         {
-            var oldReg = RegistrationForDomain(domain);
-            if (oldReg == null)
+            var file = _registrations.FileForDomain(_baseUri, domain);
+            RegisterResponse? registration;
+            try
             {
-  
-                if (interactive && _input != null)
-                {
-                    _log.Information($"Creating new acme-dns registration for domain {domain}");
-                    var newReg = await Register();
-                    if (newReg != null)
-                    {
-                        // Verify correctness
-                        _input.CreateSpace();
-                        _input.Show("Domain", domain);
-                        _input.Show("Record", $"_acme-challenge.{domain}");
-                        _input.Show("Type", "CNAME");
-                        _input.Show("Content", newReg.Fulldomain + ".");
-                        _input.Show("Note", "Some DNS control panels add the final dot automatically. Only one is required.");
-                        if (!await _input.Wait("Please press <Enter> after you've created and verified the record"))
-                        {
-                            _log.Warning("User aborted");
-                            return false;
-                        }
-                        if (await VerifyRegistration(domain, newReg.Fulldomain, interactive))
-                        {
-                            await FileInfoExtensions.SafeWrite(FileForDomain(domain), JsonSerializer.Serialize(newReg, AcmeJson.Default.RegisterResponse));
-                            return true;
-                        }
-                    }
-                }
-                else
+                registration = await _registrations.Read(file);
+            }
+            catch
+            {
+                _log.Error("Unable to read or protect the acme-dns registration for {domain}. Check permissions and encryption settings.", domain);
+                return false;
+            }
+            if (registration == null)
+            {
+                if (!interactive || _input == null)
                 {
                     _log.Error("No previous acme-dns registration found for domain {domain}", domain);
+                    return false;
+                }
+                _log.Information("Creating new acme-dns registration for domain {domain}", domain);
+                registration = await Register();
+                if (registration == null)
+                {
+                    return false;
+                }
+                try
+                {
+                    // Keep the issued credentials even if the user pauses DNS setup.
+                    await _registrations.Create(file, registration);
+                }
+                catch
+                {
+                    _log.Error("Unable to save the acme-dns registration for {domain}. Check permissions and encryption settings.", domain);
+                    return false;
+                }
+                _input.CreateSpace();
+                _input.Show("Domain", domain);
+                _input.Show("Record", $"_acme-challenge.{domain}");
+                _input.Show("Type", "CNAME");
+                _input.Show("Content", registration.Fulldomain.TrimEnd('.') + ".");
+                _input.Show("Note", "Some DNS control panels add the final dot automatically. Only one is required.");
+                if (!await _input.Wait("Please press <Enter> after you've created and verified the record"))
+                {
+                    _log.Warning("User aborted");
+                    return false;
                 }
             }
             else
             {
-                _log.Information($"Existing acme-dns registration for domain {domain} found");
-                _log.Information($"Record: _acme-challenge.{domain}");
-                _log.Information("CNAME: " + oldReg.Fulldomain);
-                return await VerifyRegistration(domain, oldReg.Fulldomain, interactive);
+                _log.Information("Existing acme-dns registration for domain {domain} found", domain);
+                _log.Information("Record: _acme-challenge.{domain}", domain);
+                _log.Information("CNAME: {cname}", registration.Fulldomain);
             }
-            return false;
+            return await VerifyRegistration(domain, registration.Fulldomain, interactive);
         }
 
         private async Task<bool> VerifyRegistration(string domain, string fullDomain, bool interactive)
@@ -124,7 +113,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                         _log.Warning("Verification of acme-dns configuration skipped.");
                         return true;
                     }
-                } 
+                }
                 else
                 {
                     return false;
@@ -132,12 +121,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             }
             while (true);
         }
-        /// <summary>
-        /// Verify configuration
-        /// </summary>
-        /// <param name="domain"></param>
-        /// <param name="cname"></param>
-        /// <returns></returns>
+
         private async Task<bool> VerifyCname(string domain, string expected)
         {
             try
@@ -155,23 +139,23 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 {
                     var currentClient = result[i];
                     var currentResult = answers[i];
-                    if (string.Equals(expected, currentResult, StringComparison.CurrentCultureIgnoreCase))
+                    if (string.Equals(expected.TrimEnd('.'), currentResult?.TrimEnd('.'), StringComparison.OrdinalIgnoreCase))
                     {
                         _log.Verbose("Verification of CNAME record successful at server {server}", currentClient.IpAddress);
                     }
                     else
                     {
-                        _log.Warning("Verification failed, {domain} found value {found} but expected {expected} at server {server}", 
+                        _log.Warning("Verification failed, {domain} found value {found} but expected {expected} at server {server}",
                             $"_acme-challenge.{domain}",
-                            currentResult ?? "(null)", 
-                            expected, 
+                            currentResult ?? "(null)",
+                            expected,
                             currentClient.IpAddress);
                         return false;
                     }
                 }
                 _log.Information("Verification of acme-dns configuration successful.");
                 return true;
-            } 
+            }
             catch (Exception ex)
             {
                 _log.Error(ex, "Unable to verify acme-dns configuration.");
@@ -179,111 +163,102 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             }
         }
 
-        private string FileForDomain(string domain) => Path.Combine(_dnsConfigPath, $"{domain.CleanPath()}.json");
-
-        private RegisterResponse? RegistrationForDomain(string domain)
-        {
-            var file = FileForDomain(domain);
-            if (!File.Exists(file))
-            {
-                return null;
-            }
-            try
-            {
-                var text = File.ReadAllText(file);
-                return JsonSerializer.Deserialize(text, AcmeJson.Default.RegisterResponse);
-            }
-            catch
-            {
-                _log.Error($"Unable to read acme-dns registration from {file}");
-                return null;
-            }
-        }
-
         private async Task<RegisterResponse?> Register()
         {
-            using var client = await Client();
             try
             {
-                var response = await client.PostAsync($"register", new StringContent(""));
-                return JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(), AcmeJson.Default.RegisterResponse);
+                using var client = await Client();
+                if (client == null)
+                {
+                    return null;
+                }
+                using var content = new StringContent("");
+                using var response = await client.PostAsync("register", content);
+                if (!response.IsSuccessStatusCode)
+                {
+                    _log.Error("acme-dns registration failed (HTTP {status})", (int)response.StatusCode);
+                    return null;
+                }
+                return RegisterResponse.Parse(await response.Content.ReadAsStringAsync());
             }
             catch (Exception ex)
             {
-                _log.Error(ex, "Error creating acme-dns registration");
+                // A response, reason phrase or exception message may contain credentials.
+                _log.Error("Error creating acme-dns registration ({error})", ex.GetType().Name);
                 return null;
             }
         }
 
         public async Task<bool> Update(string domain, string token)
         {
-            var reg = RegistrationForDomain(domain);
+            RegisterResponse? reg;
+            try
+            {
+                reg = await _registrations.Read(_registrations.FileForDomain(_baseUri, domain));
+            }
+            catch
+            {
+                _log.Error("Unable to read or protect the acme-dns registration for {domain}. Check permissions and encryption settings.", domain);
+                return false;
+            }
             if (reg == null)
             {
                 _log.Error("No registration found for domain {domain}", domain);
                 return false;
             }
-            if (reg.Fulldomain == null)
+            if (_settings.Validation.Dns.PreValidation.Enabled && !await VerifyCname(domain, reg.Fulldomain))
             {
-                _log.Error("Registration for domain {domain} appears invalid", domain);
-                return false;
+                _log.Warning("Registration for domain {domain} appears invalid", domain);
             }
-            if (_settings.Validation.Dns.PreValidation.Enabled)
-            {
-                if (!await VerifyCname(domain, reg.Fulldomain))
-                {
-                    _log.Warning("Registration for domain {domain} appears invalid", domain);
-                }
-            }
-            using var client = await Client();
-            client.DefaultRequestHeaders.Add("X-Api-User", reg.UserName);
-            client.DefaultRequestHeaders.Add("X-Api-Key", reg.Password);
-            var request = new UpdateRequest()
-            {
-                Subdomain = reg.Subdomain,
-                Token = token
-            };
             try
             {
-                _log.Debug("Sending update request to acme-dns server at {baseUri} for domain {domain}", _baseUri, domain);
-                await client.PostAsync(
-                    $"update", 
-                    new StringContent(
-                        JsonSerializer.Serialize(request, AcmeJson.Default.UpdateRequest), 
-                        Encoding.UTF8, 
-                        "application/json"));
+                using var client = await Client();
+                if (client == null)
+                {
+                    return false;
+                }
+                client.DefaultRequestHeaders.Add("X-Api-User", reg.UserName);
+                client.DefaultRequestHeaders.Add("X-Api-Key", reg.Password);
+                var request = new UpdateRequest { Subdomain = reg.Subdomain, Token = token };
+                _log.Debug("Sending update to acme-dns server {host} for domain {domain}", _baseUri.Host, domain);
+                using var content = new StringContent(
+                    JsonSerializer.Serialize(request, AcmeJson.Default.UpdateRequest), Encoding.UTF8, "application/json");
+                using var response = await client.PostAsync("update", content);
+                if (!response.IsSuccessStatusCode)
+                {
+                    _log.Error("acme-dns update for {domain} failed (HTTP {status})", domain, (int)response.StatusCode);
+                    return false;
+                }
                 return true;
             }
             catch (Exception ex)
             {
-                _log.Error(ex, "Error sending update request to acme-dns server at {baseUri} for domain {domain}", _baseUri, domain);
+                _log.Error("Error updating acme-dns registration for {domain} ({error})", domain, ex.GetType().Name);
                 return false;
             }
         }
 
-        /// <summary>
-        /// Construct common WebClient
-        /// </summary>
-        /// <returns></returns>
-        private async Task<HttpClient> Client()
+        private async Task<HttpClient?> Client()
         {
-            var httpClient = await _proxy.GetHttpClient();
-            var uri = _baseUri;
-            httpClient.BaseAddress = uri;
             string? userInfo = null;
             if (_credential != null)
             {
-                if (string.IsNullOrWhiteSpace(_credential.UserName) || _credential.UserName.Contains(':'))
+                if (_credential.Password?.Error == true)
                 {
-                    throw new ArgumentException("Basic Authentication requires a username without ':'.");
+                    _log.Error("Unable to read acme-dns credentials.");
+                    return null;
                 }
-                var credential = await _credential.GetCredential(_secretService);
-                userInfo = $"{credential.UserName}:{credential.Password}";
+                var password = await _secretService.EvaluateSecret(_credential.Password);
+                if (_credential.Password?.Value?.StartsWith(SecretServiceManager.VaultPrefix) == true &&
+                    (string.IsNullOrEmpty(password) || password == _credential.Password.Value))
+                {
+                    _log.Error("Unable to resolve the acme-dns vault password.");
+                    return null;
+                }
+                userInfo = $"{_credential.UserName}:{password}";
             }
-            else if (!string.IsNullOrEmpty(uri.UserInfo))
-            {
-                userInfo = Uri.UnescapeDataString(uri.UserInfo);
-            }
+            var httpClient = await _proxy.GetSensitiveHttpClient();
+            httpClient.BaseAddress = _baseUri;
             if (userInfo != null)
             {
                 var authInfo = Convert.ToBase64String(Encoding.UTF8.GetBytes(userInfo));
@@ -292,6 +267,5 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             }
             return httpClient;
         }
-
     }
 }

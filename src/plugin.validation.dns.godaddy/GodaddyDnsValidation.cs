@@ -1,10 +1,13 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
 using PKISharp.WACS.Plugins.ValidationPlugins.Godaddy;
 using PKISharp.WACS.Services;
+using PKISharp.WACS.Services.Serialization;
 using System;
+using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -25,43 +28,70 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         SecretServiceManager ssm,
         IProxyService proxyService) : DnsValidation<GodaddyDnsValidation, DnsManagementClient>(dnsClient, logService, settings, proxyService)
     {
+        private readonly ConcurrentDictionary<DnsValidationRecord, DnsManagementClient.CreatedRecord> _created = new();
+
         protected override async Task<DnsManagementClient> CreateClient(HttpClient httpClient)
         {
-            return new(
-                await ssm.EvaluateSecret(options.ApiKey) ?? "",
-                await ssm.EvaluateSecret(options.ApiSecret) ?? "",
-                httpClient);
+            async Task<string> Resolve(ProtectedString? credential)
+            {
+                var value = await ssm.EvaluateSecret(credential);
+                if (credential?.Error != false || string.IsNullOrWhiteSpace(value) ||
+                    value.StartsWith(SecretServiceManager.VaultPrefix, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("Missing or unreadable GoDaddy credentials");
+                }
+                return value;
+            }
+
+            if (options.Token is not null)
+            {
+                if (options.ApiKey is not null || options.ApiSecret is not null)
+                {
+                    throw new InvalidOperationException("Conflicting GoDaddy credentials");
+                }
+                return new(await Resolve(options.Token), httpClient);
+            }
+            var key = await Resolve(options.ApiKey);
+            // Older renewals may store the complete key:secret pair in the protected key field.
+            var secret = options.ApiSecret is null && key.Contains(':') ? "" : await Resolve(options.ApiSecret);
+            return new(key, secret, httpClient);
         }
+
+        protected override bool RetryAtParent => false;
 
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
             try
             {
-                var domain = domainParser.GetRegisterableDomain(record.Authority.Domain);
-                var recordName = RelativeRecordName(domain, record.Authority.Domain);
+                var name = record.Authority.Domain.TrimEnd('.').ToLowerInvariant();
+                var domain = domainParser.GetRegisterableDomain(name);
                 var client = await GetClient();
-                await client.CreateRecord(domain, recordName, RecordType.TXT, record.Value);
+                var created = await client.CreateRecord(domain, RelativeRecordName(domain, name), RecordType.TXT, record.Value);
+                if (created?.RecordId != null)
+                {
+                    _created[record] = created;
+                }
+                else if (created != null)
+                {
+                    _log.Warning("GoDaddy's legacy API requires manual cleanup. After validation remove only TXT value {value} at {name}. " +
+                        "Use --godaddytoken for automatic cleanup.", record.Value, name);
+                }
                 return true;
             }
             catch (Exception ex)
             {
-                _log.Warning(ex, $"Unable to create record at Godaddy");
+                _log.Warning(ex, "GoDaddy did not confirm the TXT change. Check the delegated record before retrying.");
                 return false;
             }
         }
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            try
+            if (_created.TryGetValue(record, out var created))
             {
-                var domain = domainParser.GetRegisterableDomain(record.Authority.Domain);
-                var recordName = RelativeRecordName(domain, record.Authority.Domain);
                 var client = await GetClient();
-                await client.DeleteRecord(domain, recordName, RecordType.TXT);
-            }
-            catch (Exception ex)
-            {
-                _log.Warning(ex, $"Unable to delete record from Godaddy");
+                await client.DeleteRecord(created);
+                _created.TryRemove(record, out _);
             }
         }
     }

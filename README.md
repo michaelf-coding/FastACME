@@ -1,17 +1,37 @@
-# simple-acme
-A simple cross platform ACME client - for use with Let's Encrypt. Forked from [win-acme](http://github.com/win-acme/win-acme). Please check our [website](https://simple-acme.com/) for an up-to-date overview, documentation and downloads and don't forget to leave a ★ above!
+# FastACME
 
-![Screenshot](https://simple-acme.com/assets/screenshot.png)
+<!-- Modified by the FastACME project from simple-acme. -->
 
-# Support
-If you have questions on how to use the program, first please check to see if your issue is covered in the [manual](https://simple-acme.com/manual/getting-started). If you can't find a solution that way, open a [discussion](https://github.com/orgs/simple-acme/discussions/new?category=q-a) in the Q&A section. Only open an [issue](https://github.com/simple-acme/simple-acme/issues) if you're reasonably sure that you've found a bug in the program, or your use case is not covered but would be a valueable new feature.
+FastACME is a cross-platform ACME client for issuing and renewing TLS certificates. It is an independent fork of [simple-acme](https://github.com/simple-acme/simple-acme), which descends from [win-acme](https://github.com/win-acme/win-acme). The command remains `wacs` for compatibility.
 
-# Sponsorship/donations
-Is your business relying on this program to secure customer websites and perhaps even critical infrastructure? Then maybe it would be good for your peace of mind then to sponsor its core developer, to gain guaranteed future support and good karma at the same time. You can become a regular sponsor via [Patreon](https://www.patreon.com/woutertinus) or [GitHub Sponsors](https://github.com/sponsors/WouterTinus) or do a one-time donation at [Paypal](http://paypal.me/woutertinus).
+**Development build.** Start with a staging CA and a disposable DNS zone. The provider tests use simulated responses. No production issuance, live provider writes or unattended renewals have been certified for this build.
 
-[![Build status](https://ci.appveyor.com/api/projects/status/yg3mym4rthh2pu90/branch/main?svg=true)](https://ci.appveyor.com/project/WouterTinus/simple-acme/branch/main)
+## Build from source
 
-# Contributors
-<a href="https://github.com/simple-acme/simple-acme/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=simple-acme/simple-acme" />
-</a>
+Install a .NET SDK that supports .NET 10 and the .NET 10 runtime. From the repository root on Windows, run these commands.
+
+```powershell
+dotnet build src/main/wacs.csproj -c Release -r win-x64
+dotnet test src/main.test/wacs.test.csproj --filter "FullyQualifiedName~ValidationPluginTests&FullyQualifiedName!~DnsScriptTests"
+```
+
+The Windows CLI is in `src/main/bin/Release/net10.0/win-x64/`. For Linux x64, use `-r linux-x64`. External DNS plugins have separate projects. Build a matching version of each plugin you use. The targeted test command covers mocked DNS workflows and excludes script fixtures.
+
+## What changed
+
+- DNS-01 verification checks whole zone labels, follows at most 16 CNAME links and stops on cycles. Parallel challenges share one client. Failed pre-validation stops submission by default.
+- acme-dns requires HTTPS, checks provider acknowledgments and protects saved registrations according to the configured storage policy.
+- Route 53 and Google Cloud DNS preserve other TXT values and existing TTLs. GoDaddy can clean up individual records with the v3 API. Legacy GoDaddy credentials require manual cleanup.
+- Diagnostic HTTP logs omit URL paths, queries and bodies. The command line masks declared secret options. The optional release check points to FastACME and is off by default.
+
+Read the [DNS operations and upgrade notes](DNS-01.md) before switching a renewal. In particular, a fresh FastACME installation has a different default data directory. Keep existing scheduled tasks under review to avoid running two renewal jobs for the same certificate.
+
+## Project and support
+
+Use [FastACME issues](https://github.com/michaelf-coding/FastACME/issues) for reproducible defects in this fork. Read the [security policy](SECURITY.md) before sending logs or reporting sensitive issues. The [upstream manual](https://simple-acme.com/manual/getting-started) describes inherited commands. Fork-specific changes are documented here.
+
+## Attribution and license
+
+Based on [simple-acme at 762a6913](https://github.com/simple-acme/simple-acme/commit/762a69130413c36bc42477e3d85b9979c726b7d8). Credit to Wouter Tinus and [all upstream contributors](https://github.com/simple-acme/simple-acme/graphs/contributors). The upstream project accepts [sponsorship](https://github.com/sponsors/WouterTinus).
+
+FastACME contributors modified the DNS providers, validation flow, credential handling, diagnostics, tests, project metadata and documentation. Source is licensed under the [Apache License 2.0](LICENSE). Third-party components retain their respective licenses.

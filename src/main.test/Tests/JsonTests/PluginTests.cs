@@ -1,7 +1,9 @@
-﻿using Autofac;
+﻿// Modified by the FastACME project from simple-acme.
+using Autofac;
 using Autofac.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.DomainObjects;
+using PKISharp.WACS.Plugins.ValidationPlugins;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
 using PKISharp.WACS.Plugins.ValidationPlugins.Http;
 using PKISharp.WACS.Services;
@@ -34,6 +36,9 @@ namespace PKISharp.WACS.UnitTests.Tests.JsonTests
             _ = builder.RegisterInstance(log).As<ILogService>();
             _ = builder.RegisterType<FtpJson>();
             _ = builder.RegisterType<AcmeJson>();
+            _ = builder.RegisterType<GodaddyJson>();
+            _ = builder.RegisterType<CloudDnsJson>();
+            _ = builder.RegisterType<Route53Json>();
             _ = builder.RegisterType<ProtectedStringFactory>().SingleInstance();
             _ = builder.RegisterType<MockProtector>().As<IProtector>().SingleInstance();
 

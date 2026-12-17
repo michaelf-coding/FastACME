@@ -1,4 +1,5 @@
-﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
+﻿// Modified by the FastACME project from simple-acme.
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Configuration.Settings;
 using PKISharp.WACS.Configuration.Settings.Types;
@@ -50,9 +51,17 @@ namespace PKISharp.WACS.UnitTests.Tests.DnsValidationTests
         }
 
         [TestMethod]
-        [DataRow("activesync.dynu.net")]
-        [DataRow("tweakers.net")]
-        public void Should_find_nameserver(string domain) => _ = _dnsClient.GetAuthority(domain).Result;
+        [DataRow("activesync.dynu.net", "dynu.net")]
+        [DataRow("tweakers.net", "tweakers.net")]
+        public async System.Threading.Tasks.Task Should_find_nameserver(string domain, string zone)
+        {
+            var result = await _dnsClient.GetAuthority(domain);
+            Assert.AreEqual(domain, result.Domain);
+            Assert.IsNotEmpty(result.Nameservers);
+            // A host inside a zone need not have its own NS delegation.
+            var addresses = await result.Nameservers.First().GetNameServers(zone);
+            Assert.IsNotEmpty(addresses, $"No usable name server addresses for {zone}.");
+        }
 
 
         [TestMethod]

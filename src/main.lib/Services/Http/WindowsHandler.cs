@@ -1,4 +1,5 @@
-﻿using System.Net.Http;
+﻿// Modified by the FastACME project from simple-acme.
+using System.Net.Http;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
@@ -6,7 +7,7 @@ using System.Threading.Tasks;
 namespace PKISharp.WACS.Services
 {
     [SupportedOSPlatform("windows")]
-    internal class WindowsHandler(RequestLogger log) : WinHttpHandler
+    internal class WindowsHandler(RequestLogger? log) : WinHttpHandler
     {
 
         /// <summary>
@@ -17,9 +18,9 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            await log.PreSend(request, cancellationToken);
+            log?.PreSend(request);
             var response = await base.SendAsync(request, cancellationToken);
-            await log.PostSend(response, cancellationToken);
+            log?.PostSend(response);
             return response;
         }
     }

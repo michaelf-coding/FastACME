@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿// Modified by the FastACME project from simple-acme.
+using System.Collections.Generic;
 
 namespace PKISharp.WACS.Configuration.Settings.Types.Validation
 {
@@ -10,6 +11,9 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Validation
         /// beginning DNS validation.
         /// </summary>
         bool Enabled { get; }
+
+        /// <summary>Stop before submitting the challenge when pre-validation fails.</summary>
+        bool RequireSuccess => true;
 
         /// <summary>
         /// Add the local DNS server to the list of servers to query during prevalidation
@@ -32,6 +36,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Validation
     internal class InheritPreValidationSettings(params IEnumerable<PreValidationSettings?> chain) : InheritSettings<PreValidationSettings>(chain), IPreValidationSettings
     {
         public bool Enabled => Get(x => x.Enabled) ?? true;
+        public bool RequireSuccess => Get(x => x.RequireSuccess) ?? true;
         public bool CheckLocal => Get(x => x.CheckLocal) ?? false;
         public int RetryCount => Get(x => x.RetryCount) ?? 5;
         public int RetryInterval => Get(x => x.RetryInterval) ?? 30;
@@ -41,8 +46,13 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Validation
     {
         [SettingsValue(
             Default = "true",
-            Description = "If set to <code>true</code>, the program will wait until it can verify that the proper record has been created before telling the server to start its independant validation.")]
+            Description = "Check for the expected TXT value before asking the certificate authority to validate the challenge.")]
         public bool? Enabled { get; set; }
+
+        [SettingsValue(
+            Default = "true",
+            Description = "Stop challenge submission if the expected TXT value is still missing after the final pre-validation attempt. Set to false for advisory checks.")]
+        public bool? RequireSuccess { get; set; }
 
         [SettingsValue(
             Default = "5",

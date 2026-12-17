@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Plugins.Base.Options;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Plugins.Base.Options;
 using PKISharp.WACS.Services.Serialization;
 using System.Text.Json.Serialization;
 
@@ -12,6 +13,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
 
     internal class GodaddyOptions : ValidationPluginOptions
     {
+        public ProtectedString? Token { get; set; }
+
         [JsonPropertyName("SecretSafe")]
         public ProtectedString? ApiKey { get; set; }
         public ProtectedString? ApiSecret { get; set; }

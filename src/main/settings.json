@@ -1,7 +1,8 @@
 {
+  "$comment": "Modified by the FastACME project from simple-acme.",
   "$schema": "https://simple-acme.com/schema/settings.json",
   "Client": {
-    "ClientName": "simple-acme",
+    "ClientName": "FastACME",
     "ConfigurationPath": null,
     "LogPath": null,
     "VersionCheck": false
@@ -98,6 +99,7 @@
       "TryAuthoritativeServers": true,
       "PreValidation": {
         "Enabled": true,
+        "RequireSuccess": true,
         "RetryCount": 10,
         "RetryInterval": 30,
         "CheckLocal": false

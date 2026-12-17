@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Configuration;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services.Serialization;
 using System;
@@ -130,7 +131,7 @@ namespace PKISharp.WACS.Services
             }
             else
             {
-                var censor = arguments.SecretArguments.Contains(argumentName);
+                var censor = arguments.SecretArguments.Contains(argumentName, StringComparer.OrdinalIgnoreCase);
                 if (returnValue is string returnString && string.IsNullOrWhiteSpace(returnString)) 
                 {
                     log.Verbose("Parsed emtpy value for {optionName}", $"--{argumentName}");

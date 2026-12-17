@@ -1,4 +1,5 @@
-﻿using DnsClient;
+﻿// Modified by the FastACME project from simple-acme.
+using DnsClient;
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Concurrent;
@@ -29,7 +30,7 @@ namespace PKISharp.WACS.Clients.DNS
             _settings = settings;
             _domainParser = domainParser;
             _authoritativeNs = new ConcurrentDictionary<string, IEnumerable<IPAddress>>();
-            _cnames = new ConcurrentDictionary<string, string?>();
+            _cnames = new ConcurrentDictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
             _lookupClients = new ConcurrentDictionary<IPAddress, LookupClientWrapper>();
             _systemClient = new LookupClientWrapper(_log, ParseDefaultClients());
         }
@@ -87,36 +88,46 @@ namespace PKISharp.WACS.Clients.DNS
         /// <returns></returns>
         public LookupClientWrapper GetSystemClient() => _systemClient;
 
-        /// <summary>
-        /// Get cached list of authoritative name server ip addresses
-        /// </summary>
-        /// <param name="domainName"></param>
-        /// <param name="round"></param>
-        /// <returns></returns>
         public async Task<DnsLookupResult> GetAuthority(string domainName, bool followCnames = true, DnsLookupResult? from = null)
         {
-            var result = await Produce(domainName, from);
-            if (followCnames)
+            const int maxAliases = 16;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (true)
             {
-                string? cname;
-                if (!_cnames.TryGetValue(domainName, out var value))
+                if (!seen.Add(domainName.TrimEnd('.')))
                 {
-                    var pickNs = result.Nameservers.First();
-                    _log.Verbose("Query CNAME for {domainName} at {pickNs}", domainName, pickNs.IpAddress);
-                    cname = await pickNs.GetCname(domainName);
+                    throw new InvalidOperationException($"CNAME loop at {domainName}");
+                }
+                if (seen.Count > maxAliases + 1)
+                {
+                    throw new InvalidOperationException($"CNAME chain exceeds {maxAliases} aliases");
+                }
+
+                var result = await Produce(domainName, from);
+                if (!followCnames)
+                {
+                    return result;
+                }
+                if (!_cnames.TryGetValue(domainName, out var cname))
+                {
+                    cname = await QueryCname(result);
                     _cnames.TryAdd(domainName, cname);
                 }
-                else
+                if (cname == null)
                 {
-                    cname = value;
+                    return result;
                 }
-                if (cname != null)
-                {
-                    _log.Verbose("Following CNAME from {domainName} to {cname}", domainName, cname);
-                    return await GetAuthority(cname, true, result);
-                }
+                _log.Verbose("Following CNAME from {domainName} to {cname}", domainName, cname);
+                from = result;
+                domainName = cname;
             }
-            return result;
+        }
+
+        internal virtual Task<string?> QueryCname(DnsLookupResult result)
+        {
+            var server = result.Nameservers.First();
+            _log.Verbose("Query CNAME for {domainName} at {pickNs}", result.Domain, server.IpAddress);
+            return server.GetCname(result.Domain);
         }
 
         private async Task<IEnumerable<IPAddress>> GetNameServers(string domainName)
@@ -138,7 +149,7 @@ namespace PKISharp.WACS.Clients.DNS
                 var rootDomain = _domainParser.GetRegisterableDomain(domainName);
 
                 IEnumerable<IPAddress>? unverified;
-                if (domainName == rootDomain)
+                if (domainName.Equals(rootDomain, StringComparison.OrdinalIgnoreCase) || !domainName.Contains('.'))
                 {
                     unverified = await _systemClient.GetNameServers(domainName);
                     if (!unverified.Any())
@@ -160,16 +171,7 @@ namespace PKISharp.WACS.Clients.DNS
                     unverified = await specifiedClient.GetNameServers(domainName);
                 }
 
-                // Test if the name servers are usable
-                var verified = new List<IPAddress>();
-                foreach (var candidate in unverified)
-                {
-                    var testClient = Produce(candidate);
-                    if (await testClient.Connect())
-                    {
-                        verified.Add(candidate);
-                    }
-                }     
+                var verified = await ReachableServers(unverified, ip => Produce(ip).Connect(domainName));
                 if (verified.Count == 0)
                 {
                     if (unverified.Any())
@@ -190,6 +192,20 @@ namespace PKISharp.WACS.Clients.DNS
                 _authoritativeNs.TryAdd(domainName, []);
             }
             return _authoritativeNs[domainName];
+        }
+
+        // Probe in parallel without letting a large delegation create unbounded work.
+        // Preserve DNS order because the first reachable server handles CNAME lookups.
+        internal static async Task<List<IPAddress>> ReachableServers(
+            IEnumerable<IPAddress> candidates, Func<IPAddress, Task<bool>> probe)
+        {
+            var result = new List<IPAddress>();
+            foreach (var batch in candidates.Distinct().Chunk(8))
+            {
+                var reachable = await Task.WhenAll(batch.Select(probe));
+                result.AddRange(batch.Where((_, index) => reachable[index]));
+            }
+            return result;
         }
 
         /// <summary>

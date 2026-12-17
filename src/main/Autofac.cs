@@ -1,4 +1,5 @@
-﻿using ACMESharp;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp;
 using Autofac;
 using Autofac.Core;
 using PKISharp.WACS.Clients;
@@ -49,6 +50,8 @@ namespace PKISharp.WACS.Host
                     _ = builder.RegisterType(plugin.Backend).SingleInstance();
                 }
                 WacsJson.Configure(builder);
+                _ = builder.RegisterType<PKISharp.WACS.Plugins.ValidationPlugins.Dns.AcmeRegistrationProtection>()
+                    .As<IPluginDataProtection>();
 
                 // Single instance types
                 _ = builder.RegisterType<AdminService>().SingleInstance();

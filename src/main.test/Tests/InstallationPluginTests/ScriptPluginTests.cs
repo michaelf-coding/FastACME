@@ -1,4 +1,5 @@
-﻿using Autofac;
+﻿// Modified by the FastACME project from simple-acme.
+using Autofac;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.Configuration.Settings;
 using PKISharp.WACS.Configuration.Settings.Types;
@@ -96,7 +97,7 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             var settings = new MockSettingsService(
                 new Settings() {
                     Script = new ScriptSettings() {
-                        PowershellExecutablePath = psCore ? "C:\\Program Files\\PowerShell\\7\\pwsh.exe" : null
+                        PowershellExecutablePath = psCore ? PowerShellCorePath() : null
                     }
                 }
             );
@@ -116,6 +117,24 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             var container = MockContainer.TestScope();
             var installer = new Script(renewal, options, new Clients.ScriptClient(log, settings), container.Resolve<SecretServiceManager>());
             installer.Install(storeInfo, newCert, oldCert).Wait();
+        }
+
+        private static string PowerShellCorePath()
+        {
+            var configured = Environment.GetEnvironmentVariable("WACS_TEST_PWSH");
+            if (!string.IsNullOrWhiteSpace(configured))
+            {
+                Assert.IsTrue(Path.IsPathFullyQualified(configured) && File.Exists(configured),
+                    "WACS_TEST_PWSH must point to the installed PowerShell executable.");
+                return configured;
+            }
+            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                "PowerShell", "7", "pwsh.exe");
+            if (!File.Exists(path))
+            {
+                Assert.Inconclusive("PowerShell 7 was not found. Set WACS_TEST_PWSH to its absolute path.");
+            }
+            return path;
         }
 
         [TestMethod]

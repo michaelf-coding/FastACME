@@ -1,4 +1,5 @@
-﻿using ACMESharp.Authorizations;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Authorizations;
 using ACMESharp.Protocol.Resources;
 using PKISharp.WACS.Clients;
 using PKISharp.WACS.Clients.DNS;
@@ -134,7 +135,11 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
                 var escapeToken = script.EndsWith(".ps1");
                 var actualArguments = await ProcessArguments(identifier, domain, value, args, escapeToken, false);
                 var censoredArguments = await ProcessArguments(identifier, domain, value, args, escapeToken, true);
-                await client.RunScript(script, actualArguments, censoredArguments);
+                var result = await client.RunScript(script, actualArguments, censoredArguments);
+                if (!result.Success)
+                {
+                    throw new InvalidOperationException("Challenge cleanup script failed. Check the remaining validation records.");
+                }
             }
             else
             {

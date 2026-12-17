@@ -1,11 +1,12 @@
-﻿using PKISharp.WACS.Configuration;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Configuration.Arguments;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
     public class AcmeArguments : BaseArguments, INetworkCredentialArguments
     {
-        [CommandLine(Description = "Root URI of the acme-dns service")]
+        [CommandLine(Description = "HTTPS root URI of the acme-dns service. Use --username and --password for Basic Authentication.", Secret = true)]
         public string? AcmeDnsServer { get; set; }
 
         [CommandLine(Description = "Basic Authentication username for the acme-dns server")]

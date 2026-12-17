@@ -1,45 +1,48 @@
-﻿using PKISharp.WACS.Configuration;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Plugins.Base.Factories;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
-    /// <summary>
-    /// Godaddy DNS validation
-    /// </summary>
     internal class GodaddyOptionsFactory(ArgumentsInputService arguments) : PluginOptionsFactory<GodaddyOptions>
     {
-        private ArgumentResult<ProtectedString?> ApiKey => arguments.
-            GetProtectedString<GodaddyArguments>(a => a.ApiKey).
-            Required();
+        private ArgumentResult<ProtectedString?> Token => arguments.GetProtectedString<GodaddyArguments>(a => a.GodaddyToken);
+        private ArgumentResult<ProtectedString?> ApiKey => arguments.GetProtectedString<GodaddyArguments>(a => a.ApiKey);
+        private ArgumentResult<ProtectedString?> ApiSecret => arguments.GetProtectedString<GodaddyArguments>(a => a.ApiSecret);
 
-        private ArgumentResult<ProtectedString?> ApiSecret => arguments.
-            GetProtectedString<GodaddyArguments>(a => a.ApiSecret).
-            Required();
+        public override Task<GodaddyOptions?> Aquire(IInputService input, RunLevel runLevel) => ReadOptions(input);
 
-        public override async Task<GodaddyOptions?> Aquire(IInputService input, RunLevel runLevel)
+        public override Task<GodaddyOptions?> Default() => ReadOptions(null);
+
+        private async Task<GodaddyOptions?> ReadOptions(IInputService? input)
         {
-            return new GodaddyOptions()
+            var token = await Token.GetValue();
+            var legacy = await ApiKey.GetValue() is not null || await ApiSecret.GetValue() is not null;
+            if (token is not null && legacy)
             {
-                ApiKey = await ApiKey.Interactive(input).GetValue(),
-                ApiSecret = await ApiSecret.Interactive(input).GetValue(),
-            };
-        }
+                throw new ArgumentException("Specify either --godaddytoken or the legacy GoDaddy API key and secret");
+            }
+            if (token is not null || (!legacy && input != null &&
+                await input.PromptYesNo("Use a GoDaddy personal access token for automatic TXT cleanup?", true)))
+            {
+                return new GodaddyOptions { Token = input == null ? token : await Token.Required().Interactive(input).GetValue() };
+            }
 
-        public override async Task<GodaddyOptions?> Default()
-        {
-            return new GodaddyOptions()
+            return new GodaddyOptions
             {
-                ApiKey = await ApiKey.GetValue(),
-                ApiSecret = await ApiSecret.GetValue(),
+                ApiKey = await (input == null ? ApiKey : ApiKey.Interactive(input)).Required().GetValue(),
+                ApiSecret = await (input == null ? ApiSecret : ApiSecret.Interactive(input)).Required().GetValue()
             };
         }
 
         public override IEnumerable<(CommandLineAttribute, object?)> Describe(GodaddyOptions options)
         {
+            yield return (Token.Meta, options.Token);
             yield return (ApiKey.Meta, options.ApiKey);
             yield return (ApiSecret.Meta, options.ApiSecret);
         }

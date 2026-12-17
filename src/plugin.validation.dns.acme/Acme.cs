@@ -1,8 +1,9 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
-using System;
+using PKISharp.WACS.Services.Serialization;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
@@ -19,21 +20,19 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         IInputService input,
         IProxyService proxy,
         SecretServiceManager secretService,
-        AcmeOptions options) : DnsValidation<Acme>(dnsClient, log, settings)
+        AcmeOptions options,
+        ProtectedStringFactory protection) : DnsValidation<Acme>(dnsClient, log, settings)
     {
+        // acme-dns always updates the registration for the original identifier.
+        protected override bool RetryAtParent => false;
 
         /// <summary>
         /// Send API call to the acme-dns server
         /// </summary>
-        /// <param name="recordName"></param>
-        /// <param name="token"></param>
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
-            var client = new AcmeDnsClient(_dnsClient, proxy, _log, _settings, input,
-                new Uri(options.BaseUri!), options.Credential, secretService);
+            var client = new AcmeDnsClient(_dnsClient, proxy, _log, _settings, input, options, secretService, protection);
             return await client.Update(record.Context.Identifier, record.Value);
         }
-
-        public override Task DeleteRecord(DnsValidationRecord record) => Task.CompletedTask;
     }
 }

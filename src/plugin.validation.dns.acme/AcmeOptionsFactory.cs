@@ -1,8 +1,10 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Plugins.Base.Factories;
 using PKISharp.WACS.Services;
+using PKISharp.WACS.Services.Serialization;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,45 +19,33 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         ISettings settings,
         IProxyService proxy,
         SecretServiceManager secretService,
-        ArgumentsInputService arguments) : PluginOptionsFactory<AcmeOptions>
+        ArgumentsInputService arguments,
+        ProtectedStringFactory protection) : PluginOptionsFactory<AcmeOptions>
     {
         private ArgumentResult<string?> Endpoint => arguments.
             GetString<AcmeArguments>(x => x.AcmeDnsServer).
-            Validate(x => Task.FromResult(new Uri(x!).ToString() != ""), "invalid uri").
+            Validate(x => Task.FromResult(AcmeOptions.TryEndpoint(x, out _)), AcmeOptions.InvalidEndpoint).
             Required();
 
-        private async Task<NetworkCredentialOptions?> Credentials(Uri uri, IInputService? input = null)
+        private async Task<AcmeOptions> Options(IInputService? input = null)
         {
-            var credential = await NetworkCredentialOptions.Create<AcmeArguments>(arguments);
+            var endpoint = input == null ? Endpoint : Endpoint.Interactive(input);
+            var uri = new Uri((await endpoint.GetValue())!);
+            NetworkCredentialOptions? credential = await NetworkCredentialOptions.Create<AcmeArguments>(arguments);
             if (string.IsNullOrEmpty(credential.UserName) && credential.Password == null)
             {
-                if (input == null || !string.IsNullOrEmpty(uri.UserInfo) ||
-                    !await input.PromptYesNo("Use Basic Authentication for the acme-dns server?", false))
-                {
-                    return null;
-                }
-                credential = await NetworkCredentialOptions.Create<AcmeArguments>(arguments, input, "acme-dns server");
+                credential = input != null && uri.UserInfo.Length == 0 &&
+                    await input.PromptYesNo("Use Basic Authentication for the acme-dns server?", false)
+                    ? await NetworkCredentialOptions.Create<AcmeArguments>(arguments, input, "acme-dns server")
+                    : null;
             }
-            if (string.IsNullOrWhiteSpace(credential.UserName))
-            {
-                throw new ArgumentException("Basic Authentication requires a username (--username).");
-            }
-            if (credential.UserName.Contains(':'))
-            {
-                throw new ArgumentException("Basic Authentication usernames cannot contain ':'.");
-            }
-            return credential;
+            return new AcmeOptions { BaseUri = uri.AbsoluteUri, Credential = credential }.Normalize(protection);
         }
 
         public override async Task<AcmeOptions?> Aquire(IInputService input, RunLevel runLevel)
         {
-            var ret = new AcmeOptions()
-            {
-                BaseUri = await Endpoint.Interactive(input).GetValue()
-            };
-            var uri = new Uri(ret.BaseUri!);
-            ret.Credential = await Credentials(uri, input);
-            var acmeDnsClient = new AcmeDnsClient(dnsClient, proxy, log, settings, input, uri, ret.Credential, secretService);
+            var ret = await Options(input);
+            var acmeDnsClient = new AcmeDnsClient(dnsClient, proxy, log, settings, input, ret, secretService, protection);
             var identifiers = target.Parts.SelectMany(x => x.Identifiers).Distinct();
             foreach (var identifier in identifiers)
             {
@@ -70,13 +60,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 
         public override async Task<AcmeOptions?> Default()
         {
-            var ret = new AcmeOptions()
-            {
-                BaseUri = await Endpoint.GetValue()
-            };
-            var uri = new Uri(ret.BaseUri!);
-            ret.Credential = await Credentials(uri);
-            var acmeDnsClient = new AcmeDnsClient(dnsClient, proxy, log, settings, null, uri, ret.Credential, secretService);
+            var ret = await Options();
+            var acmeDnsClient = new AcmeDnsClient(dnsClient, proxy, log, settings, null, ret, secretService, protection);
             var identifiers = target.Parts.SelectMany(x => x.Identifiers).Distinct();
             var valid = true;
             foreach (var identifier in identifiers)
@@ -96,6 +81,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 
         public override IEnumerable<(CommandLineAttribute, object?)> Describe(AcmeOptions options)
         {
+            options = options.Normalize(protection, requireHttps: false);
             yield return (Endpoint.Meta, options.BaseUri);
             if (options.Credential != null)
             {

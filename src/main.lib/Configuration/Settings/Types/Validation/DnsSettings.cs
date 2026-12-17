@@ -1,4 +1,5 @@
-﻿
+﻿// Modified by the FastACME project from simple-acme.
+
 using System.Collections.Generic;
 using System.Linq;
 
@@ -30,8 +31,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Validation
             Description = "A list of servers that the program may query for DNS lookups. You can use the string <code>\"[System]\"</code> " +
             "to have the program use the defaults on your machine. Note that for some features like pre-validation " +
             "and substitution, the program might try to find and contact the authoritative name servers as well, which can lead to timeouts " +
-            "if you block external requests. You can disable this behavior by setting <code>CheckAuthoritative</code> to <code>false</code> for " +
-            "the respective features.")]
+            "if you block external requests. Set <code>TryAuthoritativeServers</code> to <code>false</code> to use the configured resolvers.")]
         public IEnumerable<string>? Servers { get; set; }
         [SettingsValue(
             Default = "true",

@@ -1,9 +1,11 @@
+// Modified by the FastACME project from simple-acme.
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Services.Encryption;
 using PKISharp.WACS.Services.Serialization;
 using PKISharp.WACS.UnitTests.Mock.Services;
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
@@ -54,6 +56,61 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             await context.SecretStore.PutSecret("key1", "changed+/password");
             Assert.IsTrue(await client.Update("example.com", "another-token"));
             AssertAuthorization(context.Handler, "user:changed+/password");
+        }
+
+        [TestMethod]
+        public async Task SensitiveHandlersDisableRedirects()
+        {
+            using var context = new AcmeDnsTestContext();
+            var proxy = new Services.ProxyService(context.Log, context.Settings, context.Secrets);
+            if (OperatingSystem.IsWindows())
+            {
+                using var windows = await proxy.GetHttpMessageHandler(true, sensitive: true);
+                Assert.IsFalse(((WinHttpHandler)windows).AutomaticRedirection);
+                proxy.Disable();
+            }
+            using var basic = await proxy.GetHttpMessageHandler(true, sensitive: true);
+            Assert.IsFalse(((HttpClientHandler)basic).AllowAutoRedirect);
+        }
+
+        [TestMethod]
+        [DataRow(HttpStatusCode.Unauthorized)]
+        [DataRow(HttpStatusCode.Forbidden)]
+        [DataRow(HttpStatusCode.TooManyRequests)]
+        [DataRow(HttpStatusCode.InternalServerError)]
+        public async Task RejectedUpdateFails(HttpStatusCode status)
+        {
+            using var context = new AcmeDnsTestContext();
+            var uri = new Uri("https://acme-dns.example/");
+            await context.WriteRegistration(uri);
+            context.Handler.Status = status;
+            Assert.IsFalse(await context.Client(uri).Update("example.com", "token"));
+            Assert.AreEqual("/update", context.Handler.RequestUri?.AbsolutePath);
+        }
+
+        [TestMethod]
+        [DataRow(HttpStatusCode.BadRequest)]
+        [DataRow(HttpStatusCode.OK)]
+        public async Task RegistrationErrorsDoNotPromptForDnsChanges(HttpStatusCode status)
+        {
+            using var context = new AcmeDnsTestContext();
+            context.Handler.Status = status;
+            context.Handler.Body = """{"error":"registration disabled"}""";
+            var client = context.Client(new Uri("https://acme-dns.example/"));
+            Assert.IsFalse(await client.EnsureRegistration("example.com", true));
+            Assert.AreEqual("/register", context.Handler.RequestUri?.AbsolutePath);
+            Assert.IsEmpty(context.Input.ShownValues);
+        }
+
+        [TestMethod]
+        public async Task LegacyCredentialsStayOutOfRequestUri()
+        {
+            using var context = new AcmeDnsTestContext();
+            var uri = new Uri("https://user:password@acme-dns.example/");
+            await context.WriteRegistration(uri);
+            Assert.IsTrue(await context.Client(uri).Update("example.com", "token"));
+            AssertAuthorization(context.Handler, "user:password");
+            Assert.AreEqual("", context.Handler.RequestUri?.UserInfo);
         }
 
         private static async Task AssertRequests(Uri uri, NetworkCredentialOptions? credential, string? expectedCredentials)

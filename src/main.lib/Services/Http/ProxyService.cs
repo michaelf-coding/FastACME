@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Modified by the FastACME project from simple-acme.
+using System;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.Versioning;
@@ -43,14 +44,15 @@ namespace PKISharp.WACS.Services
             };
 
         public async Task<HttpMessageHandler> GetHttpMessageHandler() => await GetHttpMessageHandler(true);
-        private async Task<HttpMessageHandler> GetHttpMessageHandler(bool checkSsl = true)
+        internal async Task<HttpMessageHandler> GetHttpMessageHandler(bool checkSsl, bool sensitive = false)
         {
-            var logger = new RequestLogger(log);
+            var logger = sensitive ? null : new RequestLogger(log);
             var handler = default(HttpMessageHandler);
             if (OperatingSystem.IsWindows() && _enabled)
             {
                 var winHandler = new WindowsHandler(logger)
                 {
+                    AutomaticRedirection = !sensitive,
                     Proxy = await GetWebProxy(),
                     SslProtocols = SslProtocols,
                 };
@@ -69,6 +71,7 @@ namespace PKISharp.WACS.Services
             {
                 var basicHandler = new BasicHandler(logger)
                 {
+                    AllowAutoRedirect = !sensitive,
                     Proxy = await GetWebProxy(),
                     SslProtocols = SslProtocols
                 }; 
@@ -85,11 +88,15 @@ namespace PKISharp.WACS.Services
         /// Get prepared HttpClient with correct system proxy settings
         /// </summary>
         /// <returns></returns>
-        public async Task<HttpClient> GetHttpClient(bool checkSsl = true)
+        public Task<HttpClient> GetHttpClient(bool checkSsl = true) => CreateClient(checkSsl, sensitive: false);
+
+        public Task<HttpClient> GetSensitiveHttpClient() => CreateClient(checkSsl: true, sensitive: true);
+
+        private async Task<HttpClient> CreateClient(bool checkSsl, bool sensitive)
         {
-            var httpClientHandler = await GetHttpMessageHandler(checkSsl);
+            var httpClientHandler = await GetHttpMessageHandler(checkSsl, sensitive);
             var httpClient = new HttpClient(httpClientHandler);
-            httpClient.DefaultRequestHeaders.Add("User-Agent", $"{VersionService.DefaultClientName}/{VersionService.SoftwareVersion} (+https://github.com/simple-acme/simple-acme)");
+            httpClient.DefaultRequestHeaders.Add("User-Agent", $"{VersionService.DefaultClientName}/{VersionService.SoftwareVersion} (+{VersionService.RepositoryUrl})");
             return httpClient;
         }
 

@@ -1,4 +1,5 @@
-﻿using ACMESharp.Authorizations;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Authorizations;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Context;
 using PKISharp.WACS.Services;
@@ -13,7 +14,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
 {
     /// <summary>
     /// Base implementation for DNS-01 validation plugins
-    /// </summary>reee
+    /// </summary>
     public abstract class DnsValidation<TPlugin>(
         LookupClientProvider dnsClient,
         ILogService log,
@@ -23,6 +24,9 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         protected readonly ILogService _log = log;
         protected readonly ISettings _settings = settings;
         private readonly ConcurrentBag<DnsValidationRecord> _recordsCreated = new();
+
+        // Some providers update by identifier, independent of the resolved TXT owner.
+        protected virtual bool RetryAtParent => true;
 
         /// <summary>
         /// Prepare to add a new DNS record
@@ -46,11 +50,15 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                 if (!success)
                 {
                     _log.Debug("[{identifier}] Failed to create record under {authority}", context.Label, authority.Domain);
-                    authority = authority.From ?? throw new Exception($"[{context.Label}] Unable to prepare for challenge answer");
+                    if (!RetryAtParent || authority.From == null)
+                    {
+                        throw new InvalidOperationException($"[{context.Label}] Unable to prepare for challenge answer");
+                    }
+                    authority = authority.From;
                 } 
                 else
                 {
-                    _log.Information("[{identifier}] Record {value} successfully created", context.Label, record.Value);
+                    _log.Information("[{identifier}] Prepared TXT record for {domain}", context.Label, record.Authority.Domain);
                     _recordsCreated.Add(record);
                 }
             }
@@ -58,8 +66,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         }
 
         /// <summary>
-        /// Default commit function, doesn't do anything because 
-        /// default doesn't do parallel operation
+        /// Save pending changes and wait for DNS propagation.
         /// </summary>
         /// <returns></returns>
         public override sealed async Task Commit()
@@ -101,7 +108,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             var testClients = new List<LookupClientWrapper>();
             try
             {
-                _log.Debug("[{identifier}] Looking for TXT value {DnsRecordValue}...", record.Context.Label, record.Value);
+                _log.Debug("[{identifier}] Checking DNS propagation...", record.Context.Label);
                     
                 if (_settings.Validation.Dns.TryAuthoritativeServers)
                 {
@@ -119,7 +126,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                 foreach (var client in testClients)
                 {
                     _log.Debug("[{identifier}] [{ip}] Getting TXT records...", record.Context.Label, client.IpAddress);
-                    var answers = await client.GetTxtRecords(record.Authority.Domain);
+                    var answers = await QueryTxt(client, record.Authority.Domain);
                     if (!answers.Any())
                     {
                         _log.Warning("[{identifier}] [{ip}] No TXT records found", record.Context.Label, client.IpAddress);
@@ -127,7 +134,6 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                     }
                     if (!answers.Contains(record.Value))
                     {
-                        _log.Debug("[{identifier}] [{ip}] Found {answers}", record.Context.Label, client.IpAddress, answers);
                         _log.Warning("[{identifier}] [{ip}] Incorrect TXT record(s) found", record.Context.Label, client.IpAddress);
                         continue;
                     }
@@ -140,14 +146,14 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                 _log.Error(ex, "[{identifier}] Preliminary validation failed", record.Context.Label);
                 return false;
             }
-            if (success == testClients.Count)
+            if (success > 0 && success == testClients.Count)
             {
                 _log.Information("[{identifier}] Preliminary validation succeeded", record.Context.Label);
                 return true;
             }
             if (success >= 1)
             {
-                _log.Information("[{identifier}] Preliminary validation failed on {n}/{m} nameservers", record.Context.Label, success, testClients.Distinct().Count());
+                _log.Information("[{identifier}] Preliminary validation failed on {n}/{m} nameservers", record.Context.Label, testClients.Count - success, testClients.Count);
             } 
             else
             {
@@ -156,26 +162,42 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             return false;
         }
 
-        /// <summary>
-        /// Delete record when we're done
-        /// </summary>
+        internal virtual Task<IEnumerable<string>> QueryTxt(LookupClientWrapper client, string domain) =>
+            client.GetTxtRecords(domain);
+
         public override sealed async Task CleanUp()
         {
+            var failures = new List<Exception>();
             foreach (var record in _recordsCreated)
             {
                 try
                 {
                     await DeleteRecord(record);
-                    _log.Information("[{identifier}] Record {value} deleted", record.Context.Label, record.Value);
+                    _log.Debug("[{identifier}] Completed DNS cleanup step for {domain}", record.Context.Label, record.Authority.Domain);
                 }
                 catch (Exception ex)
                 {
-                    _log.Warning(ex, "[{identifier}] Error deleting record {value}", record.Context.Label, record.Value);
+                    _log.Warning(ex, "[{identifier}] DNS cleanup failed for {domain}", record.Context.Label, record.Authority.Domain);
+                    failures.Add(ex);
                 }
             }
-            await Finalize();
-            _recordsCreated.Clear();
-            _log.Debug("DNS records cleaned up");
+            try
+            {
+                await Finalize();
+            }
+            catch (Exception ex)
+            {
+                failures.Add(ex);
+            }
+            finally
+            {
+                _recordsCreated.Clear();
+            }
+            if (failures.Count != 0)
+            {
+                throw new AggregateException("DNS cleanup was incomplete. Check the affected TXT records.", failures);
+            }
+            _log.Debug("DNS cleanup finished");
         }
 
         /// <summary>
@@ -207,7 +229,11 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                     retry += 1;
                     if (retry > maxRetries)
                     {
-                        _log.Information("[{identifier}] It looks like validation is going to fail, but we will try now anyway...", record.Context.Label);
+                        if (_settings.Validation.Dns.PreValidation.RequireSuccess)
+                        {
+                            throw new InvalidOperationException($"[{record.Context.Label}] DNS pre-validation failed for {record.Authority.Domain}. Challenge submission stopped.");
+                        }
+                        _log.Warning("[{identifier}] DNS pre-validation failed. Proceeding because RequireSuccess is disabled.", record.Context.Label);
                         break;
                     }
                     else
@@ -241,44 +267,23 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         /// <returns></returns>
         public T? FindBestMatch<T>(Dictionary<string, T> candidates, string recordName) where T: class
         {
-            var result = candidates.Keys.Select(key =>
-            {
-                var fit = 0;
-                var name = key.TrimEnd('.');
-                if (string.Equals(recordName, name, StringComparison.InvariantCultureIgnoreCase) || 
-                    recordName.EndsWith("." + name, StringComparison.InvariantCultureIgnoreCase))
-                {
-                    // If there is a zone for a.b.c.com (4) and one for c.com (2)
-                    // then the former is a better (more specific) match than the
-                    // latter, so we should use that
-                    fit = name.Split('.').Length;
-                    _log.Verbose("Zone {name} scored {fit} points", key, fit);
-                }
-                else
-                {
-                    _log.Verbose("Zone {name} not matched", key);
-                }
-                return new { 
-                    key, 
-                    value = candidates[key],
-                    fit
-                };
-            }).
-            Where(x => x.fit > 0).
-            OrderByDescending(x => x.fit).
-            FirstOrDefault();
-
-            if (result != null)
-            {
-                _log.Debug("Picked {name} as best match", result.key);
-                return result.value;
-            } 
-            else
+            recordName = recordName.TrimEnd('.');
+            // Matching zones are suffixes of the same name, so the longest is most specific.
+            var best = candidates.Keys
+                .Where(key => InZone(key.TrimEnd('.'), recordName))
+                .MaxBy(key => key.TrimEnd('.').Length);
+            if (best == null)
             {
                 _log.Error("No match found");
                 return null;
             }
+            _log.Debug("Picked {name} as best match", best);
+            return candidates[best];
         }
+
+        private static bool InZone(string zone, string name) =>
+            zone.Length > 0 && (name.Equals(zone, StringComparison.OrdinalIgnoreCase) ||
+                name.EndsWith("." + zone, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
         /// Translate full host name to zone relative name
@@ -296,12 +301,13 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         /// <returns></returns>
         public static string RelativeRecordName(string zone, string recordName)
         {
-            var index = recordName.LastIndexOf(zone);
-            if (index == -1) {
+            zone = zone.TrimEnd('.');
+            recordName = recordName.TrimEnd('.');
+            if (!InZone(zone, recordName))
+            {
                 throw new InvalidOperationException($"Cannot create {recordName} in zone {zone}");
             }
-            var ret = recordName[..index].TrimEnd('.');
-            return string.IsNullOrEmpty(ret) ? "@" : ret;
+            return recordName.Length == zone.Length ? "@" : recordName[..^(zone.Length + 1)];
         }
 
         /// <summary>
@@ -321,36 +327,54 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
     {
         protected IProxyService _proxy = proxy;
 
-        private HttpClient? _httpClient = default;
-        protected async Task<HttpClient> GetHttpClient()
+        private readonly object _clientLock = new();
+        private Task<HttpClient>? _httpClient;
+        protected Task<HttpClient> GetHttpClient()
         {
-            if (_httpClient == default)
+            lock (_clientLock)
             {
-                _httpClient = await _proxy.GetHttpClient();
+                if (_httpClient == null || _httpClient.IsFaulted || _httpClient.IsCanceled)
+                {
+                    _httpClient = _proxy.GetHttpClient();
+                }
+                return _httpClient;
             }
-            return _httpClient;
         }
 
-        private TClient? _cachedClient = default;
-        protected async Task<TClient> GetClient()
+        private Task<TClient>? _cachedClient;
+        protected Task<TClient> GetClient()
         {
-            if (_cachedClient == default) {
-                _log.Debug("Client of type {x} created", typeof(TClient).Name);
-                var httpClient = await GetHttpClient();
-                _cachedClient = await CreateClient(httpClient);
+            // Parallel challenges must share one provider's pending changes and ownership.
+            lock (_clientLock)
+            {
+                if (_cachedClient == null || _cachedClient.IsFaulted || _cachedClient.IsCanceled)
+                {
+                    _cachedClient = InitializeClient();
+                }
+                return _cachedClient;
             }
-            return _cachedClient;
         }
+
+        private async Task<TClient> InitializeClient()
+        {
+            var client = await CreateClient(await GetHttpClient());
+            _log.Debug("Client of type {x} created", typeof(TClient).Name);
+            return client;
+        }
+
         protected internal abstract Task<TClient> CreateClient(HttpClient httpClient);
 
         public void Dispose()
         {
-            if (_cachedClient is IDisposable disposable)
+            if (_cachedClient is { IsCompletedSuccessfully: true } && _cachedClient.Result is IDisposable disposable)
             {
                 _log.Debug("Client of type {x} disposed", typeof(TClient).Name);
                 disposable?.Dispose();
             }
-            _httpClient?.Dispose();
+            if (_httpClient is { IsCompletedSuccessfully: true })
+            {
+                _httpClient.Result.Dispose();
+            }
             GC.SuppressFinalize(this);
         }
     }

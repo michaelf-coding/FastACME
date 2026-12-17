@@ -1,39 +1,45 @@
-﻿using PKISharp.WACS.Services;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
 using System;
+using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Clients
 {
     internal class UpdateClient(ILogService log, IProxyService proxy)
     {
+        private const string LatestRelease = "https://api.github.com/repos/michaelf-coding/FastACME/releases/latest";
+        private const string Releases = VersionService.RepositoryUrl + "/releases";
+
         public async Task CheckNewVersion()
         {
             try
             {
-                var httpClient = await proxy.GetHttpClient();
-                var json = await httpClient.GetStringAsync("https://www.simple-acme.com/version.json");
-                if (string.IsNullOrEmpty(json))
+                using var httpClient = await proxy.GetHttpClient();
+                using var response = await httpClient.GetAsync(LatestRelease);
+                if (response.StatusCode == HttpStatusCode.NotFound)
                 {
-                    throw new Exception("Empty result");
+                    log.Information("No public FastACME release was found. Check {url}", Releases);
+                    return;
                 }
+                response.EnsureSuccessStatusCode();
+                var json = await response.Content.ReadAsStringAsync();
                 var data = JsonSerializer.Deserialize(json, WacsJson.Insensitive.VersionCheckData);
-                if (data == null || data.Latest == null || data.Latest.Build == null)
+                if (!Version.TryParse(data?.Tag?.TrimStart('v', 'V'), out var latestVersion))
                 {
-                    throw new Exception("Invalid result");
+                    log.Warning("Unable to compare FastACME versions. Check {url}", Releases);
+                    return;
                 }
-                var latestVersion = new Version(data.Latest.Build);
                 if (latestVersion > VersionService.SoftwareVersion)
                 {
-                    var updateInstruction = VersionService.DotNetTool ?
-                        "Use \"dotnet tool update simple-acme\" to update." : 
-                        "Download from https://www.simple-acme.com/";
-                    log.Warning($"New version {{latestVersion}} available! {updateInstruction}", latestVersion);
+                    log.Warning("FastACME {latestVersion} is available at {url}", latestVersion, Releases);
                 }
                 else
                 {
-                    log.Information($"You are running the latest version of the program");
+                    log.Information("No newer FastACME release is available.");
                 }
             } 
             catch (Exception ex)
@@ -42,16 +48,10 @@ namespace PKISharp.WACS.Clients
             }
         }
 
-        internal class VersionCheckData 
+        internal class VersionCheckData
         {
-            public VersionData? Latest { get; set; }
-        }
-
-        internal class VersionData
-        {
-            public string? Name { get; set; }
+            [JsonPropertyName("tag_name")]
             public string? Tag { get; set; }
-            public string? Build { get; set; }
         }
     }
 }
