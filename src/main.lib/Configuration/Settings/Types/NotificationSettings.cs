@@ -14,6 +14,12 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         IEmailSettings? Email { get; }
 
         IScriptNotificationSettings? Script { get; }
+
+        /// <summary>
+        /// Log in to the SMTP server even when the
+        /// connection is not encrypted
+        /// </summary>
+        bool AllowInsecureAuthentication { get; }
     }
 
     internal class InheritNotificationSettings(params IEnumerable<NotificationSettings?> chain) : InheritSettings<NotificationSettings>(chain), INotificationSettings
@@ -21,6 +27,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         public string? ComputerName => Get(x => x.ComputerName);
         public IEmailSettings? Email => new InheritEmailSettings(Get(x => x.Email));
         public IScriptNotificationSettings? Script => new InheritScriptNotificationSettings(Get(x => x.Script));
+        public bool AllowInsecureAuthentication => Get(x => x.AllowInsecureAuthentication) ?? false;
     }
 
     public class NotificationSettings
@@ -33,6 +40,12 @@ namespace PKISharp.WACS.Configuration.Settings.Types
 
         [SettingsValue(Split = true)]
         public ScriptNotificationSettings? Script { get; set; }
+
+        [SettingsValue(
+            Default = "false",
+            Description = "Log in to the SMTP server with <code>SmtpUser</code> and <code>SmtpPassword</code> even when the connection is not encrypted. By default no e-mail is sent in that case. A warning is logged every time this is used.",
+            Warning = "The SMTP credentials are sent without encryption while this is enabled.")]
+        public bool? AllowInsecureAuthentication { get; set; }
 
         // BACKWARDS COMPATIBILITY: these settings were previously in the root,
         // so we keep them here for backwards compatibility, but hide them from the

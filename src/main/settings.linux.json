@@ -53,6 +53,7 @@
   },
   "Notification": {
     "ComputerName": null,
+    "AllowInsecureAuthentication": false,
     "Email": {
       "SmtpServer": null,
       "SmtpLocalDomain": null,

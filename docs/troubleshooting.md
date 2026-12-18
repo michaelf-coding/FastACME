@@ -24,6 +24,7 @@ First check the executable path, build, account, configuration directory and CA 
 | Service cannot read an exported key on Linux | Private key `.pem` files and `.pfx` archives are created with access for the account that runs the client only. Grant access to the service account from an installation script, or let the service read the files before it drops privileges. |
 | FTP, REST or WebDav validation refuses the connection | For an FTPS server whose certificate does not pass validation, set its SHA-256 thumbprint with `--ftp-thumbprint`. A connection without TLS needs `Validation.AllowInsecureTransport`. |
 | SFTP validation reports a changed host key | Confirm the new fingerprint with the server administrator. Then edit the renewal, or set the value with `--sftp-hostkey`. |
+| E-mail notification is not sent and the log reports an unencrypted SMTP connection | Enable TLS with `Notification.Email.SmtpSecure` and a matching `SmtpSecureMode`. A server that only accepts a login without TLS needs `Notification.AllowInsecureAuthentication`. |
 | Missing renewal or disabled action | Compare the CA, user, client name and configuration root with those used when creating the renewal. A staging configuration can be empty even when production has saved renewals. |
 
 ## DNS validation
