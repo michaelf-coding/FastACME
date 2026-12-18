@@ -364,19 +364,13 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         private readonly object _clientLock = new();
         private Task<HttpClient>? _httpClient;
 
-        /// <summary>
-        /// When true, the provider client is built on an HTTP client that
-        /// does not follow redirects and does not log request payloads.
-        /// </summary>
-        protected virtual bool SensitiveHttpClient => false;
-
         protected Task<HttpClient> GetHttpClient()
         {
             lock (_clientLock)
             {
                 if (_httpClient == null || _httpClient.IsFaulted || _httpClient.IsCanceled)
                 {
-                    _httpClient = SensitiveHttpClient ? _proxy.GetSensitiveHttpClient() : _proxy.GetHttpClient();
+                    _httpClient = _proxy.GetSensitiveHttpClient();
                 }
                 return _httpClient;
             }

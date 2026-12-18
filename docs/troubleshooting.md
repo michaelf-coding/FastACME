@@ -26,7 +26,7 @@ First check the executable path, build, account, configuration directory and CA 
 | FTP, REST or WebDav validation refuses the connection | For an FTPS server whose certificate does not pass validation, set its SHA-256 thumbprint with `--ftp-thumbprint`. A connection without TLS needs `Validation.AllowInsecureTransport`. |
 | SFTP validation reports a changed host key | Confirm the new fingerprint with the server administrator. Then edit the renewal, or set the value with `--sftp-hostkey`. |
 | E-mail notification is not sent and the log reports an unencrypted SMTP connection | Enable TLS with `Notification.Email.SmtpSecure` and a matching `SmtpSecureMode`. A server that only accepts a login without TLS needs `Notification.AllowInsecureAuthentication`. |
-| A provider API or REST request fails with a 3xx status | Provider API calls do not follow redirects. Check that the configured endpoint is the current API address. |
+| A provider API or REST request fails with a redirect error | Provider API calls only follow redirects to HTTPS on the same host and port. Check that the configured endpoint is the current API address. |
 | Missing renewal or disabled action | Compare the CA, user, client name and configuration root with those used when creating the renewal. A staging configuration can be empty even when production has saved renewals. |
 
 ## DNS validation

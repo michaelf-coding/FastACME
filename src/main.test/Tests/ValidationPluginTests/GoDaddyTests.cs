@@ -30,6 +30,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         private sealed class Proxy(HttpMessageHandler handler) : Mock.Services.ProxyService, IProxyService
         {
             public new Task<HttpClient> GetHttpClient(bool checkSsl = true) => Task.FromResult(new HttpClient(handler, false));
+            public new Task<HttpClient> GetSensitiveHttpClient() => Task.FromResult(new HttpClient(handler, false));
         }
 
         private sealed class Assemblies : AssemblyService

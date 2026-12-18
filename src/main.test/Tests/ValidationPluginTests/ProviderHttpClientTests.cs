@@ -21,7 +21,7 @@ using TransIpPlugin = PKISharp.WACS.Plugins.ValidationPlugins.Dns.TransIp;
 namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests;
 
 /// <summary>
-/// Provider API calls use the HTTP client that does not follow redirects
+/// Provider API calls use the HTTP client that only follows redirects on the same host
 /// </summary>
 [TestClass]
 public class ProviderHttpClientTests
@@ -57,6 +57,17 @@ public class ProviderHttpClientTests
         {
             // The stub endpoint answers every request with an error.
         }
+    }
+
+    [TestMethod]
+    public async Task ProvidersBasedOnDnsValidationUseTheSensitiveClient()
+    {
+        var parser = new DomainParseService(_log, new Mock.Services.ProxyService(), _settings);
+        await parser.Initialize();
+        var options = new GodaddyOptions { Token = _protection.Protect("token") };
+        using var plugin = new GodaddyDnsValidation(null!, _log, _settings, parser, options, _secrets, _proxy);
+        await IgnoreFailure(() => plugin.CreateRecord(Record<GodaddyDnsValidation>()));
+        AssertSensitiveClientOnly();
     }
 
     [TestMethod]

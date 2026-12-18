@@ -44,13 +44,14 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             }
             var sa = await CredentialFactory.FromFileAsync<ServiceAccountCredential>(_options.ServiceAccountKeyPath, CancellationToken.None);
             credential = sa.ToGoogleCredential();
-            var handler = await _proxy.GetHttpMessageHandler();
+            var handler = await _proxy.GetSensitiveHttpMessageHandler();
             var dnsService = new DnsService(new BaseClientService.Initializer()
             {
                 HttpClientInitializer = credential,
                 HttpClientFactory = new ProxyFactory(handler),
                 ApplicationName = $"{VersionService.DefaultClientName} {VersionService.SoftwareVersion}",
             });
+            dnsService.HttpClient.MessageHandler.FollowRedirect = false;
             return new CloudDnsService(dnsService);
         }
 

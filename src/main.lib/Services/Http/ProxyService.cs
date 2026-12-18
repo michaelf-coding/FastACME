@@ -51,7 +51,7 @@ namespace PKISharp.WACS.Services
         public async Task<HttpMessageHandler> GetHttpMessageHandler() => await GetHttpMessageHandler(true);
         internal async Task<HttpMessageHandler> GetHttpMessageHandler(bool checkSsl, bool sensitive = false)
         {
-            var logger = sensitive ? null : new RequestLogger(log);
+            var logger = new RequestLogger(log);
             var handler = default(HttpMessageHandler);
             if (OperatingSystem.IsWindows() && _enabled)
             {
@@ -97,11 +97,18 @@ namespace PKISharp.WACS.Services
 
         public Task<HttpClient> GetSensitiveHttpClient() => CreateClient(checkSsl: true, sensitive: true);
 
+        public async Task<HttpMessageHandler> GetSensitiveHttpMessageHandler() =>
+            new SameHostRedirectHandler(await GetHttpMessageHandler(checkSsl: true, sensitive: true));
+
         public Task<HttpClient> GetHttpsOnlyHttpClient(bool checkSsl = true) => CreateClient(checkSsl, sensitive: false, httpsOnly: true);
 
         private async Task<HttpClient> CreateClient(bool checkSsl, bool sensitive, bool httpsOnly = false)
         {
             var httpClientHandler = await GetHttpMessageHandler(checkSsl, sensitive);
+            if (sensitive)
+            {
+                httpClientHandler = new SameHostRedirectHandler(httpClientHandler);
+            }
             if (httpsOnly)
             {
                 httpClientHandler = new HttpsOnlyHandler(httpClientHandler);
