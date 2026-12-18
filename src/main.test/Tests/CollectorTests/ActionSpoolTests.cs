@@ -81,6 +81,30 @@ public sealed class ActionSpoolTests
     }
 
     [TestMethod]
+    public async Task RunningReporterFollowsChangesToTheActionService()
+    {
+        var route = ActionRoute.Direct;
+        var calls = new List<string>();
+        var run = CollectorCommand.RouteActions(() => route,
+            (_, _, _) => { calls.Add("queue"); return Task.FromResult(_outcome); },
+            (_, _, _) => { calls.Add("direct"); return Task.FromResult(_outcome); });
+
+        var command = new ManagedCommand(1, ManagementState.Renew, "renewal-1", false);
+        var signed = Renew(1);
+        await run(command, signed, default);
+        route = ActionRoute.Queued;
+        await run(command, signed, default);
+        route = ActionRoute.Unavailable;
+        var unavailable = await run(command, signed, default);
+        Assert.AreEqual(new ManagedOutcome(CommandResult.Failed, "unavailable"), unavailable);
+        Assert.IsFalse(unavailable.Started);
+        route = ActionRoute.Direct;
+        await run(command, signed, default);
+
+        CollectionAssert.AreEqual(new[] { "direct", "queue", "direct" }, calls);
+    }
+
+    [TestMethod]
     public async Task SpooledCommandRunsInTheActionServiceAndReturnsItsOutcome()
     {
         Pin();

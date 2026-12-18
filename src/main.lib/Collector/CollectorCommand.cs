@@ -24,6 +24,15 @@ namespace PKISharp.WACS.Collector
             Use --data to isolate renewals and state from the machine installation.
             """;
 
+        // The Linux action service can be installed or removed while the reporter stays running.
+        internal static RunAction RouteActions(Func<ActionRoute> route, RunAction queued, RunAction direct) =>
+            (command, signed, cancellationToken) => route() switch
+            {
+                ActionRoute.Direct => direct(command, signed, cancellationToken),
+                ActionRoute.Queued => queued(command, signed, cancellationToken),
+                _ => Task.FromResult(new ManagedOutcome(CommandResult.Failed, "unavailable"))
+            };
+
         internal static async Task<int> ExecuteAsync(string[] args, ManagedActionHandler? actions = null)
         {
             try
@@ -81,8 +90,8 @@ namespace PKISharp.WACS.Collector
                 // Remote actions use the machine installation. An isolated data directory has none.
                 var reporter = new Reporter(store, () => CertificateSnapshot.Read(dataRoot, command == "setup" && !store.Configured),
                     CollectorTransport.SendBurstAsync, TimeProvider.System, CollectorTransport.ExchangeAsync,
-                    dataRoot != null ? null :
-                        ReporterService.ActionServiceInstalled ? ActionSpool.Machine.RunAsync : ActionProcess.RunAsync, log);
+                    dataRoot != null ? null : RouteActions(ReporterService.GetActionRoute,
+                        ActionSpool.Machine.RunAsync, ActionProcess.RunAsync), log);
 
                 if (command is "disable" or "uninstall")
                 {

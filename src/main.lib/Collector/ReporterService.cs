@@ -12,6 +12,8 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Collector
 {
+    internal enum ActionRoute { Direct, Queued, Unavailable }
+
     internal static class ReporterService
     {
         internal const string Name = "FastACMEReporter";
@@ -120,7 +122,6 @@ namespace PKISharp.WACS.Collector
             return true;
         }
 
-        [SupportedOSPlatform("windows")]
         /// <summary>
         /// Privileges of the Windows service. Reporting needs none beyond traversal. Renewals
         /// keep the privileges that certificate store, IIS and file installation steps use.
@@ -363,7 +364,26 @@ namespace PKISharp.WACS.Collector
         private const string ActionPathPath = "/etc/systemd/system/" + ActionPath;
 
         /// <summary>True when commands go to the action service instead of a child process.</summary>
-        internal static bool ActionServiceInstalled => OperatingSystem.IsLinux() && File.Exists(ActionPathPath);
+        private static bool ActionServiceInstalled => OperatingSystem.IsLinux() && File.Exists(ActionPathPath);
+
+        internal static ActionRoute GetActionRoute()
+        {
+            if (!ActionServiceInstalled)
+            {
+                return ActionRoute.Direct;
+            }
+            // A disabled service retains its unit files. Do not submit work to a stopped watcher.
+            try
+            {
+                return Execute(Systemctl, "is-active", "--quiet", ActionPath).Success
+                    ? ActionRoute.Queued
+                    : ActionRoute.Unavailable;
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or System.TimeoutException)
+            {
+                return ActionRoute.Unavailable;
+            }
+        }
 
         private static void ManageLinux(string command, ActionPin? pin)
         {
@@ -386,7 +406,7 @@ namespace PKISharp.WACS.Collector
                 Console.WriteLine($"Reporter service enabled={enabled}, active={active}.");
                 if (ActionServiceInstalled)
                 {
-                    var queue = Execute(Systemctl, "is-active", "--quiet", ActionPath).Success;
+                    var queue = GetActionRoute() == ActionRoute.Queued;
                     Console.WriteLine($"Remote renewal service installed, queue active={queue}.");
                 }
                 return;
