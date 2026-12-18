@@ -13,9 +13,9 @@
       },
       "Microsoft.NET.ILLink.Tasks": {
         "type": "Direct",
-        "requested": "[10.0.15, )",
-        "resolved": "10.0.15",
-        "contentHash": "u0WnRcZgBZYHlVFpbe/3Adpmb9rmNJ8/fmEwqc/xjB7fFppq+gfaLJd3Sdaw+J02zV0eP/T9dneQ3Dv5jWw6bw=="
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "Q9Ipt6b/cL2Kf6bxu432xjUUccvzBcsUq/4Ki8a+ZcDvs2Vz4U4jmVzt/iOKfFooEXmiLS4NQPgp/GmOny8y/Q=="
       },
       "Autofac": {
         "type": "Transitive",
@@ -39,10 +39,10 @@
       },
       "MailKit": {
         "type": "Transitive",
-        "resolved": "5.1.0",
-        "contentHash": "EVNa5o5IB4LPKwmPnLHxyxpjtNHth4vgFrVhS5O9CWLvgB7+ueDToN71isgapOfqQO8GOBYiaHzjcPLO6S6eTw==",
+        "resolved": "5.1.1",
+        "contentHash": "vcOmgTo5AFVOWpUt356YU+eUcg7s+3xecSgMDegLJaXeQ8L68QWxQFAS+kPNvDZddMjoGhWuWSPxlGDCDLsNrg==",
         "dependencies": {
-          "MimeKit.Core": "5.1.0"
+          "MimeKit.Core": "5.1.1"
         }
       },
       "Microsoft.Extensions.Configuration": {
@@ -162,8 +162,8 @@
       },
       "MimeKit.Core": {
         "type": "Transitive",
-        "resolved": "5.1.0",
-        "contentHash": "iL8Sf6xj6+0Zs0HiBHWhmmjufTKuthcn3HLj9PNLBOT7GjO7HKPAPuPk30EzakNYi0g1sCLSU36l2AT79V7hQg=="
+        "resolved": "5.1.1",
+        "contentHash": "qxMi1kECCCG07Z/Yogvc1TXRNTJvpDhV2j4blHmpm4Ddjsacj6iKqb6WopMBf14zOCpCjPWDi0GciAp8MCj9tw=="
       },
       "MorseCode.ITask": {
         "type": "Transitive",
@@ -299,10 +299,10 @@
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "11.0.0",
-        "contentHash": "i+z1zYbJ4zOkrsESalw2RzZ3gCPRT7+KxmTjsgKWPg0tX+20s7lq5oQ5zV3FdmXOWqFt0aiAo9cL/XjG1D5Gsw==",
+        "resolved": "11.0.1",
+        "contentHash": "LMxuRPm8je4An5iV1A6VsLNVOF6XgJ0JeC8kehFilh+q9IC0IdyAut3XxQPgHRXhR1xiIdmbxw0XznIG3y+mBg==",
         "dependencies": {
-          "System.Diagnostics.EventLog": "11.0.0"
+          "System.Diagnostics.EventLog": "11.0.1"
         }
       },
       "System.Text.Encodings.Web": {
@@ -376,7 +376,7 @@
           "BouncyCastle.Cryptography": "[2.7.0, )",
           "DnsClient": "[1.8.0, )",
           "FluentCommandLineParser": "[1.0.0, )",
-          "MailKit": "[5.1.0, )",
+          "MailKit": "[5.1.1, )",
           "Microsoft.Extensions.Configuration": "[11.0.1, )",
           "Microsoft.Extensions.Configuration.FileExtensions": "[11.0.1, )",
           "Microsoft.Extensions.Configuration.Json": "[11.0.1, )",
@@ -392,7 +392,7 @@
           "System.Net.Http.WinHttpHandler": "[11.0.1, )",
           "System.Security.Cryptography.Pkcs": "[11.0.1, )",
           "System.Security.Cryptography.ProtectedData": "[11.0.1, )",
-          "System.ServiceProcess.ServiceController": "[11.0.0, )",
+          "System.ServiceProcess.ServiceController": "[11.0.1, )",
           "TaskScheduler": "[2.12.2, )",
           "wacs.lib.protection": "[1.0.0, )"
         }
@@ -438,10 +438,10 @@
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "11.0.0",
-        "contentHash": "i+z1zYbJ4zOkrsESalw2RzZ3gCPRT7+KxmTjsgKWPg0tX+20s7lq5oQ5zV3FdmXOWqFt0aiAo9cL/XjG1D5Gsw==",
+        "resolved": "11.0.1",
+        "contentHash": "LMxuRPm8je4An5iV1A6VsLNVOF6XgJ0JeC8kehFilh+q9IC0IdyAut3XxQPgHRXhR1xiIdmbxw0XznIG3y+mBg==",
         "dependencies": {
-          "System.Diagnostics.EventLog": "11.0.0"
+          "System.Diagnostics.EventLog": "11.0.1"
         }
       },
       "System.Text.Encodings.Web": {
@@ -471,10 +471,10 @@
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "11.0.0",
-        "contentHash": "i+z1zYbJ4zOkrsESalw2RzZ3gCPRT7+KxmTjsgKWPg0tX+20s7lq5oQ5zV3FdmXOWqFt0aiAo9cL/XjG1D5Gsw==",
+        "resolved": "11.0.1",
+        "contentHash": "LMxuRPm8je4An5iV1A6VsLNVOF6XgJ0JeC8kehFilh+q9IC0IdyAut3XxQPgHRXhR1xiIdmbxw0XznIG3y+mBg==",
         "dependencies": {
-          "System.Diagnostics.EventLog": "11.0.0"
+          "System.Diagnostics.EventLog": "11.0.1"
         }
       },
       "System.Text.Encodings.Web": {
@@ -504,10 +504,10 @@
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "11.0.0",
-        "contentHash": "i+z1zYbJ4zOkrsESalw2RzZ3gCPRT7+KxmTjsgKWPg0tX+20s7lq5oQ5zV3FdmXOWqFt0aiAo9cL/XjG1D5Gsw==",
+        "resolved": "11.0.1",
+        "contentHash": "LMxuRPm8je4An5iV1A6VsLNVOF6XgJ0JeC8kehFilh+q9IC0IdyAut3XxQPgHRXhR1xiIdmbxw0XznIG3y+mBg==",
         "dependencies": {
-          "System.Diagnostics.EventLog": "11.0.0"
+          "System.Diagnostics.EventLog": "11.0.1"
         }
       },
       "System.Text.Encodings.Web": {
@@ -537,10 +537,10 @@
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "11.0.0",
-        "contentHash": "i+z1zYbJ4zOkrsESalw2RzZ3gCPRT7+KxmTjsgKWPg0tX+20s7lq5oQ5zV3FdmXOWqFt0aiAo9cL/XjG1D5Gsw==",
+        "resolved": "11.0.1",
+        "contentHash": "LMxuRPm8je4An5iV1A6VsLNVOF6XgJ0JeC8kehFilh+q9IC0IdyAut3XxQPgHRXhR1xiIdmbxw0XznIG3y+mBg==",
         "dependencies": {
-          "System.Diagnostics.EventLog": "11.0.0"
+          "System.Diagnostics.EventLog": "11.0.1"
         }
       },
       "System.Text.Encodings.Web": {
@@ -570,10 +570,10 @@
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "11.0.0",
-        "contentHash": "i+z1zYbJ4zOkrsESalw2RzZ3gCPRT7+KxmTjsgKWPg0tX+20s7lq5oQ5zV3FdmXOWqFt0aiAo9cL/XjG1D5Gsw==",
+        "resolved": "11.0.1",
+        "contentHash": "LMxuRPm8je4An5iV1A6VsLNVOF6XgJ0JeC8kehFilh+q9IC0IdyAut3XxQPgHRXhR1xiIdmbxw0XznIG3y+mBg==",
         "dependencies": {
-          "System.Diagnostics.EventLog": "11.0.0"
+          "System.Diagnostics.EventLog": "11.0.1"
         }
       },
       "System.Text.Encodings.Web": {

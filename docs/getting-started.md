@@ -18,7 +18,7 @@ Self-contained builds include the .NET runtime. Minimal Linux installations may 
 
 ## Build the client
 
-For a source build, install Git and the .NET SDK pinned in [global.json](../global.json) (10.0.404 for 2.7.1). On Windows, run these commands in PowerShell.
+For a source build, install Git and the .NET SDK pinned in [global.json](../global.json) for your checkout. The 2.7.1 tag uses SDK 10.0.404. On Windows, run these commands in PowerShell.
 
 ```powershell
 git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
