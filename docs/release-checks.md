@@ -1,8 +1,8 @@
-# FastACME 2.6.1 verification
+# FastACME 2.7.0 verification
 
 [FastACME](../README.md) / Release verification
 
-FastACME builds self-contained archives for Windows and Linux. The examples use version 2.6.1. Choose a published version from [GitHub Releases](https://github.com/michaelf-coding/FastACME/releases) and use its tag and filenames throughout. The command remains `wacs`. The executable's numeric file version for this example is 2.6.1.0.
+These examples target FastACME 2.7.0. If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. The executable is `wacs` and the expected file version for 2.7.0 is `2.7.0.0`. Follow the [upgrade checklist](getting-started.md#upgrade-an-existing-installation) before replacing an existing client.
 
 ## Downloads
 
@@ -10,50 +10,57 @@ Each client archive contains a self-contained executable, `settings_default.json
 
 | Archive | Contents |
 | --- | --- |
-| `FastACME.v2.6.1.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
-| `FastACME.v2.6.1.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
-| `plugin.<type>.<name>.v2.6.1.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
-| `gnutls.v2.6.1.x64.zip` | Native GnuTLS libraries for FTPS with the FTP validation plugin on 64-bit Windows. |
-| `FastACME.2.6.1.nupkg` | The client as a .NET tool package. |
+| `FastACME.v2.7.0.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
+| `FastACME.v2.7.0.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
+| `plugin.<type>.<name>.v2.7.0.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
+| `gnutls.v2.7.0.x64.zip` | Native GnuTLS libraries for FTPS with the FTP validation plugin on 64-bit Windows. |
+| `FastACME.2.7.0.nupkg` | The client as a .NET tool package. |
 | `SHA256SUMS.txt` | SHA-256 checksums of every other file in the release. |
 
-`<platform>` is one of `win-x64`, `win-x86`, `win-arm64`, `linux-x64` and `linux-arm64`.
+`<platform>` is one of `win-x64`, `win-x86`, `win-arm64`, `linux-x64` and `linux-arm64`. Check the [Linux prerequisites](getting-started.md#linux-prerequisites) on minimal systems.
 
 ## Verify a download
 
-Save the archives and `SHA256SUMS.txt` from the same release in a new directory. Version 2.6.0 provides checksums only. For 2.6.1 and newer, verify each downloaded asset, including the checksum file, using GitHub CLI. These examples require both attestations to match the selected tag.
+Download the client, any required plugins and `SHA256SUMS.txt` from the same release into a new directory. The archives are not code-signed. For 2.7.0, verify the build attestation of **each file** with [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), then check the archive digests against the verified list. Stop before extraction if any check fails.
+
+**Linux x64**
 
 ```sh
-gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME --source-ref refs/tags/v2.6.1
-gh attestation verify FastACME.v2.6.1.linux-x64.pluggable.zip -R michaelf-coding/FastACME --source-ref refs/tags/v2.6.1
+gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME --source-ref refs/tags/v2.7.0 &&
+  gh attestation verify FastACME.v2.7.0.linux-x64.pluggable.zip -R michaelf-coding/FastACME --source-ref refs/tags/v2.7.0 &&
+  sha256sum --check --strict --ignore-missing SHA256SUMS.txt
 ```
 
-On Windows, substitute your chosen Windows filename in the second command. Repeat it for any plugin archives. Stop if any verification fails.
+Use the exact name of the ZIP you chose. Repeat the archive attestation check for each plugin. Confirm `OK` for every downloaded archive. The checksum command skips missing files.
 
-The archives are not code-signed. Compare each download with `SHA256SUMS.txt` before extracting it.
+**Windows x64**
 
-On Linux, run the check from the download directory. `--ignore-missing` skips the files you did not download.
-
-```bash
-sha256sum --check --strict --ignore-missing SHA256SUMS.txt
-```
-
-On Windows, compare the output of this command with the line for the same file in `SHA256SUMS.txt`.
+Adjust the filename in `$archives` for your build and add each plugin ZIP to the list.
 
 ```powershell
-(Get-FileHash .\FastACME.v2.6.1.win-x64.pluggable.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+$archives = @('FastACME.v2.7.0.win-x64.pluggable.zip')
+foreach ($file in @('SHA256SUMS.txt') + $archives) {
+    gh attestation verify $file -R michaelf-coding/FastACME --source-ref refs/tags/v2.7.0
+    if (-not $? -or $LASTEXITCODE -ne 0) { throw "Attestation failed for $file" }
+}
+$checksums = Get-Content -LiteralPath 'SHA256SUMS.txt' -ErrorAction Stop
+foreach ($archive in $archives) {
+    $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    if ($checksums -cnotcontains "$hash  $archive") { throw "Checksum failed for $archive" }
+    Write-Output "$archive OK"
+}
 ```
+
+**Earlier releases.** FastACME 2.6.0 provides checksums only. Compare each archive's SHA-256 digest with the exact filename in that release's `SHA256SUMS.txt`.
 
 The [release workflow](../.github/workflows/release.yml) builds the archives on GitHub-hosted runners from the tagged commit and verifies the checksums before publishing.
 
 ## Reproduce the build
 
-Use a short directory on Windows with Git and the .NET SDK version specified in `global.json` (10.0.404 for this release). Clone the tag with its pinned submodules. An automatically generated source archive can omit submodule contents.
-
-Run `./build/02-build.ps1 -RestoreOnly` to check the release dependency locks without publishing. When deliberately changing dependencies or the SDK, run `./build/02-build.ps1 -UpdateLockFiles` and review the generated files in `build/locks/` before committing.
+Use a short directory on Windows with Git and the .NET SDK version specified in `global.json` (10.0.404 for this release). After the tag is published, clone it with its pinned submodules. An automatically generated source archive can omit submodule contents.
 
 ```powershell
-git -c core.longpaths=true clone --branch v2.6.1 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+git -c core.longpaths=true clone --branch v2.7.0 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 Set-Location FastACME
 git rev-parse HEAD
 git -c core.longpaths=true submodule status
@@ -61,7 +68,7 @@ dotnet build src/main/wacs.csproj -c Release -r win-x64
 dotnet test src/main.test/wacs.test.csproj --filter "FullyQualifiedName!~InstallationPluginTests&FullyQualifiedName!~CsrScriptArgumentTests&FullyQualifiedName!~DnsScriptTests&FullyQualifiedName!~When_resolving_name_servers"
 ```
 
-Record the resolved commit and the submodule revisions. The filter excludes script suites and public DNS fixtures. Run public lookups separately with `--filter "FullyQualifiedName~When_resolving_name_servers"`. Review any failures against the current public DNS answers. Run script integration tests only in an isolated environment where those fixtures can execute safely.
+Record the resolved commit and the submodule revisions. Run `./build/02-build.ps1 -RestoreOnly` to check the release dependency locks without publishing. The filter excludes script suites and public DNS fixtures. Run public lookups separately with `--filter "FullyQualifiedName~When_resolving_name_servers"`. Review any failures against the current public DNS answers. Run script integration tests only in an isolated environment where those fixtures can execute safely.
 
 To produce the release archives, run the build script with PowerShell 7 from the repository root. It writes the archives and `SHA256SUMS.txt` to `out/release`.
 
@@ -84,7 +91,10 @@ Run these checks in your own environment before production use. Use synthetic id
 | Resolver | Exercise a valid alias, a cycle, a delegated subdomain, split TXT strings and an unavailable authoritative server. | Resolution terminates predictably and matches complete record values. Missing evidence stops submission by default. |
 | Lifecycle | Complete a test order, check the installed certificate and run a due renewal under the scheduled identity. | The intended binding serves the replacement certificate, temporary records are accounted for and exactly one scheduled job owns the renewal. |
 | Reporting | Pair a test client with a disposable collector key and an empty `--data` directory, then run `once`. Repeat in machine mode with test renewals. | `OK` on each send. The collector lists the client and its snapshot matches the test renewals. No private key, password or DNS credential appears in the report or `reporter.log`. |
-| Remote renewal | On a test machine, pin a management key and allow `renew`. Queue a renewal for a test renewal, a second renewal of the same ID within 10 minutes, a forced renewal twice within 24 hours and a command after turning management off. On Windows, confirm that a renewal with IIS and certificate store installation succeeds through the reporter service. | The first renewal runs once through the scheduled path. The second renewal within 10 minutes and the second forced renewal are rejected with `rate-limited`. No command runs while management is off. The reporter service renewal installs the certificate. |
+| Installation scripts | Test the [configured parameters](troubleshooting.md#scripts) with synthetic values under the intended renewal identity. | The script receives the expected values and the client records the expected exit status. |
+| Remote renewal | On a paired test machine, allow `renew` and queue a due renewal. Request the same ID again within 10 minutes. Test forced renewal separately with two requests more than 10 minutes apart within 24 hours. | The due renewal runs once. The repeated request and second forced attempt return `rate-limited`. Verify the installed certificate independently. |
+| Windows reporter | Test a managed renewal using IIS and certificate store installation through the Windows service. | The new certificate reaches the intended store and binding. |
+| Linux reporter | With the reporter service installed, enable `renew`, check `status`, exercise a renewal, then turn management off. | The [action path](collector.md#the-reporter-service-with-management-on) is active while renewals are allowed. A request starts the separate action service. Turning management off removes the action units and keeps reporting available. |
 
 ## Limits
 

@@ -1,14 +1,24 @@
-# First run on Windows
+# First run on Windows and Linux
 
 [FastACME](../README.md) / Getting started
 
-Use a separate directory and a non-production test name. You can explore the menus without providing an account key, a DNS token or a real domain.
+For an existing installation, use the [upgrade checklist](#upgrade-an-existing-installation). For a first test, use a separate machine or VM. You can inspect the menus without an account key, DNS token or real domain.
+
+## Use a release archive
+
+Choose a [published release](https://github.com/michaelf-coding/FastACME/releases). These examples target 2.7.0. If that version is not listed yet, use the guide for the version you downloaded.
+
+1. Select a [client ZIP](release-checks.md#downloads) for your platform. Choose `pluggable` for external plugins or `trimmed` for built-in plugins only.
+2. [Verify the files](release-checks.md#verify-a-download) before extracting them into a new directory.
+3. On Linux, check the [native dependencies](#linux-prerequisites) and run `chmod +x ./wacs` in the extracted directory. Continue with [Inspect the menu](#inspect-the-menu).
+
+## Linux prerequisites
+
+Self-contained builds include the .NET runtime. Minimal Linux installations may still need the native ICU (`libicu`) and OpenSSL (`libssl`) libraries. Install the packages for your distribution and version before running `wacs`. Microsoft lists the dependencies for [Debian](https://learn.microsoft.com/en-us/dotnet/core/install/linux-debian#dependencies) and [Ubuntu](https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install).
 
 ## Build the client
 
-To use a prebuilt client instead, download and verify a `pluggable` archive as described in [downloads](release-checks.md#downloads), extract it to a new directory and continue with [Inspect the menu](#inspect-the-menu).
-
-Install Git and the .NET 10 SDK. In PowerShell, run the following commands.
+For a source build, install Git and the .NET SDK pinned in [global.json](../global.json) (10.0.404 for 2.7.0). On Windows, run these commands in PowerShell.
 
 ```powershell
 git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
@@ -22,24 +32,31 @@ Use a short checkout path on Windows. The clone command enables long paths for t
 
 ### Build on Linux
 
-The same sources build a Linux client. Install Git and the .NET 10 SDK, then run the following commands in a shell. Use `linux-arm64` on 64-bit ARM.
+Check the [Linux prerequisites](#linux-prerequisites) and install Git and the same SDK. Use `linux-arm64` in both paths on 64-bit ARM.
 
 ```bash
 git clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 cd FastACME
 dotnet build src/main/wacs.csproj -c Release -r linux-x64
 cd src/main/bin/Release/net10.0/linux-x64
-./wacs --test --notaskscheduler
 ```
 
-The rest of this guide uses Windows paths and PowerShell. On Linux the executable is `./wacs`, the default settings are stored under `/usr/share/FastACME` for a privileged user, and a cron job takes the place of the scheduled task.
+On Linux a privileged user normally uses `/usr/share/FastACME`. A cron job takes the place of the Windows scheduled task.
 
 ## Inspect the menu
 
 **Check existing settings first.** The Windows x64 build above can reuse `%ProgramData%\FastACME\settings.json` across build directories. On first run it can copy the template from the build output to that location. If the file already exists, changing the template may have no effect. Check `Client.ConfigurationPath`, `Client.LogPath` and `Acme.DefaultBaseUriTest` in the active configuration. Use a separate test machine or VM if an existing installation manages live certificates.
 
+**Windows PowerShell**
+
 ```powershell
 .\wacs.exe --test --notaskscheduler
+```
+
+**Linux**
+
+```sh
+./wacs --test --notaskscheduler
 ```
 
 Confirm the startup address points to the expected staging CA. The supplied test settings use the Let's Encrypt staging directory. An explicit `--baseuri` overrides this choice, even with `--test`. The client checks connectivity at startup. The scheduler flag suppresses automatic task setup. Test mode still permits real DNS changes and local installation.
@@ -60,9 +77,11 @@ To leave without starting an order, press **C** here and **Q** at the main menu.
 
 ## Add a DNS provider plugin
 
-The default build includes acme-dns and script validation. Other DNS providers, including Amazon Route 53, Google Cloud DNS and GoDaddy, are separate projects under `src/plugin.validation.dns.*`. The client loads every plugin library it finds next to the executable.
+The default build includes acme-dns and script validation. Other DNS providers, including Amazon Route 53, Google Cloud DNS and GoDaddy, are separate projects under `src/plugin.validation.dns.*`.
 
-From the repository root, publish the plugin and copy the files that the build output does not already contain. This example adds Route 53.
+**Release archive.** [Verify](release-checks.md#verify-a-download) and extract the plugin from the same release next to your pluggable client. For example, the Route 53 archive for 2.7.0 is `plugin.validation.dns.route53.v2.7.0.zip`.
+
+**Windows source build.** From the repository root, publish the plugin and copy the files that the build output does not already contain. This example adds Route 53.
 
 ```powershell
 dotnet publish src/plugin.validation.dns.route53/wacs.validation.dns.route53.csproj -c Release -o src/plugin.validation.dns.route53/bin/publish
@@ -70,8 +89,6 @@ robocopy src\plugin.validation.dns.route53\bin\publish src\main\bin\Release\net1
 ```
 
 The `robocopy` switches skip files that already exist, so the client's own libraries are left untouched. An exit code below 8 means the copy succeeded. Use `wacs.validation.dns.googledns.csproj` or `wacs.validation.dns.godaddy.csproj` in the matching project directory for the other providers.
-
-With a downloaded pluggable client, extract `plugin.validation.dns.route53.v2.6.1.zip` into the client directory instead. Plugin archives contain only the libraries that the client does not already include.
 
 Start the client again and choose **M**. After you select a source, the provider appears in the validation list.
 
@@ -87,3 +104,13 @@ Build plugins from the same commit as the client. Review the [provider requireme
 4. If you continue, inspect the validation result, confirm the expected certificate names and check cleanup. Staging certificates are for testing. Keep them out of production trust stores.
 
 Continue with [renewals](renewals.md) or [diagnose startup errors](troubleshooting.md).
+
+## Upgrade an existing installation
+
+Check the [installation and configuration folder requirements](troubleshooting.md#startup-and-permissions) before updating the scheduled task or cron job. A manually launched client may run under a different identity from the one used for automatic renewal.
+
+1. **Record the current setup.** Note the executable path, scheduled identity, active settings, CA, plugin versions, certificate bindings and scheduled jobs. For a move from simple-acme, also check [data paths and migration](../DNS-01.md#moving-an-existing-renewal).
+2. **Prepare a matching build.** [Verify](release-checks.md#verify-a-download) the client and its plugins and extract them together in a clean directory. On Linux, check the [native dependencies](#linux-prerequisites). Review [script parameters](troubleshooting.md#scripts) and any unattended account registration. When the CA publishes terms, use `--accepttos` only after reviewing and accepting them.
+3. **Test separately.** Exercise a [staging order](#prepare-a-staging-order) and [due renewal](renewals.md#exercise-the-scheduled-path-in-staging) under the intended identity. Check the certificate, plugin cleanup, script arguments and service reloads. A new executable directory alone does not isolate the active settings.
+4. **Pause and back up.** Pause scheduled jobs and wait for active renewals to finish. If paired, follow [upgrade a paired host](collector.md#upgrade-a-paired-host) before replacing files. Keep protected copies of the old binaries, settings, account keys, renewals, cache, provider registrations, scripts and job definitions.
+5. **Switch over and verify.** Install the new files, preserve your active settings and check the production CA and renewal list. Restore one scheduled job per renewal and the previous reporting mode. Verify the certificate served after renewal. If a check fails, [roll back](renewals.md#switch-over-or-roll-back) with the matching binaries, configuration and bindings.

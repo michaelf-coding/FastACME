@@ -4,27 +4,34 @@
 
 Reporting is off by default. You can pair a machine, send a report on demand or run a separate reporting service. Renewal jobs keep their own schedule.
 
-Reporting and remote management are part of [FastACME 2.6.0](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.0) and later. Pair the client with a collector running [FastACME-Collector 1.1.1](https://github.com/michaelf-coding/FastACME-Collector/releases/tag/v1.1.1). The two projects have independent release cycles. FastACME 2.5.0 and earlier do not include reporting. Check for `wacs --collector help` before pairing.
+Reporting and optional renewal requests are available from FastACME 2.6.0. Check `wacs --collector help` before pairing. This guide covers FastACME 2.7.0. With an earlier client, use the guide for your installed version.
+
+Choose [FastACME Collector 1.2.0](https://github.com/michaelf-coding/FastACME-Collector/releases) once listed. Collector 1.1.1 also supports reporting and signed renewal requests. The two projects release independently.
 
 ## Get the client
 
-Download a client archive for your platform from the [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.1) and verify it as described in [release verification](release-checks.md#verify-a-download). Extract it into its own directory.
+Choose a client ZIP from [published releases](https://github.com/michaelf-coding/FastACME/releases), [verify it](release-checks.md#verify-a-download) and extract it into its own directory. On minimal Linux systems check the [native ICU and OpenSSL dependencies](getting-started.md#linux-prerequisites) and run `chmod +x ./wacs` in that directory. If this host is already paired, follow [the upgrade steps](#upgrade-a-paired-host).
 
-To build from source instead, install Git and the .NET 10 SDK. Clone the repository with its submodules.
-
-```sh
-git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
-cd FastACME
-```
-
-Choose the publish command for your platform.
+For a source build, [clone with submodules](getting-started.md#build-the-client) and publish from the repository root with the [pinned SDK](../global.json). Choose the command for your platform.
 
 ```sh
 dotnet publish src/main/wacs.csproj -c Release -r win-x64 --self-contained true
 dotnet publish src/main/wacs.csproj -c Release -r linux-x64 --self-contained true
 ```
 
-Keep the contents of the relevant `src/main/bin/Release/net10.0/<runtime>/publish/` directory together. In either case, protect the executable, adjacent files and parent directories against changes by untrusted users. Back up existing settings before replacing files.
+Keep the files in `src/main/bin/Release/net10.0/<runtime>/publish/` together. Restrict write access to the executable, adjacent files and parent directories.
+
+## Upgrade a paired host
+
+Keep the existing pairing when updating the executable. Running `setup` creates a new identity, sends a report and clears management consent. Start with the [client upgrade checklist](getting-started.md#upgrade-an-existing-installation). Run the commands below from the installation directory as administrator or root.
+
+1. Use `wacs --collector status` to record the client ID, service state, management fingerprint and allowed actions. Review outstanding requests with `command list` on the collector. Cancel unwanted requests and let active renewals finish.
+2. Stop a foreground reporter with Ctrl+C. For an installed service, use the **old executable** to run `wacs --collector disable` before replacing files. If the executable path will change, run `wacs --collector uninstall` from the old location first. Uninstall keeps the pairing.
+3. Back up the [reporter state](#what-the-collector-receives) with its permissions, plus any local service settings. For existing 2.7.0 Linux installations, include `/etc/fastacme-reporter` and `/var/lib/fastacme-action` if present. Install the verified client and matching plugins, preserving machine settings.
+4. If the service should run, use the **new executable** to run `wacs --collector enable`. It updates the service registration and starts it. Leave a previously disabled service disabled. If you ran the reporter entirely in the foreground without a service, resume with `wacs --collector run`.
+5. Confirm the same client ID and permitted actions in `status`. With Linux service renewals enabled, check for `queue active=True`. Confirm the next report on the collector. A manual `wacs --collector once` can also receive a queued command on a managed host.
+
+If the update fails, pause reporting, restore the matching client and service configuration, and review outstanding commands before resuming. [Check the renewal job separately](renewals.md#switch-over-or-roll-back).
 
 ## Before pairing
 
@@ -58,7 +65,7 @@ lab=$(mktemp -d)
 
 This test sends real traffic with zero certificate rows. Check for `OK` and confirm the client appears as paired in the collector's `status` output. The test directory holds private state under `reporter/`. Revoke the test client on the collector and remove the disposable directory when finished.
 
-With `--data`, the client reads renewals recursively from that directory and looks for cached certificates in `Certificates/`. Use only synthetic fixtures. The override bypasses machine settings and works with `setup`, `status`, `once` and `run`. It cannot manage services.
+With `--data`, the client reads renewals recursively from that directory and looks for cached certificates in `Certificates/`. Use only synthetic fixtures. The override bypasses machine settings and works with `setup`, `status`, `once`, `run` and `manage`. It cannot install services or run renewals.
 
 ## Pair a machine
 
@@ -86,7 +93,7 @@ sudo ./wacs --collector setup
 sudo ./wacs --collector status
 ```
 
-The systemd unit is `fastacme-reporter.service` and runs as root.
+The systemd unit `fastacme-reporter.service` runs as root. Installing it does not grant renewal permission. If you also allow [remote renewal](#the-reporter-service-with-management-on), FastACME 2.7.0 adds two action units.
 
 ### Confirm pairing and control the service
 
@@ -96,10 +103,10 @@ Run these commands from the same installation with administrative privileges. Us
 
 | Command | Effect |
 | --- | --- |
-| `wacs --collector status` | Show the last acknowledgment and next scheduled attempt in UTC, plus machine service status. |
+| `wacs --collector status` | Show the client ID, last acknowledgment, next scheduled attempt, management settings and service status. |
 | `wacs --collector once` | Send immediately and update the saved schedule. |
 | `wacs --collector run` | Follow the schedule in the foreground until stopped with Ctrl+C. |
-| `wacs --collector install` or `enable` | Install if needed, enable automatic startup and start the service. |
+| `wacs --collector install` or `enable` | Install or update the service, enable automatic startup and start it. |
 | `wacs --collector disable` | Stop the service and turn off automatic startup. |
 | `wacs --collector uninstall` | Stop and remove the service. Keep the local pairing. |
 | `wacs --collector manage` | Pin the collector's management key and choose what the collector may do on this host. See [remote management](#let-the-collector-renew-certificates). |
@@ -119,21 +126,21 @@ Uninstall before moving the executable. To retire a client, also use the collect
 
 ## Let the collector renew certificates
 
-Remote management is optional and off by default. Without it, FastACME sends reports and accepts nothing in return. With it, the collector can ask this host to renew a certificate that the host already manages. The collector never connects to the host. A command waits on the collector and travels in the reply to the host's next request.
+Remote management is optional and off by default. Reporting alone accepts no renewal commands. With it, the collector can ask this host to renew a certificate that the host already manages. The collector never connects to the host. A command waits on the collector and travels in the reply to the host's next request.
 
 Management needs a collector that supports it. The [collector's management guide](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/management.md) explains how to create the management key and queue commands.
 
 ### What you allow
 
-You decide on the host, for each capability separately. This version offers one capability.
+The host administrator chooses whether to enable `renew`, the only remote action supported by this client.
 
 | Capability | What the holder of the management key can do | What stays impossible |
 | --- | --- | --- |
-| `renew` | Run one existing renewal ID, which may include multiple certificate orders, with the plugins, scripts and credentials you configured for it. Each renewal ID runs at most once in 10 minutes and six times in 24 hours. A forced renewal runs even when the certificate is not due, at most once per renewal ID in 24 hours. | Create or change a renewal, choose hosts, change validation or installation, pass a path, a script, an argument or a credential, or read anything from the host. |
+| `renew` | Run one existing renewal ID, which may include multiple certificate orders, with the plugins, scripts and credentials you configured for it. A forced request can run before the certificate is due. | Create or change a renewal, choose hosts, change validation or installation, pass a path, a script, an argument or a credential, or read anything from the host. |
 
-The host limits attempts by renewal ID. An attempt that never started, for example one answered `busy`, does not count. One ID may cover multiple certificate orders. A forced attempt can use certificate authority rate limits and repeat installation steps such as a service reload. The collector receives no private key or installation credentials.
+FastACME 2.7.0 allows one remote attempt per renewal ID every 10 minutes and at most six in 24 hours, including at most one forced attempt. An attempt that never started, such as a `busy` result, does not count. A forced attempt can count toward CA rate limits and repeat installation steps such as a service reload. The collector receives no private key or installation credentials.
 
-A command is a signed message that names one renewal by its ID and nothing else. The host accepts it only if all of these hold:
+A signed request identifies one existing renewal. The host checks the following conditions.
 
 1. The signature verifies against the management key you pinned. The collector's network service cannot sign commands.
 2. The command has the known format and is addressed to this host.
@@ -145,7 +152,7 @@ The host discards a command that fails rule 1, 2 or 3 and reports nothing. It re
 
 ### Turn it on
 
-On the collector, create the management key. It prints a key string that starts with `fam1.` and a SHA-256 fingerprint. Transfer the key string to the host. It is a public key, so it needs no secrecy, but compare the fingerprint over a channel you trust.
+Run `manage-key` on the collector to create or display the public key and SHA-256 fingerprint. For [offline signing](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/management.md#sign-commands-on-another-machine) with Collector 1.2.0, use `sign-command --key management.key` on the signing machine. Transfer the `fam1.` public key to the host and compare the fingerprint over a trusted channel.
 
 On the host, run the command from the paired installation with administrative privileges.
 
@@ -154,7 +161,7 @@ sudo ./wacs --collector manage
 ```
 
 1. Paste the management key string.
-2. Compare the fingerprint that FastACME prints with the fingerprint the collector shows. Answer `y` only if they are identical.
+2. Compare the displayed fingerprint with the one from the collector or signing machine. Answer `y` only if they are identical.
 3. Answer `y` to allow renewals. Any other answer pins the key and allows nothing.
 4. Enter the number of minutes between polls, from 5 to 1440, or press Enter for 15.
 
@@ -172,13 +179,13 @@ Run `manage` again to change the key, the allowed actions or the interval. Pairi
 sudo ./wacs --collector manage --off
 ```
 
-The host discards the management key, ignores every command and sends ordinary reports again. It keeps the last sequence number, so pinning the same key later cannot replay an old command.
+The host discards the management key, stops accepting new commands and sends ordinary reports again. It keeps the last sequence number, so pinning the same key later cannot replay an old command.
 
 ### How a command runs
 
 The reporter polls at the configured interval while management has at least one capability enabled. Commands can arrive in the next successful managed exchange. Offline periods, fallback and earlier work can delay delivery.
 
-For a renewal, a separate short-lived FastACME process runs the same code as the scheduled renewal task for that one renewal. On Windows, and on Linux without the reporter service, the reporter starts that process itself. With the Linux reporter service, the reporter places the signed command in its spool folder and the `fastacme-action` service runs it, as described [below](#the-reporter-service-with-management-on). The reporter itself never loads renewal plugins or their credentials. A command and a scheduled or interactive renewal never run at the same time. Each waits for the other through the lock file `renewals.lock` in the configuration folder. A command waits up to 15 minutes for a running renewal and is stopped after 45 minutes.
+For a renewal, a separate short-lived FastACME process runs the same code as the scheduled renewal task for that one renewal. On Windows and on Linux without the action units, the reporter starts that process. With the Linux action units installed, the reporter passes signed commands to [the action service](#the-reporter-service-with-management-on). The reporter itself never loads renewal plugins or their credentials. Remote, scheduled and interactive runs using the same configuration coordinate through `renewals.lock` in that folder. A command waits up to 15 minutes for a running renewal and is stopped after 45 minutes.
 
 The collector receives a status and a short fixed text for each command. Details stay in the FastACME log on the host.
 
@@ -196,49 +203,38 @@ The collector receives a status and a short fixed text for each command. Details
 | `rejected` (`expired`) | The command reached the host after its expiry time, or its issue and expiry times are outside the limits. Check the clocks on both machines. |
 | `rejected` (`unknown-renewal`) | The host has no renewal with that ID. |
 | `rejected` (`renewal-unavailable`) | Back up the configuration and reconcile duplicate or unreadable files for that ID before retrying. |
-| `rejected` (`rate-limited`) | This renewal reached the limit for remote attempts. Wait 10 minutes after the last attempt, or 24 hours after a forced renewal or the sixth attempt. |
+| `rejected` (`rate-limited`) | Check the [per-renewal limits](#what-you-allow). Wait for the relevant 10-minute or 24-hour window to pass. |
 
 Commands run only from the standalone `wacs` executable in machine mode. A test directory selected with `--data` receives commands and answers them with `unavailable`.
 
 ### The reporter service with management on
 
-The Windows service runs as LocalSystem with an unrestricted service SID. Without renewals it holds only `SeChangeNotifyPrivilege`. While renewals are allowed it also holds `SeImpersonatePrivilege`, `SeBackupPrivilege`, `SeRestorePrivilege`, `SeSecurityPrivilege` and `SeTakeOwnershipPrivilege`, which certificate store, IIS and file installation steps use. An installation script that needs another privilege fails under the reporter. Run such renewals from the scheduled task instead.
+On Windows the reporter runs as LocalSystem. Enabling renewals updates the service privileges used for IIS, certificate store and file installation. Test your [installation scripts](troubleshooting.md#scripts) under the actual service account. Use the scheduled task if a script needs privileges the reporter lacks.
 
-On Linux, the reporter unit always runs in a restricted sandbox that can write only `/var/lib/fastacme-reporter`. A renewal has to write certificates, update stores and run your installation steps, so it runs in a second unit pair instead:
+With the FastACME 2.7.0 Linux service, reporting and renewal run in separate processes. The reporter remains restricted to writing its own state. Allowing `renew` adds two systemd units.
 
 | Unit | Purpose |
 | --- | --- |
-| `fastacme-action.path` | Watches `/var/lib/fastacme-reporter/spool/command.json` and starts the action service when a command appears. |
-| `fastacme-action.service` | Runs `wacs --collector act --spool` once per command, with the access of the scheduled renewal job. It is stopped after 45 minutes. |
+| `fastacme-action.path` | Watches for a signed renewal request and starts the action service. |
+| `fastacme-action.service` | Checks the signed request against local consent and runs one renewal using the installed client. The service stops after the command completes or reaches its 45-minute timeout. |
 
-The action service checks every command again before it runs anything. It reads the pinned management key, the allowed actions and the client ID from `/etc/fastacme-reporter/management.json`, which `manage` writes and the reporter unit cannot change. It keeps its own last sequence number and attempt history in `/var/lib/fastacme-action` and writes the outcome there for the reporter to read. If the action service does not take a command within two minutes, the reporter removes it from the spool and reports `unavailable`.
+The running reporter picks up installation or removal of the action units on the next command. During a refresh, FastACME restarts a running Linux reporter only if its reporter unit text changes. A stopped reporter stays stopped.
 
-The action service drops the file system, device, process and privilege restrictions. It keeps the restrictions that renewals do not depend on:
+`wacs --collector status` shows whether the action queue is active. An idle action service is normal. If a request waits two minutes without being picked up, the reporter removes it and returns `unavailable`. Check `systemctl status fastacme-action.path` and `journalctl -u fastacme-action.service` on the host.
 
-```ini
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectKernelLogs=true
-ProtectControlGroups=true
-ProtectClock=true
-ProtectHostname=true
-RestrictRealtime=true
-RestrictSUIDSGID=true
-LockPersonality=true
-RestrictNamespaces=true
-SystemCallArchitectures=native
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
-```
+Use the scheduled job for installation scripts that need to change kernel settings, the clock or host name, or start containers. Review [script parameters](troubleshooting.md#scripts) before enabling remote renewal.
 
-An installation script that changes kernel settings, the clock or the host name, or that starts a container, fails under these restrictions. Run such renewals from the scheduled task instead. The action service logs to the system journal: `journalctl -u fastacme-action`.
+- `manage` records your choice and refreshes an existing service. It does not install the reporter. FastACME installs the Linux action units only when both a reporter service and permission to renew are in place.
+- `manage --off` or a successful new pairing clears consent and removes the Linux action units. A new pairing clears consent even if you decline service installation.
+- `install` and `enable` start the reporter and apply the saved choices. `uninstall` removes the reporter and action units while keeping the pairing.
 
-`manage`, `manage --off` and successful machine-wide re-pairing refresh the installed service when its permissions change. On Linux they install or remove the action units and the saved opt-in. `install` and `enable` do the same. `disable` stops the action path unit, and `uninstall` removes it. Units and services installed by FastACME 2.6 are updated the same way. A running service restarts and a stopped service stays stopped. Re-pairing clears the previous management consent even if you decline installation. If the unit refresh fails, check its permissions and resolve the service error before relying on the new restrictions.
+**After `disable` on Linux**, the reporter and `fastacme-action.path` are stopped. Foreground `once` and `run` can still send reports. While the action units are installed and the queue is inactive, renewal requests return `unavailable`. Run `sudo ./wacs --collector enable`, check for `queue active=True` in `status`, then resubmit any affected request.
 
 Cancelling a queued command on the collector stops its delivery only. A command that already left the collector stays valid on the host until it expires or the host consumes a higher sequence number. Disabling management stops delivery to that host. Before enabling it again, review `command list` on the collector and cancel any unexpired requests you no longer want.
 
 ### Reporter log
 
-The reporter appends one line per report, poll and command to `reporter.log` beside its state: `%ProgramData%\FastACME-Reporter\reporter.log` on Windows and `/var/lib/fastacme-reporter/reporter.log` on Linux. Lines carry times, sequence numbers, renewal IDs and result codes. They never carry keys or renewal output. The file is limited to 1 MiB and one older copy.
+The reporter records reports, polls and commands in `%ProgramData%\FastACME-Reporter\reporter.log` on Windows or `/var/lib/fastacme-reporter/reporter.log` on Linux. Lines carry times, sequence numbers, renewal IDs and result codes. They never carry keys or renewal output. The file is limited to 1 MiB and one older copy.
 
 ### Older collectors
 
@@ -257,7 +253,7 @@ With remote management on, each row also carries the ID of its renewal, and each
 Machine state includes the signing key, derived shared secret, collector endpoint and schedule. The original enrollment token is discarded. With remote management on, it also includes the pinned management key, your choices, the last sequence number and results that the collector has not confirmed yet.
 
 - Windows uses machine-scoped DPAPI and restricts `%ProgramData%\FastACME-Reporter\state.json` to Administrators and SYSTEM.
-- Linux stores unencrypted state in `/var/lib/fastacme-reporter/state.json`. The root-owned directory requires mode `0700` and the file requires `0600`.
+- Linux stores unencrypted state in `/var/lib/fastacme-reporter/state.json`. The root-owned directory requires mode `0700` and the file requires `0600`. With the action units installed, `/etc/fastacme-reporter/management.json` records the local opt-in. `/var/lib/fastacme-action` holds the action service's sequence, attempt history and outcome.
 
 ## If reporting stops
 
