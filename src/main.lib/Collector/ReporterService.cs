@@ -379,7 +379,7 @@ namespace PKISharp.WACS.Collector
                     ? ActionRoute.Queued
                     : ActionRoute.Unavailable;
             }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or TimeoutException)
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or System.TimeoutException)
             {
                 return ActionRoute.Unavailable;
             }
