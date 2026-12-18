@@ -44,7 +44,7 @@ Set-Location .\FastACME
 .\wacs.exe --test --notaskscheduler
 ```
 
-Compare the hash with the matching line in `SHA256SUMS.txt`. The [download list](docs/release-checks.md#downloads) describes the other archives.
+Compare the hash with the matching line in `SHA256SUMS.txt`. To confirm that the archive was built by this repository's release workflow, run `gh attestation verify FastACME.v2.6.1.win-x64.pluggable.zip -R michaelf-coding/FastACME` ([release verification](docs/release-checks.md#verify-a-download)). The [download list](docs/release-checks.md#downloads) describes the other archives.
 
 To build from source instead, install Git and the .NET 10 SDK and run these commands.
 

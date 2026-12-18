@@ -30,3 +30,13 @@ updates:
         patterns:
           - "FluentFTP"
           - "FluentFTP.*"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      Actions:
+        patterns:
+          - "*"
