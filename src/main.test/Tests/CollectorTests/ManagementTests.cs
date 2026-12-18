@@ -58,7 +58,7 @@ public sealed class ManagementTests
         (_, _, _, _, _, _) =>
         {
             _legacyReports++;
-            return Task.FromResult(_legacyAcknowledged);
+            return Task.FromResult(new ReportOutcome(_legacyAcknowledged));
         },
         _clock,
         (_, _, _, request, _) =>
@@ -786,6 +786,44 @@ public sealed class ManagementTests
     }
 
     [TestMethod]
+    public async Task RejectedReplyKeepsResultsAndDoesNotFallBack()
+    {
+        var pending = new CommandResult(7, CommandResult.Applied, "renewed", ManagedOutcome.Describe("renewed"));
+        Pair(Managed(ManagementState.Renew) with { SilentExchanges = 2, Results = [pending] });
+        _replies.Enqueue(new CollectorReply([]) { Reason = "clock" });
+        var result = await NewReporter().CheckAsync(true, default);
+        Assert.IsFalse(result.Sent);
+        Assert.AreEqual(0, _legacyReports);
+        var saved = Saved();
+        Assert.AreEqual(0, saved.SilentExchanges);
+        CollectionAssert.AreEqual(new[] { pending }, saved.Results.ToArray());
+        Assert.AreEqual(_clock.Now.AddMinutes(15), saved.NextPoll);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(Store.Root, ReporterLog.FileName)),
+            "report sent protocol=2 results=1 reply=rejected reason=clock");
+
+        // The results go out again with the next request and are confirmed by its reply.
+        _clock.Now = result.Next;
+        _replies.Enqueue(Reply());
+        Assert.IsTrue((await NewReporter().CheckAsync(true, default)).Sent);
+        Assert.AreEqual(7UL, _requests[^1].Results.Single().Sequence);
+        Assert.AreEqual(0, Saved().Results.Length);
+    }
+
+    [TestMethod]
+    public async Task ReplyWithReportingKeyUpdatesThePin()
+    {
+        Pair(Managed(ManagementState.Renew));
+        using var rotated = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        string announced = Base64Url.EncodeToString(rotated.ExportSubjectPublicKeyInfo());
+        _replies.Enqueue(Reply() with { ReportingKey = announced });
+        Assert.IsTrue((await NewReporter().CheckAsync(true, default)).Sent);
+        using var state = Store.Read();
+        Assert.AreEqual(announced, state.Target.Pin);
+        Assert.AreEqual(_target.ClientId, state.Target.ClientId);
+        Assert.AreEqual(_target.PreSharedKey, state.Target.PreSharedKey);
+    }
+
+    [TestMethod]
     public async Task ThreeSilentExchangesFallBackToVersionOneAndRetryDaily()
     {
         Pair(Managed(ManagementState.Renew));
@@ -1073,5 +1111,24 @@ public sealed class ManagementTests
         }
         Assert.AreEqual(CollectorReply.MaxCommands,
             Parse($"{{\"status\":\"ok\",\"commands\":[{string.Join(",", Enumerable.Repeat(command, CollectorReply.MaxCommands))}]}}")!.Commands.Count);
+
+        // A refusal carries a reason code and no commands. Codes this version does not know stay visible.
+        Assert.AreEqual("clock", Parse("{\"status\":\"rejected\",\"commands\":[],\"reason\":\"clock\"}")!.Reason);
+        Assert.AreEqual("later-code", Parse("{\"status\":\"rejected\",\"reason\":\"later-code\"}")!.Reason);
+        Assert.AreEqual("unknown", Parse("{\"status\":\"rejected\",\"reason\":\"Not a code\"}")!.Reason);
+        Assert.AreEqual("unknown", Parse("{\"status\":\"rejected\"}")!.Reason);
+        Assert.IsFalse(reply.Rejected);
+        Assert.AreEqual("key", Parse("{\"status\":\"ok\",\"reportingKey\":\"key\"}")!.ReportingKey);
+        foreach (var invalid in new[]
+        {
+            $"{{\"status\":\"rejected\",\"commands\":[{command}],\"reason\":\"clock\"}}",
+            "{\"status\":\"rejected\",\"reason\":7}",
+            "{\"status\":\"rejected\",\"reason\":\"clock\",\"reason\":\"stale\"}",
+            "{\"status\":\"rejected\",\"reason\":\"clock\",\"reportingKey\":\"key\"}",
+            "{\"status\":\"ok\",\"reportingKey\":7}",
+        })
+        {
+            Assert.IsNull(Parse(invalid), invalid);
+        }
     }
 }

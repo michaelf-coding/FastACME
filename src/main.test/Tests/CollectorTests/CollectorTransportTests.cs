@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -142,8 +143,23 @@ public sealed class CollectorTransportTests
     }
 
     // These synthetic empty snapshots fit in a single UDP datagram.
+    // Seals a version 1 status body as the collector does.
+    private static byte[] Status(ReportCipher cipher, byte[] header, string body)
+    {
+        byte[] material = cipher.Export("FastACME/v1/status"u8, 28);
+        byte[] clear = System.Text.Encoding.UTF8.GetBytes(body);
+        var sealedBody = new byte[clear.Length + 16];
+        using var aead = new AesGcm(material.AsSpan(0, 16), 16);
+        aead.Encrypt(material.AsSpan(16), clear, sealedBody.AsSpan(0, clear.Length), sealedBody.AsSpan(clear.Length), header);
+        return sealedBody;
+    }
+
     private static (byte[] Reply, string Transfer, string Ephemeral, string Nonce) Inspect(
-        byte[] packet, ECDiffieHellman receiver, byte[] signingKey)
+        byte[] packet, ECDiffieHellman receiver, byte[] signingKey) => Inspect(packet, receiver, signingKey, []).Frame;
+
+    // Also seals each given status body for the request in the packet.
+    private static ((byte[] Reply, string Transfer, string Ephemeral, string Nonce) Frame, byte[][] Statuses) Inspect(
+        byte[] packet, ECDiffieHellman receiver, byte[] signingKey, string[] statuses)
     {
         var header = packet[..40];
         Assert.IsTrue(header.AsSpan(0, 4).SequenceEqual("FAC1"u8));
@@ -172,7 +188,51 @@ public sealed class CollectorTransportTests
         Assert.AreEqual(Base64Url.EncodeToString(Id), report.ClientId);
         Assert.AreEqual(0, report.Certificates.Count);
         Assert.AreEqual(16, Base64Url.DecodeFromChars(report.Nonce).Length);
-        return (cipher.Acknowledge(header), ToHexString(header[20..36]), ToHexString(point), report.Nonce);
+        return ((cipher.Acknowledge(header), ToHexString(header[20..36]), ToHexString(point), report.Nonce),
+            [.. statuses.Select(body => Status(cipher, header, body))]);
+    }
+
+    [TestMethod]
+    public async Task TransferIdCarriesSendTimeAndRefusalEndsTheBurst()
+    {
+        using var listener = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var receiver = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        var (target, _) = Pair(listener, receiver);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var signingKey = CollectorTransport.GenerateKey();
+        var sending = CollectorTransport.ReportAsync(target, signingKey, null, "2.5.0", [], timeout.Token);
+        var packet = await listener.ReceiveAsync(timeout.Token);
+        Assert.AreEqual(DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            BinaryPrimitives.ReadInt64BigEndian(packet.Buffer.AsSpan(20, 8)), 2.0);
+        var (_, statuses) = Inspect(packet.Buffer, receiver, signingKey,
+            ["{\"status\":\"rejected\",\"reason\":\"stale\",\"later\":true}", "{\"status\":\"rejected\",\"reason\":7}"]);
+        var watch = Stopwatch.StartNew();
+        // Datagrams that do not authenticate, and an authentic but invalid status, are ignored.
+        var changed = (byte[])statuses[0].Clone();
+        changed[0] ^= 1;
+        foreach (var datagram in new[] { RandomNumberGenerator.GetBytes(60), changed, statuses[1], statuses[0] })
+            await listener.SendAsync(datagram, packet.RemoteEndPoint, timeout.Token);
+        Assert.AreEqual(new ReportOutcome(false, "stale"), await sending);
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(2), "A refusal must end the burst.");
+        await Task.Delay(500, timeout.Token);
+        Assert.AreEqual(0, listener.Available, "No further attempt after a refusal.");
+    }
+
+    [TestMethod]
+    public async Task AnnouncedReportingKeyIsReturnedWithTheAcknowledgement()
+    {
+        using var listener = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var receiver = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        var (target, _) = Pair(listener, receiver);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var signingKey = CollectorTransport.GenerateKey();
+        var sending = CollectorTransport.ReportAsync(target, signingKey, null, "2.5.0", [], timeout.Token);
+        var packet = await listener.ReceiveAsync(timeout.Token);
+        var (frame, statuses) = Inspect(packet.Buffer, receiver, signingKey,
+            ["{\"status\":\"ok\",\"reportingKey\":\"next-key\"}"]);
+        await listener.SendAsync(statuses[0], packet.RemoteEndPoint, timeout.Token);
+        await listener.SendAsync(frame.Reply, packet.RemoteEndPoint, timeout.Token);
+        Assert.AreEqual(new ReportOutcome(true, null, "next-key"), await sending);
     }
 
     [TestMethod]

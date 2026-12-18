@@ -1,6 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.Collector;
 using System;
+using System.Buffers.Text;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
@@ -52,6 +53,7 @@ public sealed class ReporterTests
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
     private readonly CollectorTarget _target = new("192.0.2.1", 5050, "pin", "synthetic", "private-test-key");
     private bool _ack;
+    private string? _reason, _announced;
     private string? _token;
     private int _calls;
     private int _count;
@@ -68,8 +70,8 @@ public sealed class ReporterTests
         _count = snapshot.Count;
         _token = token;
         _key = (byte[])key.Clone();
-        return Task.FromResult(_ack);
-    }, _clock);
+        return Task.FromResult(new ReportOutcome(_ack, _ack ? null : _reason, _ack ? _announced : null));
+    }, _clock, log: new ReporterLog(Store.Root, _clock));
 
     [TestMethod]
     public async Task InitialEmptyReportRequiresAcknowledgmentAndNeverPersistsEnrollmentToken()
@@ -101,6 +103,60 @@ public sealed class ReporterTests
             Assert.AreEqual(file | UnixFileMode.UserExecute, File.GetUnixFileMode(Store.Root));
             Assert.AreEqual(file, File.GetUnixFileMode(Store.StatePath));
         }
+    }
+
+    private string Log => File.ReadAllText(Path.Combine(Store.Root, ReporterLog.FileName));
+
+    private string Pin()
+    {
+        using var state = Store.Read();
+        return state.Target.Pin;
+    }
+
+    [TestMethod]
+    public async Task RefusalReasonIsLoggedAndCountsAsNoAcknowledgement()
+    {
+        _reason = "expired";
+        Assert.IsFalse(await NewReporter().EnrollAsync(_target, "one-time-value", default));
+        Assert.IsFalse(Store.Configured);
+        StringAssert.Contains(Log, "pairing failed protocol=1 reason=expired");
+
+        _ack = true;
+        Assert.IsTrue(await NewReporter().EnrollAsync(_target, "one-time-value", default));
+        _ack = false;
+        _reason = "stale";
+        var result = await NewReporter().CheckAsync(true, default);
+        Assert.IsFalse(result.Sent);
+        Assert.AreEqual(_clock.Now.AddHours(1), result.Next);
+        StringAssert.Contains(Log, "report sent protocol=1 result=rejected reason=stale");
+    }
+
+    [TestMethod]
+    public async Task AnnouncedReportingKeyIsPinnedOnlyWhenValid()
+    {
+        using var rotated = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        string announced = Base64Url.EncodeToString(rotated.ExportSubjectPublicKeyInfo());
+        _ack = true;
+        _announced = announced;
+        Assert.IsTrue(await NewReporter().EnrollAsync(_target, "one-time-value", default));
+        Assert.AreEqual(announced, Pin());
+        StringAssert.Contains(Log, "reporting key updated sha256=");
+
+        // A key that is not a P-256 public key is ignored and the pin stays.
+        foreach (var invalid in new[] { "pin", Base64Url.EncodeToString(new byte[91]), announced + "A" })
+        {
+            _announced = invalid;
+            Assert.IsTrue((await NewReporter().CheckAsync(true, default)).Sent);
+            Assert.AreEqual(announced, Pin());
+        }
+        StringAssert.Contains(Log, "reporting key ignored reason=invalid");
+
+        // An announcement without an acknowledgement changes nothing.
+        using var other = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        _announced = Base64Url.EncodeToString(other.ExportSubjectPublicKeyInfo());
+        _ack = false;
+        Assert.IsFalse((await NewReporter().CheckAsync(true, default)).Sent);
+        Assert.AreEqual(announced, Pin());
     }
 
     [TestMethod]
@@ -166,7 +222,7 @@ public sealed class ReporterTests
             NewReporter().EnrollAsync(_target, "secret", canceled));
         Assert.IsFalse(Store.Configured);
         var reporter = new Reporter(Store, () => throw new IOException(),
-            (_, _, _, _, _, _) => { _calls++; return Task.FromResult(true); }, _clock);
+            (_, _, _, _, _, _) => { _calls++; return Task.FromResult(new ReportOutcome(true)); }, _clock);
         Assert.IsFalse(await reporter.EnrollAsync(_target, "secret", default));
         Assert.AreEqual(0, _calls);
         Assert.IsFalse(Store.Configured);
