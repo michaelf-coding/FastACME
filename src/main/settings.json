@@ -77,7 +77,8 @@
   "Security": {
     "EncryptConfig": true,
     "FriendlyNameDateTimeStamp": true,
-    "AllowDangerousCertificateReparse": false
+    "AllowDangerousCertificateReparse": false,
+    "FolderTrust": "Enforce"
   },
   "Script": {
     "Timeout": 600,

@@ -17,6 +17,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -96,6 +98,32 @@ public sealed class RenewalPersistenceTests
         var path = Path.Combine(directory.FullName, id + ".renewal.json");
         File.WriteAllText(path, JsonSerializer.Serialize(Record(id), _scope.Resolve<WacsJson>().Renewal));
         return path;
+    }
+
+    private static void AllowWriteByOthers(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+            if (File.Exists(path))
+            {
+                var file = new FileInfo(path);
+                var acl = file.GetAccessControl();
+                acl.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Modify, AccessControlType.Allow));
+                file.SetAccessControl(acl);
+            }
+            else
+            {
+                var folder = new DirectoryInfo(path);
+                var acl = folder.GetAccessControl();
+                acl.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Modify, AccessControlType.Allow));
+                folder.SetAccessControl(acl);
+            }
+        }
+        else
+        {
+            File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite);
+        }
     }
 
     private Task Edit(Renewal selected, TimeSpan? wait = null) =>
@@ -305,6 +333,41 @@ public sealed class RenewalPersistenceTests
         Assert.IsEmpty((await Store.List()).Single().History);
         Assert.AreEqual(original, File.ReadAllText(path));
         Assert.AreEqual("preserve", File.ReadAllText(path + suffix));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RenewalThatFailsTheOwnershipCheckIsSkipped(bool folder)
+    {
+        var path = Seed("site", "nested");
+        Seed("other");
+        AllowWriteByOthers(folder ? Path.GetDirectoryName(path)! : path);
+
+        Assert.AreEqual("other", (await Store.List()).Single().Id);
+        Assert.Contains("site", _scope.Resolve<IRenewalStoreBackend>().UnavailableIds);
+        await Manager.CheckRenewals(RunLevel.Unattended, TimeSpan.Zero);
+        Assert.AreEqual("other", Executor.Calls.Single().Id);
+        Assert.AreNotEqual(0, _scope.Resolve<ExceptionHandler>().ExitCode);
+    }
+
+    [TestMethod]
+    public async Task RenewalThatFailsTheOwnershipCheckIsLoadedWhenSetToWarn()
+    {
+        using var container = MockContainer.TestScope(settings: new Settings
+        {
+            Client = new ClientSettings { ConfigurationPath = _root.FullName },
+            Security = new SecuritySettings { FolderTrust = "Warn" }
+        });
+        using var scope = container.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterType<RenewalStoreDisk>().As<IRenewalStoreBackend>().SingleInstance();
+            builder.RegisterType<RenewalStore>().As<IRenewalStore>().SingleInstance();
+        });
+        AllowWriteByOthers(Seed("site"));
+
+        Assert.AreEqual("site", (await scope.Resolve<IRenewalStore>().List()).Single().Id);
+        Assert.IsEmpty(scope.Resolve<IRenewalStoreBackend>().UnavailableIds);
     }
 
     [TestMethod]

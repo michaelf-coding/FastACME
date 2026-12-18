@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace PKISharp.WACS.Configuration.Settings.Types
 {
@@ -18,6 +19,18 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         /// </summary>
         bool FriendlyNameDateTimeStamp { get; }
         bool AllowDangerousCertificateReparse { get; }
+
+        /// <summary>
+        /// Action when a configuration folder or file fails the
+        /// ownership and permission check
+        /// </summary>
+        FolderTrustMode FolderTrust { get; }
+    }
+
+    public enum FolderTrustMode
+    {
+        Enforce,
+        Warn
     }
 
     internal class InheritSecuritySettings(params IEnumerable<SecuritySettings?> chain) : InheritSettings<SecuritySettings>(chain), ISecuritySettings
@@ -25,6 +38,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
          public bool EncryptConfig => Get(x => x.EncryptConfig) ?? true;
          public bool FriendlyNameDateTimeStamp => Get(x => x.FriendlyNameDateTimeStamp) ?? true;
          public bool AllowDangerousCertificateReparse => Get(x => x.AllowDangerousCertificateReparse) ?? false;
+         public FolderTrustMode FolderTrust => string.Equals(Get(x => x.FolderTrust)?.Trim(), nameof(FolderTrustMode.Warn), StringComparison.OrdinalIgnoreCase) ? FolderTrustMode.Warn : FolderTrustMode.Enforce;
     }
 
     public class SecuritySettings
@@ -45,6 +59,15 @@ namespace PKISharp.WACS.Configuration.Settings.Types
             Description = "Allow dangerous certificate reparsing with disabled limits if initial parsing fails. Only enable if you need compatibility with legacy or non-standard certificates.",
             Warning = "Disabling limits may reduce security. Use only if necessary.")]
         public bool? AllowDangerousCertificateReparse { get; set; }
+
+        [SettingsValue(
+            Default = "'Enforce'",
+            Description = "Action when a configuration, log, cache or plugin folder, a server <code>settings.json</code>, a renewal file " +
+            "or a plugin assembly fails the ownership and permission check. <code>Enforce</code> repairs the permissions where possible " +
+            "and otherwise stops or skips the entry. <code>Warn</code> logs a warning and continues. The global <code>settings.json</code> " +
+            "is always checked.",
+            Warning = "<code>Warn</code> logs a warning on every run.")]
+        public string? FolderTrust { get; set; }
 
         [SettingsValue(Hidden = true)]
         public bool? PrivateKeyExportable { get; set; }

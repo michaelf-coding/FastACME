@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿using PKISharp.WACS.Configuration.Settings.Types;
+using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.TargetPlugins;
 using PKISharp.WACS.Services.Serialization;
@@ -48,6 +49,34 @@ namespace PKISharp.WACS.Services
         private static byte[] Version(string text) => SHA256.HashData(Encoding.UTF8.GetBytes(text));
 
         /// <summary>
+        /// Test the ownership and permissions of a renewal file and of the
+        /// folders between it and the configuration path
+        /// </summary>
+        private bool TrustedRenewalFile(FileInfo file)
+        {
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(settings.Client.ConfigurationPath));
+            var trusted = PathTrust.IsTrusted(file);
+            var folder = file.Directory;
+            while (trusted && folder != null && !string.Equals(Path.TrimEndingDirectorySeparator(folder.FullName), root, comparison))
+            {
+                trusted = PathTrust.IsTrusted(folder);
+                folder = folder.Parent;
+            }
+            if (trusted)
+            {
+                return true;
+            }
+            if (settings.Security.FolderTrust == FolderTrustMode.Warn)
+            {
+                log.Warning("Renewal file {file} fails the ownership and permission check. Loading it because Security.FolderTrust is set to Warn.", file.FullName);
+                return true;
+            }
+            log.Error("Skipped renewal file {file}: it fails the ownership and permission check. See docs/troubleshooting.md.", file.FullName);
+            return false;
+        }
+
+        /// <summary>
         /// Parse renewals from store
         /// </summary>
         public async Task<IEnumerable<Renewal>> Read()
@@ -67,6 +96,11 @@ namespace PKISharp.WACS.Services
                     }
 
                     var rj = files.Single();
+                    if (!TrustedRenewalFile(rj))
+                    {
+                        _unavailable.Add(files.Key);
+                        continue;
+                    }
                     try
                     {
                         var text = await File.ReadAllTextAsync(rj.FullName);

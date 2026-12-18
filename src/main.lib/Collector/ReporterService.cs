@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using PKISharp.WACS.Services;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -63,7 +64,7 @@ namespace PKISharp.WACS.Collector
                 }
                 while (!entry.FullName.Equals(programs, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint) || !TrustedWindowsPermissions(entry))
+                    if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint) || !PathTrust.IsTrusted(entry, trustCurrentUser: false))
                     {
                         return false;
                     }
@@ -78,8 +79,7 @@ namespace PKISharp.WACS.Collector
             while (entry.FullName != "/")
             {
                 if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
-                    (File.GetUnixFileMode(entry.FullName) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0 ||
-                    !IsRootOwned(entry.FullName))
+                    !PathTrust.IsTrusted(entry, trustCurrentUser: false))
                 {
                     return false;
                 }
@@ -88,36 +88,7 @@ namespace PKISharp.WACS.Collector
             return true;
         }
 
-        internal static bool IsRootOwned(string path) =>
-            Execute("/usr/bin/stat", "-c", "%u", path) is (true, "0");
-
-        [SupportedOSPlatform("windows")]
-        private static bool TrustedWindowsPermissions(FileSystemInfo entry)
-        {
-            static bool Trusted(IdentityReference? account) => account is SecurityIdentifier sid &&
-                (sid.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
-                 sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) ||
-                 sid.Value == "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"); // TrustedInstaller
-
-            FileSystemSecurity acl = entry is FileInfo file
-                ? file.GetAccessControl() : ((DirectoryInfo)entry).GetAccessControl();
-            if (!Trusted(acl.GetOwner(typeof(SecurityIdentifier))))
-            {
-                return false;
-            }
-            const FileSystemRights writes = FileSystemRights.Write | FileSystemRights.Delete |
-                FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
-            foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-            {
-                if (rule.AccessControlType == AccessControlType.Allow &&
-                    !rule.PropagationFlags.HasFlag(PropagationFlags.InheritOnly) &&
-                    (rule.FileSystemRights & writes) != 0 && !Trusted(rule.IdentityReference))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
+        internal static bool IsRootOwned(string path) => PathTrust.OwnerId(path) == 0;
 
         [SupportedOSPlatform("windows")]
         /// <summary>

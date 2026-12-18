@@ -34,7 +34,7 @@ namespace PKISharp.WACS.Services
                     _notificationTargets = [];
                     return;
                 }
-                assemblyService.LoadFromPath(settings.Current.Client.PluginPath);
+                assemblyService.LoadFromPath(settings.Current.Client.PluginPath, settings.Current.Security.FolderTrust == Configuration.Settings.Types.FolderTrustMode.Warn);
             }
 
             AddPluginType<ITargetPlugin>(Steps.Source);
