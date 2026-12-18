@@ -6,8 +6,9 @@
 
 | Version | Security fixes |
 | --- | --- |
+| 2.6.x | Yes |
 | 2.5.x | Yes |
-| Release candidates and earlier builds | No. Upgrade to the latest 2.5 release. |
+| Release candidates and earlier builds | No. Upgrade to the latest stable release. |
 
 ## Reporting a vulnerability
 

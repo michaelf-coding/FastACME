@@ -20,6 +20,8 @@ internal sealed record ManagedOutcome(string Status, string Reason)
     {
         ["renewed"] = (CommandResult.Applied, "The certificate was renewed."),
         ["not-due"] = (CommandResult.Applied, "The renewal is not due. Nothing was changed."),
+        ["persistence-failed"] = (CommandResult.Failed, "The renewal ran but its result could not be saved. Check the installed certificate and reconcile the renewal history before retrying."),
+        ["renewal-unavailable"] = (CommandResult.Rejected, "The renewal has duplicate or unreadable files. Check the files and reconcile their histories on the host."),
         ["renewal-failed"] = (CommandResult.Failed, "The renewal failed. See the FastACME log on the host."),
         ["busy"] = (CommandResult.Failed, "Another renewal was running and did not finish in time."),
         ["timeout"] = (CommandResult.Failed, "The renewal did not finish in time and was stopped."),
@@ -36,7 +38,7 @@ internal sealed record ManagedOutcome(string Status, string Reason)
 
     /// <summary>False when the action never started, so nothing on the host changed.</summary>
     [JsonIgnore]
-    internal bool Started => Reason is not ("busy" or "unavailable" or "unknown-renewal");
+    internal bool Started => Reason is not ("busy" or "unavailable" or "unknown-renewal" or "renewal-unavailable");
 
     /// <summary>Reduce an outcome from another process to a known status and reason.</summary>
     internal ManagedOutcome Checked() =>

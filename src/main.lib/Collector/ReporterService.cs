@@ -222,6 +222,10 @@ namespace PKISharp.WACS.Collector
         private static void ManageLinux(string command, bool remoteActions)
         {
             var installed = File.Exists(UnitPath);
+            if (!installed && command == "refresh")
+            {
+                return;
+            }
             if (command == "status")
             {
                 if (!installed)

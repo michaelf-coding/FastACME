@@ -4,11 +4,11 @@
 
 Reporting is off by default. You can pair a machine, send a report on demand or run a separate reporting service. Renewal jobs keep their own schedule.
 
-Reporting and remote management are part of [FastACME 2.6.0](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.0) and later. Pair the client with a collector built from the `main` branch of [FastACME-Collector](https://github.com/michaelf-coding/FastACME-Collector). The two projects have independent release cycles. FastACME 2.5.0 and earlier do not include reporting. Check for `wacs --collector help` before pairing.
+Reporting and remote management are part of [FastACME 2.6.0](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.0) and later. Pair the client with a collector running [FastACME-Collector 1.1.1](https://github.com/michaelf-coding/FastACME-Collector/releases/tag/v1.1.1). The two projects have independent release cycles. FastACME 2.5.0 and earlier do not include reporting. Check for `wacs --collector help` before pairing.
 
 ## Get the client
 
-Download a client archive for your platform from the [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.0) and verify it as described in [release verification](release-checks.md#verify-a-download). Extract it into its own directory.
+Download a client archive for your platform from the [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.1) and verify it as described in [release verification](release-checks.md#verify-a-download). Extract it into its own directory.
 
 To build from source instead, install Git and the .NET 10 SDK. Clone the repository with its submodules.
 
@@ -105,7 +105,15 @@ Run these commands from the same installation with administrative privileges. Us
 | `wacs --collector manage` | Pin the collector's management key and choose what the collector may do on this host. See [remote management](#let-the-collector-renew-certificates). |
 | `wacs --collector manage --off` | Turn remote management off and discard the management key. |
 
-Only a running service or foreground process follows the schedule. Acknowledgment schedules the next report 24 hours later. Each send allows up to four attempts over ten seconds, starting near 0, 2.5, 5 and 7.5 seconds. An unsuccessful report from a paired client schedules another attempt in one hour. Restarting preserves the deadline.
+Only a running service or foreground process follows the schedule. Successful snapshots schedule the next daily report 24 hours later. Restarting preserves the deadline. Use `status` to record the client ID before re-pairing so you can revoke the old identity on the collector.
+
+| Exchange | Attempts within ten seconds | Next step after no reply |
+| --- | --- | --- |
+| Reporting only (v1) | Up to four, starting near 0, 2.5, 5 and 7.5 seconds | A paired client retries in one hour. |
+| Managed report (v2) | Up to two, starting near 0 and 5 seconds | Retry at the polling interval or after one hour, whichever is sooner. |
+| Managed poll (v2) | Up to two, starting near 0 and 5 seconds | Retry on the polling schedule. |
+
+Three silent managed exchanges trigger fallback to v1. The host attempts v2 recovery after 24 hours, independently of successful v1 reports. If a fresh inventory cannot be built after a command, the reporter can still send the result in a poll. A manual report returns a failure while the requested refresh is incomplete.
 
 Uninstall before moving the executable. To retire a client, also use the collector's `status` command to identify it, then `revoke ID` to remove its authorization and snapshot. Protect or securely remove the local reporter state separately.
 
@@ -121,9 +129,9 @@ You decide on the host, for each capability separately. This version offers one 
 
 | Capability | What the holder of the management key can do | What stays impossible |
 | --- | --- | --- |
-| `renew` | Start the renewal of a certificate this host already renews, with the plugins, scripts and credentials you configured for it. A forced renewal runs even when the certificate is not due, at most once per certificate in 24 hours. | Create or change a renewal, choose hosts, change validation or installation, pass a path, a script, an argument or a credential, or read anything from the host. |
+| `renew` | Run one existing renewal ID, which may include multiple certificate orders, with the plugins, scripts and credentials you configured for it. A forced renewal runs even when the certificate is not due, at most once per renewal ID in 24 hours. | Create or change a renewal, choose hosts, change validation or installation, pass a path, a script, an argument or a credential, or read anything from the host. |
 
-In the worst case, someone who holds the management key and its passphrase renews each of your certificates once a day. That uses certificate authority rate limits and repeats the installation steps of each renewal, such as a service reload. It does not expose a private key and does not run anything you have not configured.
+The host limits forced attempts by renewal ID. One ID may cover multiple certificate orders. A forced attempt can use certificate authority rate limits and repeat installation steps such as a service reload. The collector receives no private key or installation credentials.
 
 A command is a signed message that names one renewal by its ID and nothing else. The host accepts it only if all of these hold:
 
@@ -168,7 +176,7 @@ The host discards the management key, ignores every command and sends ordinary r
 
 ### How a command runs
 
-With management on, the reporter sends its daily report as before and polls at the interval you chose. A command therefore starts within one poll interval after it was queued.
+The reporter polls at the configured interval while management has at least one capability enabled. Commands can arrive in the next successful managed exchange. Offline periods, fallback and earlier work can delay delivery.
 
 For a renewal, the reporter starts a separate short-lived FastACME process that runs the same code as the scheduled renewal task for that one renewal. The reporter itself never loads renewal plugins or their credentials. A command and a scheduled or interactive renewal never run at the same time. Each waits for the other through the lock file `renewals.lock` in the configuration folder. A command waits up to 15 minutes for a running renewal and is stopped after 45 minutes.
 
@@ -176,9 +184,10 @@ The collector receives a status and a short fixed text for each command. Details
 
 | Result | Meaning |
 | --- | --- |
-| `applied` (`renewed`) | The certificate was renewed. |
+| `applied` (`renewed`) | The runnable orders completed successfully. A normal run can reuse cached material. Verify the live binding separately. |
 | `applied` (`not-due`) | The renewal is not due. Nothing changed. Use a forced renewal to renew anyway. |
 | `failed` (`renewal-failed`) | The renewal ran and failed. Read the FastACME log on the host. |
+| `failed` (`persistence-failed`) | Check the installed certificate and reconcile the renewal history before retrying. The host could not save the outcome. |
 | `failed` (`busy`) | Another renewal held the lock for more than 15 minutes. Queue the command again. |
 | `failed` (`timeout`) | The renewal was stopped after 45 minutes. |
 | `failed` (`interrupted`) | The reporter stopped while the renewal ran. Check the certificate on the host. The command is not repeated. |
@@ -186,6 +195,7 @@ The collector receives a status and a short fixed text for each command. Details
 | `rejected` (`capability`) | You have not allowed this action on the host. |
 | `rejected` (`expired`) | The command reached the host after its expiry time. |
 | `rejected` (`unknown-renewal`) | The host has no renewal with that ID. |
+| `rejected` (`renewal-unavailable`) | Back up the configuration and reconcile duplicate or unreadable files for that ID before retrying. |
 | `rejected` (`rate-limited`) | A forced renewal of this certificate already ran in the last 24 hours. |
 
 Commands run only from the standalone `wacs` executable in machine mode. A test directory selected with `--data` receives commands and answers them with `unavailable`.
@@ -204,7 +214,9 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/fastacme-reporter
 ```
 
-`manage` and `manage --off` rewrite an installed unit and restart the service, so the unit always matches your choice. The restricted unit returns as soon as renewals are no longer allowed.
+`manage`, `manage --off` and successful machine-wide re-pairing refresh the installed unit when its permissions change. A running service restarts and a stopped service stays stopped. Re-pairing clears the previous management consent even if you decline installation. If the unit refresh fails, check its permissions and resolve the service error before relying on the new restrictions.
+
+Disabling management stops delivery to that host. Before enabling it again, review `command list` on the collector and cancel any unexpired requests you no longer want.
 
 ### Reporter log
 

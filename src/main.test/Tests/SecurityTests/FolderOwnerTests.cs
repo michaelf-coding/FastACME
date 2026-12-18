@@ -71,10 +71,11 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
         [TestMethod]
         public void FolderOwnedByAnotherAccountIsRefused()
         {
+            var requestedOwner = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
             try
             {
                 var acl = _folder.GetAccessControl(AccessControlSections.Owner);
-                acl.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null));
+                acl.SetOwner(requestedOwner);
                 _folder.SetAccessControl(acl);
             }
             catch (Exception ex)
@@ -82,6 +83,11 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
                 Assert.Inconclusive($"Unable to assign another owner in this environment: {ex.Message}");
             }
 
+            var owner = _folder.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+            if (!requestedOwner.Equals(owner))
+            {
+                Assert.Inconclusive("The file system did not apply the requested test owner.");
+            }
             var helpers = new FolderHelpers(new LogService(false));
             var error = Assert.ThrowsExactly<InvalidOperationException>(() => helpers.EnsureTrustedOwner(_folder, "test"));
             StringAssert.Contains(error.Message, _folder.FullName);

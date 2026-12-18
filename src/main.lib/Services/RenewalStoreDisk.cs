@@ -6,6 +6,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -18,11 +20,32 @@ namespace PKISharp.WACS.Services
         WacsJson wacsJson) : object(), IRenewalStoreBackend
     {
 
-        /// <summary>
-        /// Local cache to prevent superfluous reading and
-        /// JSON parsing
-        /// </summary>
-        internal List<Renewal>? _renewalsCache;
+        private const string Suffix = ".renewal.json";
+        private readonly Dictionary<string, (FileInfo File, byte[] Version)> _locations = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _unavailable = new(StringComparer.OrdinalIgnoreCase);
+        private List<Renewal>? _renewalsCache;
+
+        public IReadOnlyCollection<string> UnavailableIds => _unavailable;
+
+        public void InvalidateCache()
+        {
+            _renewalsCache = null;
+            _locations.Clear();
+            _unavailable.Clear();
+        }
+
+        private ILookup<string, FileInfo> RenewalFiles() =>
+            new DirectoryInfo(settings.Client.ConfigurationPath)
+                .EnumerateFiles("*" + Suffix, new EnumerationOptions
+                {
+                    RecurseSubdirectories = true,
+                    MatchCasing = MatchCasing.CaseInsensitive,
+                    AttributesToSkip = 0,
+                    IgnoreInaccessible = false
+                })
+                .ToLookup(file => file.Name[..^Suffix.Length], StringComparer.OrdinalIgnoreCase);
+
+        private static byte[] Version(string text) => SHA256.HashData(Encoding.UTF8.GetBytes(text));
 
         /// <summary>
         /// Parse renewals from store
@@ -32,30 +55,28 @@ namespace PKISharp.WACS.Services
             if (_renewalsCache == null)
             {
                 var list = new List<Renewal>();
-                var di = new DirectoryInfo(settings.Client.ConfigurationPath);
-                var postFix = ".renewal.json";
-                var renewalFiles = di.EnumerateFiles($"*{postFix}", SearchOption.AllDirectories);
-                foreach (var rj in renewalFiles)
+                InvalidateCache();
+                foreach (var files in RenewalFiles())
                 {
-                    try
+                    if (files.Count() != 1)
                     {
-                        // Just checking if we have write permission
-                        using var writeStream = rj.OpenWrite();
+                        _unavailable.Add(files.Key);
+                        log.Error("Duplicate renewal ID {id} in {files}. Back up the files and reconcile their histories before keeping a single copy.",
+                            files.Key, string.Join(", ", files.Select(f => f.FullName)));
+                        continue;
                     }
-                    catch (Exception ex)
-                    {
-                        log.Warning(ex, "No write access to all renewals");
-                        break;
-                    }
-                }
-                foreach (var rj in renewalFiles)
-                {
+
+                    var rj = files.Single();
                     try
                     {
                         var text = await File.ReadAllTextAsync(rj.FullName);
                         var result = JsonSerializer.Deserialize(text, wacsJson.Renewal) ?? throw new Exception("result is empty");
-                        if (result.Id != rj.Name.Replace(postFix, ""))
+                        if (string.IsNullOrWhiteSpace(result.Id) || result.Id != rj.Name[..^Suffix.Length])
                         {
+                            if (!string.IsNullOrWhiteSpace(result.Id))
+                            {
+                                _unavailable.Add(result.Id);
+                            }
                             throw new Exception($"mismatch between filename and id {result.Id}");
                         }
                         if (result.TargetPluginOptions == null || result.TargetPluginOptions.Plugin == null)
@@ -84,69 +105,81 @@ namespace PKISharp.WACS.Services
                         }
                         result.History ??= [];
                         result.EndPoint ??= settings.BaseUri.ToString();
+                        _locations.Add(result.Id, (rj, Version(text)));
                         list.Add(result);
                     }
                     catch (Exception ex)
                     {
+                        _unavailable.Add(files.Key);
                         log.Error("Unable to read renewal {renewal}: {reason}", rj.Name, ex.Message);
                     }
                 }
-                _renewalsCache = [.. list.OrderBy(x => dueDate.DueDate(x)?.Start)];
+                _renewalsCache = [.. list.Where(r => !_unavailable.Contains(r.Id)).OrderBy(x => dueDate.DueDate(x)?.Start)];
             }
             return _renewalsCache;
         }
 
         /// <summary>
-        /// Serialize renewal information to store
+        /// Save only the files read for this snapshot. A new renewal starts at the root.
         /// </summary>
-        /// <param name="BaseUri"></param>
-        /// <param name="Renewals"></param>
-        public async Task Write(IEnumerable<Renewal> Renewals)
+        public async Task Write(IEnumerable<Renewal> renewals)
         {
-            var list = Renewals.ToList();
-            foreach (var renewal in list)
+            var list = renewals.ToList();
+            try
             {
-                if (renewal.Deleted)
+                var files = RenewalFiles();
+                var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var renewal in list)
                 {
-                    var file = RenewalFile(renewal, settings.Client.ConfigurationPath);
-                    if (file != null && file.Exists)
+                    if (!ids.Add(renewal.Id) || _unavailable.Contains(renewal.Id) || files[renewal.Id].Count() > 1)
                     {
-                        file.Delete();
+                        throw new InvalidOperationException($"Conflicting files for renewal {renewal.Id}. Back up and reconcile their histories before retrying.");
                     }
                 }
-                else if (renewal.Updated || renewal.New)
+
+                foreach (var renewal in list.Where(r => r.Deleted || r.Updated || r.New))
                 {
-                    var file = RenewalFile(renewal, settings.Client.ConfigurationPath);
-                    if (file != null)
+                    var file = await Destination(renewal, files[renewal.Id].SingleOrDefault());
+                    if (renewal.Deleted)
                     {
-                        try
-                        {
-                            var renewalContent = JsonSerializer.Serialize(renewal, wacsJson.Renewal);
-                            if (string.IsNullOrWhiteSpace(renewalContent))
-                            {
-                                throw new Exception("Serialization yielded empty result");
-                            }
-                            await file.SafeWrite(renewalContent);
-                        }
-                        catch (Exception ex)
-                        {
-                            log.Error(ex, "Unable to write {renewal} to disk", renewal.LastFriendlyName);
-                        }
+                        file.Delete();
+                        _locations.Remove(renewal.Id);
+                        continue;
                     }
+
+                    var content = JsonSerializer.Serialize(renewal, wacsJson.Renewal);
+                    await file.SafeWrite(content);
+                    _locations[renewal.Id] = (file, Version(content));
                     renewal.New = false;
                     renewal.Updated = false;
                 }
+                _renewalsCache = [.. list.Where(x => !x.Deleted).OrderBy(x => dueDate.DueDate(x)?.Start)];
             }
-            // Update cache
-            _renewalsCache = [.. list.Where(x => !x.Deleted).OrderBy(x => dueDate.DueDate(x)?.Start)];
+            catch
+            {
+                // Callers mutate cached objects before writing. Never present a failed
+                // update as persisted or flush it as part of a later, unrelated save.
+                InvalidateCache();
+                throw;
+            }
         }
 
-        /// <summary>
-        /// Determine location and name of the history file
-        /// </summary>
-        /// <param name="renewal"></param>
-        /// <param name="configPath"></param>
-        /// <returns></returns>
-        private static FileInfo RenewalFile(Renewal renewal, string configPath) => new(Path.Combine(configPath, $"{renewal.Id}.renewal.json"));
+        private async Task<FileInfo> Destination(Renewal renewal, FileInfo? current)
+        {
+            if (renewal.New && !renewal.Deleted && current == null && !_locations.ContainsKey(renewal.Id))
+            {
+                return new FileInfo(Path.Combine(settings.Client.ConfigurationPath, renewal.Id + Suffix));
+            }
+            if (!renewal.New && current != null && _locations.TryGetValue(renewal.Id, out var loaded) &&
+                current.FullName == loaded.File.FullName && _renewalsCache?.Contains(renewal) == true)
+            {
+                var text = await File.ReadAllTextAsync(current.FullName);
+                if (loaded.Version.SequenceEqual(Version(text)))
+                {
+                    return loaded.File;
+                }
+            }
+            throw new InvalidOperationException($"Renewal {renewal.Id} has changed on disk. Reload it and reconcile its history before retrying.");
+        }
     }
 }

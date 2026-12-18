@@ -53,7 +53,7 @@ namespace PKISharp.WACS
         /// Renewal management mode
         /// </summary>
         /// <returns></returns>
-        internal async Task ManageRenewals()
+        internal async Task ManageRenewals(TimeSpan? lockWait = null)
         {
             IEnumerable<Renewal> originalSelection = (await renewalStore.List()).OrderBy(x => x.LastFriendlyName);
             var selectedRenewals = originalSelection;
@@ -122,7 +122,7 @@ namespace PKISharp.WACS
                 }
                 options.Add(
                     Choice.Create(
-                        async () => { quit = true; await EditRenewal(selectedRenewals.First()); },
+                        async () => { quit = true; await EditRenewal(selectedRenewals.First(), lockWait); },
                         "Edit renewal", Shortcuts.E.ToString(), state: editState));
                 if (selectedRenewals.Count() > 1)
                 {
@@ -182,15 +182,15 @@ namespace PKISharp.WACS
                         $"Show command line for {selectionLabel}", Shortcuts.L.ToString(),
                         state: noneState));
                 options.Add(
-                    Choice.Create(() => Run(selectedRenewals, RunLevel.Interactive),
+                    Choice.Create(() => Run(RunLevel.Interactive),
                         $"Run {selectionLabel}", Shortcuts.R.ToString(), state: noneState));
                 options.Add(
-                    Choice.Create(() => Run(selectedRenewals, RunLevel.Interactive | RunLevel.Force),
+                    Choice.Create(() => Run(RunLevel.Interactive | RunLevel.Force),
                         $"Run {selectionLabel} (force)", Shortcuts.S.ToString(), state: noneState));
                 if (settings.Cache.ReuseDays > 0)
                 {
                     options.Add(
-                        Choice.Create(() => Run(selectedRenewals, RunLevel.Interactive | RunLevel.Force | RunLevel.NoCache),
+                        Choice.Create(() => Run(RunLevel.Interactive | RunLevel.Force | RunLevel.NoCache),
                         $"Run {selectionLabel} (force, no cache)", Shortcuts.T.ToString(), state: noneState));
                 }
                 options.Add(
@@ -203,10 +203,12 @@ namespace PKISharp.WACS
                             var confirm = await input.PromptYesNo($"Are you sure you want to cancel {selectedRenewals.Count()} currently selected {renewalSelectedLabel}?", false);
                             if (confirm)
                             {
-                                await renewalRevoker.CancelRenewals(selectedRenewals);
-                                var list = await renewalStore.List();
-                                originalSelection = list.OrderBy(x => x.LastFriendlyName);
-                                selectedRenewals = originalSelection;
+                                await WithSelection(async selected =>
+                                {
+                                    await renewalRevoker.CancelRenewals(selected);
+                                    originalSelection = (await renewalStore.List()).OrderBy(x => x.LastFriendlyName);
+                                    selectedRenewals = originalSelection;
+                                });
                             }
                         },
                         $"Cancel {selectionLabel}", Shortcuts.C.ToString(), state: noneState));
@@ -216,7 +218,7 @@ namespace PKISharp.WACS
                             var confirm = await input.PromptYesNo($"Are you sure you want to revoke the most recently issued certificate for {selectedRenewals.Count()} currently selected {renewalSelectedLabel}? This should only be done in case of a (suspected) security breach. Cancel the {renewalSelectedLabel} if you simply don't need the certificates anymore.", false);
                             if (confirm)
                             {
-                                await renewalRevoker.RevokeCertificates(selectedRenewals);
+                                await WithSelection(renewalRevoker.RevokeCertificates);
                             }
                         },
                         $"Revoke certificate(s) for {selectionLabel}", Shortcuts.V.ToString(), state: noneState));
@@ -240,21 +242,49 @@ namespace PKISharp.WACS
                 container.Resolve<IIISClient>().Refresh();
             }
             while (!quit);
-        }
 
-        /// <summary>
-        /// Run selected renewals
-        /// </summary>
-        /// <param name="selectedRenewals"></param>
-        /// <param name="flags"></param>
-        /// <returns></returns>
-        private async Task Run(IEnumerable<Renewal> selectedRenewals, RunLevel flags)
-        {
-            WarnAboutRenewalArguments();
-            using var guard = await AcquireRenewalLock(TimeSpan.FromMinutes(5));
-            foreach (var renewal in selectedRenewals)
+            Task Run(RunLevel flags) => WithSelection(async selected =>
             {
-                await ProcessRenewal(renewal, flags);
+                WarnAboutRenewalArguments();
+                if (await ProcessBatch(selected, flags))
+                {
+                    // Saving failed, so the previous objects may show unsaved history.
+                    var current = await renewalStore.List();
+                    originalSelection = current.OrderBy(r => r.LastFriendlyName);
+                    var byId = current.ToDictionary(r => r.Id, StringComparer.Ordinal);
+                    selectedRenewals = selected.Where(r => byId.ContainsKey(r.Id)).Select(r => byId[r.Id]).ToList();
+                }
+            });
+
+            async Task WithSelection(Func<IEnumerable<Renewal>, Task> action)
+            {
+                var selectedIds = selectedRenewals.Select(r => r.Id).Distinct(StringComparer.Ordinal).ToList();
+                using var guard = await RenewalLock.AcquireForRun(settings, log, exceptionHandler, lockWait ?? TimeSpan.FromMinutes(5));
+                if (guard == null)
+                {
+                    return;
+                }
+
+                // Preserve the user's selection and order, but use the configuration and
+                // history saved by the previous lock holder. Refresh the menu as well.
+                renewalStore.InvalidateCache();
+                var current = await renewalStore.List();
+                originalSelection = current.OrderBy(r => r.LastFriendlyName);
+                var byId = current.ToLookup(r => r.Id, StringComparer.Ordinal);
+                var selected = new List<Renewal>();
+                foreach (var id in selectedIds)
+                {
+                    var matches = byId[id];
+                    if (matches.Count() != 1)
+                    {
+                        log.Error("Skipping selected renewal {id} because it is missing or ambiguous.", id);
+                        exceptionHandler.HandleException();
+                        continue;
+                    }
+                    selected.Add(matches.Single());
+                }
+                selectedRenewals = selected;
+                await action(selected);
             }
         }
 
@@ -474,11 +504,16 @@ namespace PKISharp.WACS
         /// Loop through the store renewals and run those which are
         /// due to be run
         /// </summary>
-        internal async Task CheckRenewals(RunLevel runLevel)
+        internal async Task CheckRenewals(RunLevel runLevel, TimeSpan? lockWait = null)
         {
             // Take the lock before the renewals are read, so that this run
             // sees the result of a renewal that another process just finished.
-            using var guard = await AcquireRenewalLock(TimeSpan.FromHours(2));
+            using var guard = await RenewalLock.AcquireForRun(settings, log, exceptionHandler, lockWait ?? TimeSpan.FromHours(2));
+            if (guard == null)
+            {
+                return;
+            }
+            renewalStore.InvalidateCache();
             IEnumerable<Renewal> renewals;
             if (args.HasFilter)
             {
@@ -498,51 +533,48 @@ namespace PKISharp.WACS
                 }
             }
 
+            if (renewalStore.UnavailableIds.Count > 0 &&
+                (string.IsNullOrEmpty(args.Id) || renewalStore.UnavailableIds.Contains(args.Id)))
+            {
+                exceptionHandler.HandleException(message: "Skipped unavailable renewals. Check the files and reconcile any duplicate histories.");
+            }
             if (renewals.Any())
             {
                 WarnAboutRenewalArguments();
-                foreach (var renewal in renewals)
-                {
-                    try
-                    {
-                        var success = await ProcessRenewal(renewal, runLevel);
-                        if (success == false)
-                        {
-                            // Make sure the ExitCode is set
-                            exceptionHandler.HandleException();
-                        }
-                    } 
-                    catch (Exception ex)
-                    {
-                        exceptionHandler.HandleException(ex, "Unhandled error processing renewal");
-                        continue;
-                    }
-                }
+                await ProcessBatch(renewals, runLevel);
             }
         }
 
-        /// <summary>
-        /// Wait for other processes that work on renewals in the same configuration
-        /// directory. A run is never blocked forever: when the lock cannot be used or
-        /// stays held, the run continues the way it did before the lock existed.
-        /// </summary>
-        private async Task<RenewalLock?> AcquireRenewalLock(TimeSpan wait)
+        // A failed write discards the snapshot. Resolve the rest of this batch from
+        // disk and tell the interactive menu to discard its stale objects as well.
+        private async Task<bool> ProcessBatch(IEnumerable<Renewal> renewals, RunLevel runLevel)
         {
-            try
+            Dictionary<string, Renewal>? refreshed = null;
+            foreach (var selected in renewals)
             {
-                var guard = await RenewalLock.AcquireAsync(settings.Client.ConfigurationPath, wait,
-                    () => log.Warning("Another process is working on renewals, waiting for it to finish..."));
-                if (guard == null)
+                var renewal = selected;
+                if (refreshed != null && !refreshed.TryGetValue(selected.Id, out renewal))
                 {
-                    log.Warning("Another process is still working on renewals. Continuing without waiting any longer.");
+                    exceptionHandler.HandleException(message: $"Skipping unavailable renewal {selected.Id}.");
+                    continue;
                 }
-                return guard;
+                try
+                {
+                    if (await ProcessRenewal(renewal, runLevel) == false)
+                    {
+                        exceptionHandler.HandleException();
+                    }
+                }
+                catch (RenewalPersistenceException)
+                {
+                    refreshed = (await renewalStore.List()).ToDictionary(r => r.Id, StringComparer.Ordinal);
+                }
+                catch (Exception ex)
+                {
+                    exceptionHandler.HandleException(ex, "Unhandled error processing renewal");
+                }
             }
-            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
-            {
-                log.Verbose("Renewal lock not available: {message}", ex.Message);
-                return null;
-            }
+            return refreshed != null;
         }
 
         /// <summary>
@@ -569,8 +601,14 @@ namespace PKISharp.WACS
             }
             using (guard)
             {
+                renewalStore.InvalidateCache();
                 var matches = (await renewalStore.List()).Where(r => string.Equals(r.Id, renewalId, StringComparison.Ordinal)).ToList();
-                if (matches.Count != 1)
+                if (renewalStore.UnavailableIds.Contains(renewalId) || matches.Count > 1)
+                {
+                    log.Error("Cannot run renewal {id}. Check the renewal files and reconcile any duplicate histories.", renewalId);
+                    return new(Collector.CommandResult.Rejected, "renewal-unavailable");
+                }
+                if (matches.Count == 0)
                 {
                     log.Error("The collector command names a renewal that does not exist on this host.");
                     return new(Collector.CommandResult.Rejected, "unknown-renewal");
@@ -581,12 +619,19 @@ namespace PKISharp.WACS
                     runLevel |= RunLevel.Force | RunLevel.NoCache;
                 }
                 log.Information(LogType.All, "Collector command: {mode} {renewal}", force ? "force renew" : "renew if due", matches[0].LastFriendlyName);
-                return await ProcessRenewal(matches[0], runLevel) switch
+                try
                 {
-                    true => new(Collector.CommandResult.Applied, "renewed"),
-                    false => new(Collector.CommandResult.Failed, "renewal-failed"),
-                    null => new(Collector.CommandResult.Applied, "not-due")
-                };
+                    return await ProcessRenewal(matches[0], runLevel) switch
+                    {
+                        true => new(Collector.CommandResult.Applied, "renewed"),
+                        false => new(Collector.CommandResult.Failed, "renewal-failed"),
+                        null => new(Collector.CommandResult.Applied, "not-due")
+                    };
+                }
+                catch (RenewalPersistenceException)
+                {
+                    return new(Collector.CommandResult.Failed, "persistence-failed");
+                }
             }
         }
 
@@ -594,7 +639,7 @@ namespace PKISharp.WACS
         /// Process a single renewal
         /// </summary>
         /// <param name="renewal"></param>
-        internal async Task<bool?> ProcessRenewal(Renewal renewal, RunLevel runLevel)
+        internal virtual async Task<bool?> ProcessRenewal(Renewal renewal, RunLevel runLevel)
         {
             var notification = container.Resolve<NotificationService>();
             try
@@ -623,6 +668,10 @@ namespace PKISharp.WACS
             {
                 exceptionHandler.HandleException(ex);
                 await notification.NotifyFailure(runLevel, renewal, new RenewResult(ex.Message), log.Lines);
+                if (ex is RenewalPersistenceException)
+                {
+                    throw;
+                }
                 return false;
             }
         }
@@ -645,7 +694,7 @@ namespace PKISharp.WACS
         /// <summary>
         /// "Edit" renewal
         /// </summary>
-        private async Task EditRenewal(Renewal renewal)
+        private async Task EditRenewal(Renewal renewal, TimeSpan? lockWait)
         {
             var certProfileCount = (await acmeClient.GetMetaData())?.Profiles?.Keys.Count;
             var options = new List<Choice<Steps>>
@@ -667,7 +716,7 @@ namespace PKISharp.WACS
             var chosen = await input.ChooseFromMenu("Which step do you want to edit?", options);
             if (chosen != Steps.None)
             {
-                await renewalCreator.SetupRenewal(RunLevel.Interactive | RunLevel.Advanced | RunLevel.Force | RunLevel.NoTaskScheduler, chosen, renewal);
+                await renewalCreator.SetupRenewal(RunLevel.Interactive | RunLevel.Advanced | RunLevel.Force | RunLevel.NoTaskScheduler, chosen, renewal, lockWait);
             }
         }
     }

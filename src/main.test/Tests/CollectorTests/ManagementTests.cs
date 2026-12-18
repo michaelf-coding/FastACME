@@ -53,7 +53,8 @@ public sealed class ManagementTests
     private static readonly CertificateStatus Row = new("www.example.com",
         new DateTimeOffset(2027, 3, 1, 0, 0, 0, TimeSpan.Zero), "ECDSA P-256", "http-01") { RenewalId = "renewal-1" };
 
-    private Reporter NewReporter(bool actions = true) => new(Store, () => [Row],
+    private Reporter NewReporter(bool actions = true, Func<IReadOnlyList<CertificateStatus>>? snapshot = null) =>
+        new(Store, snapshot ?? (() => [Row]),
         (_, _, _, _, _, _) =>
         {
             _legacyReports++;
@@ -658,6 +659,49 @@ public sealed class ManagementTests
         Assert.AreEqual(0, Saved().Results.Length);
         Assert.AreEqual(1, _actions.Count);
         Assert.AreEqual(1UL, _requests[3].LastSequence);
+    }
+
+    [TestMethod]
+    public async Task MissingPostActionSnapshotSendsResultAsPollAndReportsIncompleteRefresh()
+    {
+        Pair(Managed(ManagementState.Renew) with { PollMinutes = 1440 });
+        _replies.Enqueue(Reply(Renew(7)));
+        var reporter = NewReporter(snapshot: () => _actions.Count == 0 ? [Row] : throw new IOException());
+        var check = await reporter.CheckAsync(true, default);
+        Assert.IsFalse(check.Sent);
+        Assert.AreEqual(2, _requests.Count);
+        Assert.AreEqual(ManagedRequest.Poll, _requests[1].Kind);
+        Assert.IsNull(_requests[1].Certificates);
+        Assert.AreEqual(7UL, _requests[1].Results.Single().Sequence);
+        Assert.AreEqual(0, Saved().Results.Length);
+        Assert.AreEqual(_clock.Now.AddHours(1), check.Next);
+        Assert.AreEqual(1, _actions.Count);
+    }
+
+    [TestMethod]
+    public async Task FallbackFromPollRetainsDailyRecoveryAcrossAnEarlierLegacyReport()
+    {
+        Pair(Managed(ManagementState.Renew));
+        var daily = _clock.Now.AddHours(24);
+        for (int i = 0; i < 3; i++)
+        {
+            _replies.Enqueue(null);
+            var poll = await NewReporter().CheckAsync(false, default);
+            Assert.IsNull(poll.Sent);
+            if (i < 2) _clock.Now = poll.Next;
+        }
+        var recovery = _clock.Now.AddHours(24);
+        Assert.IsTrue(Saved().FallingBack);
+        _clock.Now = daily;
+        var legacy = await NewReporter().CheckAsync(false, default);
+        Assert.IsTrue(legacy.Sent);
+        Assert.AreEqual(1, _legacyReports);
+        Assert.AreEqual(recovery, legacy.Next);
+        _clock.Now = legacy.Next;
+        Assert.IsTrue((await NewReporter().CheckAsync(false, default)).Sent);
+        Assert.IsFalse(Saved().FallingBack);
+        Assert.AreEqual(4, _requests.Count);
+        Assert.AreEqual(1, _legacyReports);
     }
 
     [TestMethod]

@@ -1,4 +1,4 @@
-﻿<!-- Modified by the FastACME project from simple-acme. -->
+<!-- Modified by the FastACME project from simple-acme. -->
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
@@ -8,9 +8,9 @@
 		<Configurations>Debug;DebugTrimmed;Release;ReleaseTrimmed;</Configurations>
 		<ApplicationIcon>icon.ico</ApplicationIcon>
 		<StartupObject />
-		<Version>2.6.0</Version>
-		<AssemblyVersion>2.6.0.0</AssemblyVersion>
-		<FileVersion>2.6.0.0</FileVersion>
+		<Version>2.6.1</Version>
+		<AssemblyVersion>2.6.1.0</AssemblyVersion>
+		<FileVersion>2.6.1.0</FileVersion>
 
 		<PackAsTool>true</PackAsTool>
 		<ToolCommandName>wacs</ToolCommandName>
@@ -99,27 +99,6 @@
 	</ItemGroup>
 
 	<ItemGroup>
-	  <Content Update="C:\Users\woute\.nuget\packages\fluentftp.gnutls\1.0.22\contentFiles\any\net6.0\Libs\Win64\libgcc_s_seh-1.dll">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </Content>
-	  <Content Update="C:\Users\woute\.nuget\packages\fluentftp.gnutls\1.0.22\contentFiles\any\net6.0\Libs\Win64\libgmp-10.dll">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </Content>
-	  <Content Update="C:\Users\woute\.nuget\packages\fluentftp.gnutls\1.0.22\contentFiles\any\net6.0\Libs\Win64\libgnutls-30.dll">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </Content>
-	  <Content Update="C:\Users\woute\.nuget\packages\fluentftp.gnutls\1.0.22\contentFiles\any\net6.0\Libs\Win64\libhogweed-6.dll">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </Content>
-	  <Content Update="C:\Users\woute\.nuget\packages\fluentftp.gnutls\1.0.22\contentFiles\any\net6.0\Libs\Win64\libnettle-8.dll">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </Content>
-	  <Content Update="C:\Users\woute\.nuget\packages\fluentftp.gnutls\1.0.22\contentFiles\any\net6.0\Libs\Win64\libwinpthread-1.dll">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </Content>
-	</ItemGroup>
-
-	<ItemGroup>
 		<None Update="settings.linux.json">
 		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		  <Pack>true</Pack>
@@ -127,7 +106,13 @@
 		<None Update="settings.json" PackagePath="settings_default.json">
 			<Pack>true</Pack>
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+			<CopyToPublishDirectory Condition="$(RuntimeIdentifier.StartsWith('linux-'))">Never</CopyToPublishDirectory>
 		</None>
 	</ItemGroup>
+
+	<!-- Standalone Linux installs create user settings from the platform template on first run. -->
+	<Target Name="PublishLinuxSettings" AfterTargets="Publish" Condition="$(RuntimeIdentifier.StartsWith('linux-'))">
+		<Copy SourceFiles="settings.linux.json" DestinationFiles="$(PublishDir)/settings_default.json" />
+	</Target>
 
 </Project>
