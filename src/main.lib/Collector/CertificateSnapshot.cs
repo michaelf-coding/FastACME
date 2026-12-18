@@ -283,8 +283,7 @@ public static class CertificateSnapshot
         foreach (var host in hosts)
         {
             var website = host.ToLowerInvariant();
-            var domain = website.StartsWith("*.", StringComparison.Ordinal) ? website[2..] : website;
-            if (website.Length > 253 || Uri.CheckHostName(domain) == UriHostNameType.Unknown)
+            if (!ProtocolText.IsWebsite(website))
             {
                 throw new InvalidDataException("Invalid certificate hostname.");
             }

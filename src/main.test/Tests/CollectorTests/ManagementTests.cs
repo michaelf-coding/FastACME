@@ -111,8 +111,8 @@ public sealed class ManagementTests
         $"\"issuedAt\":\"{_clock.Now.AddHours(issuedHours):yyyy-MM-ddTHH:mm:ssZ}\"," +
         $"\"expiresAt\":\"{_clock.Now.AddHours(expiresHours):yyyy-MM-ddTHH:mm:ssZ}\",{extra}}}";
 
-    private SignedCommand Renew(ulong sequence, bool force = false) =>
-        Sign(Payload(sequence, $"\"action\":\"renew\",\"renewalId\":\"renewal-1\",\"force\":{(force ? "true" : "false")}"));
+    private SignedCommand Renew(ulong sequence, bool force = false, string renewalId = "renewal-1") =>
+        Sign(Payload(sequence, $"\"action\":\"renew\",\"renewalId\":\"{renewalId}\",\"force\":{(force ? "true" : "false")}"));
 
     private CommandDecision Verify(SignedCommand command, ManagementState? management = null) =>
         CommandVerifier.Verify(command, management ?? Managed(ManagementState.Renew), ClientId, _clock.Now);
@@ -250,7 +250,7 @@ public sealed class ManagementTests
     {
         Assert.AreEqual(new CommandDecision(CommandVerdict.Rejected, 1, "expired"),
             Verify(Sign(Payload(1, issuedHours: -50, expiresHours: -2))));
-        var command = Sign(Payload(1, issuedHours: 0, expiresHours: 0));
+        var command = Sign(Payload(1, issuedHours: -1, expiresHours: 0));
         var management = Managed(ManagementState.Renew);
         Assert.AreEqual(CommandVerdict.Accepted,
             CommandVerifier.Verify(command, management, ClientId, _clock.Now.AddMinutes(5)).Verdict);
@@ -259,8 +259,9 @@ public sealed class ManagementTests
         // Expiry is checked before the capability.
         Assert.AreEqual("expired",
             CommandVerifier.Verify(command, Managed(), ClientId, _clock.Now.AddMinutes(6)).Reason);
-        // The host clock may be behind the collector clock.
-        Assert.AreEqual(CommandVerdict.Accepted, Verify(Sign(Payload(1, issuedHours: 1, expiresHours: 49))).Verdict);
+        // The host clock may be up to five minutes behind the collector clock.
+        Assert.AreEqual(CommandVerdict.Accepted, CommandVerifier.Verify(Sign(Payload(1, issuedHours: 1, expiresHours: 49)),
+            management, ClientId, _clock.Now.AddMinutes(55)).Verdict);
     }
 
     [TestMethod]
@@ -475,7 +476,8 @@ public sealed class ManagementTests
     public async Task CommandsOfOneReplyRunInSequenceOrder()
     {
         Pair(Managed(ManagementState.Renew));
-        _replies.Enqueue(Reply(Renew(9), Renew(4), Renew(6)));
+        _replies.Enqueue(Reply(Renew(9, renewalId: "renewal-9"), Renew(4, renewalId: "renewal-4"),
+            Renew(6, renewalId: "renewal-6")));
         await NewReporter().CheckAsync(false, default);
         CollectionAssert.AreEqual(new ulong[] { 4, 6, 9 }, _actions.Select(a => a.Sequence).ToArray());
         CollectionAssert.AreEqual(new ulong[] { 4, 6, 9 }, _requests[1].Results.Select(r => r.Sequence).ToArray());
@@ -556,15 +558,21 @@ public sealed class ManagementTests
     public async Task ForcedRenewalIsLimitedToOnePerDayAndCertificate()
     {
         Pair(Managed(ManagementState.Renew));
-        _replies.Enqueue(Reply(Renew(1, force: true), Renew(2, force: true), Renew(3)));
+        _replies.Enqueue(Reply(Renew(1, force: true), Renew(2, force: true)));
         await NewReporter().CheckAsync(false, default);
-        // The second forced renewal is refused. A renewal that only runs when due is not limited.
-        CollectionAssert.AreEqual(new ulong[] { 1, 3 }, _actions.Select(a => a.Sequence).ToArray());
+        // The second forced renewal is refused.
+        CollectionAssert.AreEqual(new ulong[] { 1 }, _actions.Select(a => a.Sequence).ToArray());
         Assert.IsTrue(_actions[0].Force);
         Assert.AreEqual(new CommandResult(2, CommandResult.Rejected, "rate-limited", ManagedOutcome.Describe("rate-limited")),
             _requests[^1].Results.Single(r => r.Sequence == 2));
 
-        _clock.Now = _clock.Now.AddHours(23).AddMinutes(59);
+        // A renewal that only runs when due is not subject to the forced renewal limit.
+        _clock.Now = _clock.Now.AddMinutes(10);
+        _replies.Enqueue(Reply(Renew(3)));
+        await NewReporter().CheckAsync(true, default);
+        CollectionAssert.AreEqual(new ulong[] { 1, 3 }, _actions.Select(a => a.Sequence).ToArray());
+
+        _clock.Now = _clock.Now.AddHours(23).AddMinutes(49);
         _replies.Enqueue(Reply(Renew(4, force: true),
             Sign(Payload(5, "\"action\":\"renew\",\"renewalId\":\"renewal-2\",\"force\":true"))));
         await NewReporter().CheckAsync(true, default);
@@ -594,6 +602,78 @@ public sealed class ManagementTests
     }
 
     [TestMethod]
+    public async Task RenewalAttemptsAreSpacedAndLimitedPerDay()
+    {
+        Pair(Managed(ManagementState.Renew));
+        _replies.Enqueue(Reply(Renew(1), Renew(2),
+            Sign(Payload(3, "\"action\":\"renew\",\"renewalId\":\"renewal-2\""))));
+        await NewReporter().CheckAsync(false, default);
+        // A second attempt for the same certificate within 10 minutes is refused. Other certificates are not affected.
+        CollectionAssert.AreEqual(new ulong[] { 1, 3 }, _actions.Select(a => a.Sequence).ToArray());
+        Assert.AreEqual(new CommandResult(2, CommandResult.Rejected, "rate-limited", ManagedOutcome.Describe("rate-limited")),
+            _requests[^1].Results.Single(r => r.Sequence == 2));
+
+        // Five more attempts, each 10 minutes apart, reach the daily limit of six.
+        ulong sequence = 3;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            _clock.Now = _clock.Now.AddMinutes(10);
+            _replies.Enqueue(Reply(Renew(++sequence)));
+            await NewReporter().CheckAsync(true, default);
+            Assert.AreEqual(sequence, _actions[^1].Sequence);
+        }
+        Assert.AreEqual(6, Saved().RenewalAttempts["renewal-1"].Length);
+        _clock.Now = _clock.Now.AddHours(1);
+        _replies.Enqueue(Reply(Renew(++sequence)));
+        await NewReporter().CheckAsync(true, default);
+        Assert.AreEqual(7, _actions.Count);
+        Assert.AreEqual("rate-limited", _requests[^1].Results.Single(r => r.Sequence == sequence).Reason);
+
+        // Once the first attempt is 24 hours old, one more is allowed.
+        _clock.Now = _clock.Now.AddHours(22).AddMinutes(10);
+        _replies.Enqueue(Reply(Renew(++sequence)));
+        await NewReporter().CheckAsync(true, default);
+        Assert.AreEqual(sequence, _actions[^1].Sequence);
+    }
+
+    [TestMethod]
+    public async Task RenewalAttemptThatNeverStartedDoesNotCountAgainstTheLimit()
+    {
+        Pair(Managed(ManagementState.Renew));
+        _outcome = _ => new(CommandResult.Failed, "busy");
+        _replies.Enqueue(Reply(Renew(1)));
+        await NewReporter().CheckAsync(false, default);
+        Assert.AreEqual(0, Saved().RenewalAttempts.Count);
+        _outcome = _ => new(CommandResult.Failed, "renewal-failed");
+        _replies.Enqueue(Reply(Renew(2)));
+        await NewReporter().CheckAsync(true, default);
+        Assert.AreEqual(2, _actions.Count);
+        CollectionAssert.AreEqual(new[] { _clock.Now }, Saved().RenewalAttempts["renewal-1"]);
+    }
+
+    [TestMethod]
+    public void CommandTimesOutsideTheBoundsAreRejected()
+    {
+        // Issued more than the allowed clock difference in the future.
+        Assert.AreEqual(new CommandDecision(CommandVerdict.Rejected, 1, CommandVerifier.Expired),
+            Verify(Sign(Payload(1, issuedHours: 1))));
+        // Expiring at or before the time it was issued.
+        Assert.AreEqual(CommandVerifier.Expired, Verify(Sign(Payload(1, issuedHours: 2, expiresHours: 2))).Reason);
+        Assert.AreEqual(CommandVerifier.Expired, Verify(Sign(Payload(1, issuedHours: -2, expiresHours: -3))).Reason);
+        // Valid for more than 30 days.
+        Assert.AreEqual(CommandVerifier.Expired, Verify(Sign(Payload(1, issuedHours: -1, expiresHours: 30 * 24))).Reason);
+
+        // Exactly at each limit the command is accepted.
+        Assert.AreEqual(CommandVerdict.Accepted, Verify(Sign(Payload(1, issuedHours: 0, expiresHours: 30 * 24))).Verdict);
+        var now = _clock.Now;
+        Assert.IsTrue(CommandVerifier.ValidTimes(now + CommandVerifier.ClockSkew, now.AddHours(1), now));
+        Assert.IsFalse(CommandVerifier.ValidTimes(now + CommandVerifier.ClockSkew + TimeSpan.FromSeconds(1), now.AddHours(1), now));
+        Assert.IsTrue(CommandVerifier.ValidTimes(now, now + CommandVerifier.MaxLifetime, now));
+        Assert.IsFalse(CommandVerifier.ValidTimes(now, now + CommandVerifier.MaxLifetime + TimeSpan.FromSeconds(1), now));
+        Assert.IsFalse(CommandVerifier.ValidTimes(now, now, now));
+    }
+
+    [TestMethod]
     public async Task ActionOutcomeIsReducedToKnownCodesAndFixedText()
     {
         Pair(Managed(ManagementState.Renew));
@@ -604,7 +684,8 @@ public sealed class ManagementTests
             3 => throw new InvalidOperationException("DNS token abc123 was refused"),
             _ => new(CommandResult.Applied, "not-due")
         };
-        _replies.Enqueue(Reply(Renew(1), Renew(2), Renew(3), Renew(4)));
+        _replies.Enqueue(Reply(Renew(1), Renew(2, renewalId: "renewal-2"), Renew(3, renewalId: "renewal-3"),
+            Renew(4, renewalId: "renewal-4")));
         await NewReporter().CheckAsync(false, default);
         var results = _requests[^1].Results;
         Assert.AreEqual((CommandResult.Failed, "interrupted"), (results[0].Status, results[0].Reason));
@@ -790,13 +871,46 @@ public sealed class ManagementTests
     }
 
     [TestMethod]
-    public void RemoteActionServiceUnitDropsOnlyTheRestrictions()
+    public void ServiceUnitKeepsHardeningWhenRemoteRenewalIsAllowed()
     {
-        var restricted = ReporterService.LinuxUnit("/opt/fastacme/wacs");
-        var open = ReporterService.LinuxUnit("/opt/fastacme/wacs", remoteActions: true);
-        // The unit is installed on Linux only. Elsewhere the directory is printed with the local separator.
-        var directory = Path.GetDirectoryName("/opt/fastacme/wacs");
-        Assert.AreEqual($"""
+        var restricted = Lines(ReporterService.LinuxUnit("/opt/fastacme/wacs"));
+        var open = Lines(ReporterService.LinuxUnit("/opt/fastacme/wacs", remoteActions: true));
+        string[] common =
+        [
+            "ExecStart=/opt/fastacme/wacs --collector run", "ProtectKernelTunables=true", "ProtectKernelModules=true",
+            "ProtectKernelLogs=true", "ProtectControlGroups=true", "ProtectClock=true", "ProtectHostname=true",
+            "RestrictRealtime=true", "RestrictSUIDSGID=true", "LockPersonality=true", "RestrictNamespaces=true",
+            "SystemCallArchitectures=native", "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK"
+        ];
+        string[] reportingOnly =
+        [
+            "UMask=0077", "NoNewPrivileges=true", "PrivateTmp=true", "ProtectSystem=strict",
+            "ReadWritePaths=/var/lib/fastacme-reporter", "ProtectHome=true", "PrivateDevices=true",
+            "ProtectProc=invisible", "ProcSubset=pid", "SystemCallFilter=@system-service",
+            "CapabilityBoundingSet=CAP_DAC_READ_SEARCH"
+        ];
+        foreach (var line in common)
+        {
+            CollectionAssert.Contains(restricted, line);
+            CollectionAssert.Contains(open, line);
+        }
+        foreach (var line in reportingOnly)
+        {
+            CollectionAssert.Contains(restricted, line);
+            CollectionAssert.DoesNotContain(open, line);
+        }
+        Assert.IsFalse(restricted.Concat(open).Any(line => line.StartsWith("MemoryDenyWriteExecute", StringComparison.Ordinal)));
+        // No directive appears twice.
+        var directives = restricted.Where(line => line.Contains('=')).ToArray();
+        Assert.AreEqual(directives.Length, directives.Distinct().Count());
+    }
+
+    [TestMethod]
+    public void ServiceUnitsOfThePreviousReleaseCanBeReplaced()
+    {
+        const string executable = "/opt/fastacme/wacs";
+        var directory = Path.GetDirectoryName(executable);
+        var previous = $"""
             [Unit]
             Description=FastACME Reporter
             After=network-online.target
@@ -817,13 +931,39 @@ public sealed class ManagementTests
             [Install]
             WantedBy=multi-user.target
 
-            """.ReplaceLineEndings("\n"), restricted.ReplaceLineEndings("\n"));
-        var removed = new[] { "UMask=0077", "NoNewPrivileges=true", "PrivateTmp=true", "ProtectSystem=strict",
-            "ReadWritePaths=/var/lib/fastacme-reporter" };
-        CollectionAssert.AreEqual(
-            restricted.ReplaceLineEndings("\n").Split('\n').Where(line => !removed.Contains(line)).ToArray(),
-            open.ReplaceLineEndings("\n").Split('\n'));
+            """.ReplaceLineEndings("\n");
+        var previousOpen = string.Join('\n', previous.Split('\n').Where(line => line is not ("UMask=0077" or
+            "NoNewPrivileges=true" or "PrivateTmp=true" or "ProtectSystem=strict" or "ReadWritePaths=/var/lib/fastacme-reporter")));
+        Assert.IsTrue(ReporterService.KnownLinuxUnit(previous, executable));
+        Assert.IsTrue(ReporterService.KnownLinuxUnit(previousOpen, executable));
+        foreach (var legacy in new[] { previous, previousOpen })
+        {
+            var crossBuilt = legacy[..^1].Replace("\n", "\r\n", StringComparison.Ordinal) + "\n";
+            Assert.IsTrue(ReporterService.KnownLinuxUnit(crossBuilt, executable));
+            Assert.IsFalse(ReporterService.KnownLinuxUnit(crossBuilt.Replace("RestartSec=60", "RestartSec=5"), executable));
+        }
+        Assert.IsFalse(ReporterService.LinuxUnit(executable).Contains('\r'));
+        Assert.IsFalse(ReporterService.LinuxUnit(executable, true).Contains('\r'));
+        Assert.IsTrue(ReporterService.KnownLinuxUnit(ReporterService.LinuxUnit(executable), executable));
+        Assert.IsTrue(ReporterService.KnownLinuxUnit(ReporterService.LinuxUnit(executable, true), executable));
+        // A unit changed by someone else is left alone.
+        Assert.IsFalse(ReporterService.KnownLinuxUnit(previous.Replace("RestartSec=60", "RestartSec=5"), executable));
+        Assert.IsFalse(ReporterService.KnownLinuxUnit(previous, "/usr/local/bin/wacs"));
+        Assert.IsFalse(ReporterService.KnownLinuxUnit(null, executable));
     }
+
+    [TestMethod]
+    public void WindowsServiceHoldsOnlyThePrivilegesOfItsOptIn()
+    {
+        CollectionAssert.AreEqual(new[] { "SeChangeNotifyPrivilege" }, ReporterService.WindowsPrivileges(false));
+        var renewal = ReporterService.WindowsPrivileges(true);
+        CollectionAssert.IsSubsetOf(ReporterService.WindowsPrivileges(false), renewal);
+        CollectionAssert.AreEquivalent(new[] { "SeChangeNotifyPrivilege", "SeImpersonatePrivilege", "SeBackupPrivilege",
+            "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege" }, renewal);
+        Assert.IsFalse(renewal.Contains("SeDebugPrivilege") || renewal.Contains("SeTcbPrivilege"));
+    }
+
+    private static string[] Lines(string unit) => unit.ReplaceLineEndings("\n").Split('\n');
 
     [TestMethod]
     public async Task ManageCommandNeedsAPairingAndRejectsUnknownArguments()
