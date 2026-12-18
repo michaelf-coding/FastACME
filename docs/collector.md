@@ -4,9 +4,9 @@
 
 Reporting is off by default. You can pair a machine, send a report on demand or run a separate reporting service. Renewal jobs keep their own schedule.
 
-Reporting and optional renewal requests are available from FastACME 2.6.0. Check `wacs --collector help` before pairing. This guide covers FastACME 2.7.0. With an earlier client, use the guide for your installed version.
+Reporting and optional renewal requests are available from FastACME 2.6.0. Check `wacs --collector help` before pairing. This guide covers FastACME 2.7.1. With an earlier client, use the guide for your installed version.
 
-Choose [FastACME Collector 1.2.0](https://github.com/michaelf-coding/FastACME-Collector/releases) once listed. Collector 1.1.1 also supports reporting and signed renewal requests. The two projects release independently.
+Choose [FastACME Collector 1.2.0](https://github.com/michaelf-coding/FastACME-Collector/releases/tag/v1.2.0). Collector 1.1.1 also supports reporting and signed renewal requests. The two projects release independently.
 
 ## Get the client
 
@@ -27,7 +27,7 @@ Keep the existing pairing when updating the executable. Running `setup` creates 
 
 1. Use `wacs --collector status` to record the client ID, service state, management fingerprint and allowed actions. Review outstanding requests with `command list` on the collector. Cancel unwanted requests and let active renewals finish.
 2. Stop a foreground reporter with Ctrl+C. For an installed service, use the **old executable** to run `wacs --collector disable` before replacing files. If the executable path will change, run `wacs --collector uninstall` from the old location first. Uninstall keeps the pairing.
-3. Back up the [reporter state](#what-the-collector-receives) with its permissions, plus any local service settings. For existing 2.7.0 Linux installations, include `/etc/fastacme-reporter` and `/var/lib/fastacme-action` if present. Install the verified client and matching plugins, preserving machine settings.
+3. Back up the [reporter state](#what-the-collector-receives) with its permissions, plus any local service settings. For existing 2.7.x Linux installations, include `/etc/fastacme-reporter` and `/var/lib/fastacme-action` if present. Install the verified client and matching plugins, preserving machine settings.
 4. If the service should run, use the **new executable** to run `wacs --collector enable`. It updates the service registration and starts it. Leave a previously disabled service disabled. If you ran the reporter entirely in the foreground without a service, resume with `wacs --collector run`.
 5. Confirm the same client ID and permitted actions in `status`. With Linux service renewals enabled, check for `queue active=True`. Confirm the next report on the collector. A manual `wacs --collector once` can also receive a queued command on a managed host.
 
@@ -138,7 +138,7 @@ The host administrator chooses whether to enable `renew`, the only remote action
 | --- | --- | --- |
 | `renew` | Run one existing renewal ID, which may include multiple certificate orders, with the plugins, scripts and credentials you configured for it. A forced request can run before the certificate is due. | Create or change a renewal, choose hosts, change validation or installation, pass a path, a script, an argument or a credential, or read anything from the host. |
 
-FastACME 2.7.0 allows one remote attempt per renewal ID every 10 minutes and at most six in 24 hours, including at most one forced attempt. An attempt that never started, such as a `busy` result, does not count. A forced attempt can count toward CA rate limits and repeat installation steps such as a service reload. The collector receives no private key or installation credentials.
+FastACME 2.7.x allows one remote attempt per renewal ID every 10 minutes and at most six in 24 hours, including at most one forced attempt. An attempt that never started, such as a `busy` result, does not count. A forced attempt can count toward CA rate limits and repeat installation steps such as a service reload. The collector receives no private key or installation credentials.
 
 A signed request identifies one existing renewal. The host checks the following conditions.
 
@@ -211,7 +211,7 @@ Commands run only from the standalone `wacs` executable in machine mode. A test 
 
 On Windows the reporter runs as LocalSystem. Enabling renewals updates the service privileges used for IIS, certificate store and file installation. Test your [installation scripts](troubleshooting.md#scripts) under the actual service account. Use the scheduled task if a script needs privileges the reporter lacks.
 
-With the FastACME 2.7.0 Linux service, reporting and renewal run in separate processes. The reporter remains restricted to writing its own state. Allowing `renew` adds two systemd units.
+With the FastACME 2.7.x Linux service, reporting and renewal run in separate processes. The reporter remains restricted to writing its own state. Allowing `renew` adds two systemd units.
 
 | Unit | Purpose |
 | --- | --- |
