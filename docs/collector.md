@@ -178,7 +178,7 @@ The host discards the management key, ignores every command and sends ordinary r
 
 The reporter polls at the configured interval while management has at least one capability enabled. Commands can arrive in the next successful managed exchange. Offline periods, fallback and earlier work can delay delivery.
 
-For a renewal, the reporter starts a separate short-lived FastACME process that runs the same code as the scheduled renewal task for that one renewal. The reporter itself never loads renewal plugins or their credentials. A command and a scheduled or interactive renewal never run at the same time. Each waits for the other through the lock file `renewals.lock` in the configuration folder. A command waits up to 15 minutes for a running renewal and is stopped after 45 minutes.
+For a renewal, a separate short-lived FastACME process runs the same code as the scheduled renewal task for that one renewal. On Windows, and on Linux without the reporter service, the reporter starts that process itself. With the Linux reporter service, the reporter places the signed command in its spool folder and the `fastacme-action` service runs it, as described [below](#the-reporter-service-with-management-on). The reporter itself never loads renewal plugins or their credentials. A command and a scheduled or interactive renewal never run at the same time. Each waits for the other through the lock file `renewals.lock` in the configuration folder. A command waits up to 15 minutes for a running renewal and is stopped after 45 minutes.
 
 The collector receives a status and a short fixed text for each command. Details stay in the FastACME log on the host.
 
@@ -204,7 +204,16 @@ Commands run only from the standalone `wacs` executable in machine mode. A test 
 
 The Windows service runs as LocalSystem with an unrestricted service SID. Without renewals it holds only `SeChangeNotifyPrivilege`. While renewals are allowed it also holds `SeImpersonatePrivilege`, `SeBackupPrivilege`, `SeRestorePrivilege`, `SeSecurityPrivilege` and `SeTakeOwnershipPrivilege`, which certificate store, IIS and file installation steps use. An installation script that needs another privilege fails under the reporter. Run such renewals from the scheduled task instead.
 
-On Linux, the reporter unit normally runs in a restricted sandbox that can write only its own state. A renewal has to write certificates, update stores and run your installation steps, so it cannot run inside that sandbox. While renewals are allowed, the unit drops the file system, device, process and privilege restrictions. It keeps the restrictions that renewals do not depend on:
+On Linux, the reporter unit always runs in a restricted sandbox that can write only `/var/lib/fastacme-reporter`. A renewal has to write certificates, update stores and run your installation steps, so it runs in a second unit pair instead:
+
+| Unit | Purpose |
+| --- | --- |
+| `fastacme-action.path` | Watches `/var/lib/fastacme-reporter/spool/command.json` and starts the action service when a command appears. |
+| `fastacme-action.service` | Runs `wacs --collector act --spool` once per command, with the access of the scheduled renewal job. It is stopped after 45 minutes. |
+
+The action service checks every command again before it runs anything. It reads the pinned management key, the allowed actions and the client ID from `/etc/fastacme-reporter/management.json`, which `manage` writes and the reporter unit cannot change. It keeps its own last sequence number and attempt history in `/var/lib/fastacme-action` and writes the outcome there for the reporter to read. If the action service does not take a command within two minutes, the reporter removes it from the spool and reports `unavailable`.
+
+The action service drops the file system, device, process and privilege restrictions. It keeps the restrictions that renewals do not depend on:
 
 ```ini
 ProtectKernelTunables=true
@@ -221,9 +230,9 @@ SystemCallArchitectures=native
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 ```
 
-An installation script that changes kernel settings, the clock or the host name, or that starts a container, fails under these restrictions. Run such renewals from the scheduled task instead.
+An installation script that changes kernel settings, the clock or the host name, or that starts a container, fails under these restrictions. Run such renewals from the scheduled task instead. The action service logs to the system journal: `journalctl -u fastacme-action`.
 
-`manage`, `manage --off` and successful machine-wide re-pairing refresh the installed unit or Windows service when its permissions change. Units and services installed by FastACME 2.6 are updated the same way. A running service restarts and a stopped service stays stopped. Re-pairing clears the previous management consent even if you decline installation. If the unit refresh fails, check its permissions and resolve the service error before relying on the new restrictions.
+`manage`, `manage --off` and successful machine-wide re-pairing refresh the installed service when its permissions change. On Linux they install or remove the action units and the saved opt-in. `install` and `enable` do the same. `disable` stops the action path unit, and `uninstall` removes it. Units and services installed by FastACME 2.6 are updated the same way. A running service restarts and a stopped service stays stopped. Re-pairing clears the previous management consent even if you decline installation. If the unit refresh fails, check its permissions and resolve the service error before relying on the new restrictions.
 
 Cancelling a queued command on the collector stops its delivery only. A command that already left the collector stays valid on the host until it expires or the host consumes a higher sequence number. Disabling management stops delivery to that host. Before enabling it again, review `command list` on the collector and cancel any unexpired requests you no longer want.
 

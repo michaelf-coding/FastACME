@@ -66,7 +66,7 @@ public sealed class ManagementTests
             _requests.Add(request);
             return Task.FromResult(_replies.Count > 0 ? _replies.Dequeue() : Reply());
         },
-        actions ? (command, _) =>
+        actions ? (command, _, _) =>
         {
             _actions.Add(command);
             return Task.FromResult(_outcome(command));
@@ -871,13 +871,17 @@ public sealed class ManagementTests
     }
 
     [TestMethod]
-    public void ServiceUnitKeepsHardeningWhenRemoteRenewalIsAllowed()
+    public void ReporterUnitStaysRestrictedAndActionUnitKeepsHardening()
     {
         var restricted = Lines(ReporterService.LinuxUnit("/opt/fastacme/wacs"));
-        var open = Lines(ReporterService.LinuxUnit("/opt/fastacme/wacs", remoteActions: true));
+        var open = Lines(ReporterService.ActionServiceUnit("/opt/fastacme/wacs"));
+        CollectionAssert.Contains(restricted, "ExecStart=/opt/fastacme/wacs --collector run");
+        CollectionAssert.Contains(open, "ExecStart=/opt/fastacme/wacs --collector act --spool");
+        CollectionAssert.Contains(open, "Type=oneshot");
+        CollectionAssert.Contains(open, "TimeoutStartSec=45min");
         string[] common =
         [
-            "ExecStart=/opt/fastacme/wacs --collector run", "ProtectKernelTunables=true", "ProtectKernelModules=true",
+            "ProtectKernelTunables=true", "ProtectKernelModules=true",
             "ProtectKernelLogs=true", "ProtectControlGroups=true", "ProtectClock=true", "ProtectHostname=true",
             "RestrictRealtime=true", "RestrictSUIDSGID=true", "LockPersonality=true", "RestrictNamespaces=true",
             "SystemCallArchitectures=native", "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK"
@@ -901,8 +905,17 @@ public sealed class ManagementTests
         }
         Assert.IsFalse(restricted.Concat(open).Any(line => line.StartsWith("MemoryDenyWriteExecute", StringComparison.Ordinal)));
         // No directive appears twice.
-        var directives = restricted.Where(line => line.Contains('=')).ToArray();
-        Assert.AreEqual(directives.Length, directives.Distinct().Count());
+        foreach (var unit in new[] { restricted, open })
+        {
+            var directives = unit.Where(line => line.Contains('=')).ToArray();
+            Assert.AreEqual(directives.Length, directives.Distinct().Count());
+        }
+        Assert.ThrowsExactly<ArgumentException>(() => ReporterService.ActionServiceUnit("/opt/evil\nExecStart=/bin/true"));
+
+        // The path unit watches the spool file that the reporter writes.
+        var path = Lines(ReporterService.ActionPathUnit());
+        CollectionAssert.Contains(path, "PathExists=/var/lib/fastacme-reporter/spool/command.json");
+        CollectionAssert.Contains(path, "Unit=fastacme-action.service");
     }
 
     [TestMethod]
@@ -943,9 +956,10 @@ public sealed class ManagementTests
             Assert.IsFalse(ReporterService.KnownLinuxUnit(crossBuilt.Replace("RestartSec=60", "RestartSec=5"), executable));
         }
         Assert.IsFalse(ReporterService.LinuxUnit(executable).Contains('\r'));
-        Assert.IsFalse(ReporterService.LinuxUnit(executable, true).Contains('\r'));
+        Assert.IsFalse(ReporterService.ActionServiceUnit(executable).Contains('\r'));
+        Assert.IsFalse(ReporterService.ActionPathUnit().Contains('\r'));
         Assert.IsTrue(ReporterService.KnownLinuxUnit(ReporterService.LinuxUnit(executable), executable));
-        Assert.IsTrue(ReporterService.KnownLinuxUnit(ReporterService.LinuxUnit(executable, true), executable));
+        Assert.IsFalse(ReporterService.KnownLinuxUnit(ReporterService.ActionServiceUnit(executable), executable));
         // A unit changed by someone else is left alone.
         Assert.IsFalse(ReporterService.KnownLinuxUnit(previous.Replace("RestartSec=60", "RestartSec=5"), executable));
         Assert.IsFalse(ReporterService.KnownLinuxUnit(previous, "/usr/local/bin/wacs"));

@@ -40,6 +40,7 @@ namespace PKISharp.WACS.Collector
                 var command = args[1].ToLowerInvariant();
                 var rest = args[2..].ToList();
                 var off = command == "manage" && rest.Remove("--off");
+                var spool = command == ActionProcess.Command && rest.Remove("--spool");
                 string? dataRoot = null;
                 if (rest is ["--data", var path] && Path.IsPathFullyQualified(path)
                     && command is "setup" or "once" or "run" or "status" or "manage")
@@ -55,17 +56,24 @@ namespace PKISharp.WACS.Collector
                 {
                     return Error(Usage);
                 }
+                if (spool && !OperatingSystem.IsLinux())
+                {
+                    return Error(Usage);
+                }
                 if (dataRoot == null && !Environment.IsPrivilegedProcess)
                 {
                     return Error("Machine reporting requires an elevated administrator or root.");
                 }
                 if (command == ActionProcess.Command)
                 {
-                    // Started by the reporter for one verified command. Keep standard
-                    // output for the outcome and send everything else to the logs.
+                    // Started by the reporter for one verified command, or on Linux by the
+                    // action service for a spooled command. Keep standard output for the
+                    // outcome and send everything else to the logs.
                     var result = Console.Out;
                     Console.SetOut(TextWriter.Null);
-                    return await ActionProcess.ServeAsync(actions, Console.In, result);
+                    return spool
+                        ? await ActionSpool.Machine.ServeAsync(actions, Console.Error)
+                        : await ActionProcess.ServeAsync(actions, Console.In, result);
                 }
 
                 var store = new ReporterStore(dataRoot);
@@ -73,7 +81,8 @@ namespace PKISharp.WACS.Collector
                 // Remote actions use the machine installation. An isolated data directory has none.
                 var reporter = new Reporter(store, () => CertificateSnapshot.Read(dataRoot, command == "setup" && !store.Configured),
                     CollectorTransport.SendBurstAsync, TimeProvider.System, CollectorTransport.ExchangeAsync,
-                    dataRoot == null ? ActionProcess.RunAsync : null, log);
+                    dataRoot != null ? null :
+                        ReporterService.ActionServiceInstalled ? ActionSpool.Machine.RunAsync : ActionProcess.RunAsync, log);
 
                 if (command is "disable" or "uninstall")
                 {
@@ -104,12 +113,12 @@ namespace PKISharp.WACS.Collector
                 {
                     var code = Manage(store, off, TimeProvider.System, Console.In, Console.Out);
                     // The Linux service unit depends on whether remote actions are allowed.
-                    return code == 0 && dataRoot == null ? ReporterService.Manage("refresh", RemoteActions(store)) : code;
+                    return code == 0 && dataRoot == null ? ReporterService.Manage("refresh", Pin(store)) : code;
                 }
                 if (command is "install" or "enable")
                 {
                     // Validate access before registering an automatic service.
-                    return ReporterService.Manage(command, RemoteActions(store));
+                    return ReporterService.Manage(command, Pin(store));
                 }
                 if (command == "service")
                 {
@@ -164,12 +173,14 @@ namespace PKISharp.WACS.Collector
             }
         }
 
-        // True when the saved opt-in lets the reporter run renewals.
-        private static bool RemoteActions(ReporterStore store)
+        // The saved opt-in when it lets the reporter run renewals, otherwise null.
+        private static ActionPin? Pin(ReporterStore store)
         {
             using var lease = store.Acquire();
             using var state = store.Read();
-            return state.Management is { Enabled: true, Capabilities.Length: > 0 };
+            return state.Management is { Enabled: true, Capabilities.Length: > 0 } management
+                ? new ActionPin(management.Key!, management.Capabilities, state.Target.ClientId)
+                : null;
         }
 
         private static string Describe(ManagementState? management)
@@ -292,7 +303,7 @@ namespace PKISharp.WACS.Collector
             }
             Console.WriteLine("OK");
             return FinishPairing(machine, Console.IsInputRedirected ? null : Console.In, Console.Out,
-                command => ReporterService.Manage(command, remoteActions: false));
+                command => ReporterService.Manage(command, pin: null));
         }
 
         internal static int FinishPairing(bool machine, TextReader? input, TextWriter output, Func<string, int> service)

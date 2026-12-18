@@ -19,9 +19,10 @@ namespace PKISharp.WACS.Collector
         private const string UnitPath = "/etc/systemd/system/" + Unit;
         private const string Systemctl = "/usr/bin/systemctl";
 
-        /// <param name="remoteActions">The local opt-in allows the reporter to run renewals.</param>
-        internal static int Manage(string command, bool remoteActions = false)
+        /// <param name="pin">The local opt-in when it allows renewals, otherwise null.</param>
+        internal static int Manage(string command, ActionPin? pin = null)
         {
+            bool remoteActions = pin != null;
             if (command is "install" or "enable" && !TrustedExecutable())
             {
                 return CollectorCommand.Error("Install the standalone wacs executable in a protected directory under Program Files or a root-owned Linux directory.");
@@ -32,7 +33,7 @@ namespace PKISharp.WACS.Collector
             }
             else if (OperatingSystem.IsLinux())
             {
-                ManageLinux(command, remoteActions);
+                ManageLinux(command, pin);
             }
             else if (command == "refresh")
             {
@@ -229,18 +230,16 @@ namespace PKISharp.WACS.Collector
             && path.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '.' or '-' or '_');
 
         /// <summary>
-        /// The reporting-only unit can write nothing but its own state. A reporter that
-        /// may run renewals needs the access of the scheduled renewal job: certificate
-        /// stores, web server configuration and installation scripts. That variant
-        /// therefore keeps only the restrictions that do not affect renewal plugins.
+        /// The reporter unit can write nothing but its own state, whether or not remote
+        /// renewal is allowed. Renewals run in the separate action service.
         /// </summary>
-        internal static string LinuxUnit(string executable, bool remoteActions = false)
+        internal static string LinuxUnit(string executable)
         {
             if (!ValidLinuxPath(executable))
             {
                 throw new ArgumentException(nameof(executable));
             }
-            var restrictions = remoteActions ? Hardening : """
+            return UnitText(executable, """
                 UMask=0077
                 NoNewPrivileges=true
                 PrivateTmp=true
@@ -253,8 +252,7 @@ namespace PKISharp.WACS.Collector
                 SystemCallFilter=@system-service
                 CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 
-                """.TrimEnd('\r', '\n') + "\n" + Hardening;
-            return UnitText(executable, restrictions);
+                """.TrimEnd('\r', '\n') + "\n" + Hardening);
         }
 
         // Restrictions that installation scripts and renewal plugins do not depend on.
@@ -310,7 +308,7 @@ namespace PKISharp.WACS.Collector
         /// <summary>True when the installed unit is one this version may replace.</summary>
         internal static bool KnownLinuxUnit(string? current, string executable)
         {
-            if (current == LinuxUnit(executable, false) || current == LinuxUnit(executable, true))
+            if (current == LinuxUnit(executable))
             {
                 return true;
             }
@@ -319,11 +317,61 @@ namespace PKISharp.WACS.Collector
                 current == unit[..^1].Replace("\n", "\r\n", StringComparison.Ordinal) + "\n");
         }
 
-        private static void ManageLinux(string command, bool remoteActions)
+        /// <summary>
+        /// Starts the action service when the reporter places a command in its spool.
+        /// </summary>
+        internal static string ActionPathUnit() => ($"""
+            [Unit]
+            Description=FastACME remote renewal queue
+
+            [Path]
+            PathExists={ActionSpool.MachineSpool}/{ActionSpool.CommandFile}
+            Unit={ActionUnit}
+
+            [Install]
+            WantedBy=multi-user.target
+            """ + "\n").Replace("\r\n", "\n", StringComparison.Ordinal);
+
+        /// <summary>
+        /// Runs one spooled command with the access of the scheduled renewal job. It keeps
+        /// only the restrictions that renewal plugins and installation scripts do not depend on.
+        /// </summary>
+        internal static string ActionServiceUnit(string executable)
+        {
+            if (!ValidLinuxPath(executable))
+            {
+                throw new ArgumentException(nameof(executable));
+            }
+            return ($"""
+                [Unit]
+                Description=FastACME remote renewal
+                After=network-online.target
+                Wants=network-online.target
+
+                [Service]
+                Type=oneshot
+                WorkingDirectory={Path.GetDirectoryName(executable)}
+                ExecStart={executable} --collector {ActionProcess.Command} --spool
+                TimeoutStartSec={(int)ActionProcess.Timeout.TotalMinutes}min
+                {Hardening}
+                """ + "\n").Replace("\r\n", "\n", StringComparison.Ordinal);
+        }
+
+        private const string ActionUnit = "fastacme-action.service";
+        private const string ActionPath = "fastacme-action.path";
+        private const string ActionUnitPath = "/etc/systemd/system/" + ActionUnit;
+        private const string ActionPathPath = "/etc/systemd/system/" + ActionPath;
+
+        /// <summary>True when commands go to the action service instead of a child process.</summary>
+        internal static bool ActionServiceInstalled => OperatingSystem.IsLinux() && File.Exists(ActionPathPath);
+
+        private static void ManageLinux(string command, ActionPin? pin)
         {
             var installed = File.Exists(UnitPath);
             if (!installed && command == "refresh")
             {
+                // Without a reporter service, an earlier opt-in has nothing to keep.
+                SyncActionService(null);
                 return;
             }
             if (command == "status")
@@ -336,31 +384,42 @@ namespace PKISharp.WACS.Collector
                 var enabled = Execute(Systemctl, "is-enabled", "--quiet", Unit).Success;
                 var active = Execute(Systemctl, "is-active", "--quiet", Unit).Success;
                 Console.WriteLine($"Reporter service enabled={enabled}, active={active}.");
+                if (ActionServiceInstalled)
+                {
+                    var queue = Execute(Systemctl, "is-active", "--quiet", ActionPath).Success;
+                    Console.WriteLine($"Remote renewal service installed, queue active={queue}.");
+                }
                 return;
             }
-            var unit = LinuxUnit(Environment.ProcessPath!, remoteActions);
+            var executable = Environment.ProcessPath!;
+            var unit = LinuxUnit(executable);
             var current = installed ? File.ReadAllText(UnitPath) : null;
             if (installed && (File.GetAttributes(UnitPath).HasFlag(FileAttributes.ReparsePoint) ||
-                !IsRootOwned(UnitPath) || !KnownLinuxUnit(current, Environment.ProcessPath!)))
+                !IsRootOwned(UnitPath) || !KnownLinuxUnit(current, executable)))
             {
                 throw new InvalidOperationException();
             }
             if (command == "refresh")
             {
                 // Apply a changed opt-in to an installed service. Leave a stopped service stopped.
-                if (installed && current != unit)
+                if (SyncActionService(pin))
+                {
+                    Console.WriteLine(pin != null
+                        ? "Remote renewal service installed. Renewals run in fastacme-action.service."
+                        : "Remote renewal service removed.");
+                }
+                if (current != unit)
                 {
                     File.WriteAllText(UnitPath, unit);
                     Require(Systemctl, "daemon-reload");
                     Require(Systemctl, "try-restart", Unit);
-                    Console.WriteLine(remoteActions
-                        ? "Reporter service updated. It now runs with the access of the scheduled renewal job."
-                        : "Reporter service updated. It can write only its own state again.");
+                    Console.WriteLine("Reporter service updated. It can write only its own state.");
                 }
                 return;
             }
             if (command is "install" or "enable")
             {
+                SyncActionService(pin);
                 if (!installed)
                 {
                     using var output = new StreamWriter(new FileStream(UnitPath, FileMode.CreateNew, FileAccess.Write));
@@ -388,7 +447,63 @@ namespace PKISharp.WACS.Collector
                     Require(Systemctl, "daemon-reload");
                 }
             }
+            if (command == "uninstall")
+            {
+                SyncActionService(null);
+            }
+            else if (ActionServiceInstalled)
+            {
+                Require(Systemctl, "disable", "--now", ActionPath);
+            }
             Console.WriteLine(command == "uninstall" ? "Reporter service removed." : "Reporter service disabled.");
+        }
+
+        /// <summary>
+        /// Install the action service and save the opt-in it verifies commands against, or
+        /// remove both when renewals are not allowed. Returns true when units were added or removed.
+        /// </summary>
+        private static bool SyncActionService(ActionPin? pin)
+        {
+            var executable = Environment.ProcessPath!;
+            var units = new[] { (ActionPathPath, ActionPathUnit()), (ActionUnitPath, ActionServiceUnit(executable)) };
+            foreach (var (path, _) in units)
+            {
+                if (File.Exists(path) && (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint) || !IsRootOwned(path)))
+                {
+                    throw new InvalidOperationException();
+                }
+            }
+            var spool = ActionSpool.Machine;
+            if (pin == null)
+            {
+                spool.SavePin(null);
+                if (!units.Any(u => File.Exists(u.Item1)))
+                {
+                    return false;
+                }
+                Execute(Systemctl, "disable", "--now", ActionPath);
+                foreach (var (path, _) in units)
+                {
+                    File.Delete(path);
+                }
+                Require(Systemctl, "daemon-reload");
+                return true;
+            }
+            spool.SavePin(pin);
+            bool added = !File.Exists(ActionPathPath);
+            foreach (var (path, text) in units)
+            {
+                if (!File.Exists(path) || File.ReadAllText(path) != text)
+                {
+                    var temporary = path + ".new";
+                    File.Delete(temporary);
+                    File.WriteAllText(temporary, text);
+                    File.Move(temporary, path, overwrite: true);
+                }
+            }
+            Require(Systemctl, "daemon-reload");
+            Require(Systemctl, "enable", "--now", ActionPath);
+            return added;
         }
 
         private static void Require(string executable, params string[] arguments)
