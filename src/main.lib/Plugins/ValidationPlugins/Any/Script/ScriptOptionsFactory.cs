@@ -92,6 +92,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
             } else { 
                 ScriptDns.ExplainReplacements(input); 
             }
+            input.Show("FASTACME_<NAME>", "Environment variable with the same value as {Name}, e.g. FASTACME_TOKEN");
             input.CreateSpace();
           
             ret.CreateScriptArguments = await PrepareScriptArguments(http).Interactive(input).GetValue();

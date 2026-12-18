@@ -3,6 +3,7 @@ using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -76,11 +77,20 @@ namespace PKISharp.WACS.Clients
         /// <summary>
         /// Start .ps1/.exe/.bat/.sh file
         /// </summary>
-        /// <param name="script"></param>
-        /// <param name="parameters"></param>
-        /// <param name="censoredParameters"></param>
+        /// <param name="script">Path to the script or program</param>
+        /// <param name="parameterTemplate">Parameters with {Tokens}</param>
+        /// <param name="replacements">Values of the tokens</param>
+        /// <param name="censoredReplacements">Values of the tokens to show in the log instead of the real ones</param>
+        /// <param name="secretServiceManager">Resolves {vault://...} tokens</param>
+        /// <param name="hideOutput">Leave the output of the script out of the log</param>
         /// <returns></returns>
-        public async Task<ScriptResult> RunScript(string script, string? parameters = null, string? censoredParameters = null, bool hideOutput = false)
+        public async Task<ScriptResult> RunScript(
+            string script,
+            string? parameterTemplate,
+            Dictionary<string, string?> replacements,
+            Dictionary<string, string?>? censoredReplacements = null,
+            SecretServiceManager? secretServiceManager = null,
+            bool hideOutput = false)
         {
             if (string.IsNullOrWhiteSpace(script))
             {
@@ -91,17 +101,64 @@ namespace PKISharp.WACS.Clients
             {
                 return new ScriptResult() { Success = false };
             }
-            if (!string.IsNullOrWhiteSpace(parameters))
+
+            var template = parameterTemplate ?? "";
+            var values = new Dictionary<string, string?>(replacements, StringComparer.OrdinalIgnoreCase);
+            if (values.TryGetValue(ScriptParameters.ErrorsToken, out var errors))
             {
-                logService.Information(LogType.All, "Script {script} starting with parameters {parameters}", script, censoredParameters ?? parameters);
+                values[ScriptParameters.ErrorsToken] = ScriptParameters.SanitizeErrors(errors);
+            }
+            if (!string.IsNullOrWhiteSpace(template))
+            {
+                var displayValues = new Dictionary<string, string?>(values, StringComparer.OrdinalIgnoreCase);
+                foreach (var censored in censoredReplacements ?? [])
+                {
+                    displayValues[censored.Key] = censored.Value;
+                }
+                var display = await ReplaceTokens(template, displayValues, secretServiceManager, true);
+                logService.Information(LogType.All, "Script {script} starting with parameters {parameters}", script, display);
             }
             else
             {
                 logService.Information(LogType.All, "Script {script} starting", script);
             }
 
+            // Determine the arguments for the interpreter
+            var kind = ScriptParameters.GetKind(script);
+            var tokens = await ResolveTokens(template, values, secretServiceManager);
+            ProcessStartInfo psi;
+            try
+            {
+                foreach (var token in tokens)
+                {
+                    if (!ScriptParameters.IsAllowed(kind, token.Value))
+                    {
+                        throw new ScriptValueException(token);
+                    }
+                }
+                psi = CreatePsi(script, kind, template, tokens);
+            }
+            catch (ScriptValueException ex)
+            {
+                var variable = ScriptParameters.EnvironmentName(ex.Token.Name);
+                if (variable != null && replacements.Keys.Any(k => string.Equals(k, ex.Token.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    logService.Error("The value of {token} cannot be passed to this script as a parameter. Read it from the environment variable {variable} instead.", ex.Token.Text, variable);
+                }
+                else
+                {
+                    logService.Error("The value of {token} cannot be passed to this script as a parameter.", ex.Token.Text);
+                }
+                return new ScriptResult() { Success = false };
+            }
+            catch (FormatException ex)
+            {
+                logService.Error("Unable to process the script parameters: {message}", ex.Message);
+                return new ScriptResult() { Success = false };
+            }
+            SetEnvironment(psi, replacements);
+
             // Start process and monitor output/status
-            var psi = CreatePsi(script, parameters);
             using var process = new Process { StartInfo = psi };
             var output = new StringBuilder();
             var ret = new StringBuilder();
@@ -208,32 +265,69 @@ namespace PKISharp.WACS.Clients
         }
 
         /// <summary>
+        /// Find the tokens in the template that have a value
+        /// </summary>
+        private static async Task<List<ScriptToken>> ResolveTokens(string template, Dictionary<string, string?> values, SecretServiceManager? secretServiceManager)
+        {
+            var ret = new List<ScriptToken>();
+            if (string.IsNullOrEmpty(template))
+            {
+                return ret;
+            }
+            foreach (Match m in TokenRegex().Matches(template))
+            {
+                var key = m.Value.Trim('{', '}').ToLowerInvariant();
+                if (values.TryGetValue(key, out var value))
+                {
+                    ret.Add(new ScriptToken(m.Index, m.Length, m.Value, key, value ?? ""));
+                }
+                else if (key.StartsWith(SecretServiceManager.VaultPrefix) && secretServiceManager != null)
+                {
+                    var secret = await secretServiceManager.EvaluateSecret(key);
+                    if (secret != null)
+                    {
+                        ret.Add(new ScriptToken(m.Index, m.Length, m.Value, key, secret));
+                    }
+                }
+            }
+            return ret;
+        }
+
+        /// <summary>
+        /// Make the value of each token available to the script
+        /// as an environment variable
+        /// </summary>
+        private void SetEnvironment(ProcessStartInfo psi, Dictionary<string, string?> replacements)
+        {
+            foreach (var replacement in replacements)
+            {
+                var name = ScriptParameters.EnvironmentName(replacement.Key);
+                if (name == null)
+                {
+                    continue;
+                }
+                var value = (replacement.Value ?? "").Replace("\0", "");
+                if (value.Length > ScriptParameters.MaxEnvironmentValueLength)
+                {
+                    logService.Warning("The value of {token} is too long for the environment variable {name}", replacement.Key, name);
+                    continue;
+                }
+                psi.Environment[name] = value;
+            }
+        }
+
+        /// <summary>
         /// Create new ProcessStartInfo object based on provided inputs
         /// </summary>
         /// <param name="script"></param>
-        /// <param name="parameters"></param>
+        /// <param name="kind"></param>
+        /// <param name="template"></param>
+        /// <param name="tokens"></param>
         /// <returns></returns>
-        private ProcessStartInfo CreatePsi(string script, string? parameters)
+        private ProcessStartInfo CreatePsi(string script, ScriptKind kind, string template, List<ScriptToken> tokens)
         {
             var actualScript = Environment.ExpandEnvironmentVariables(script);
-            var actualParameters = parameters;
-            if (actualScript.EndsWith(".ps1"))
-            {
-                actualScript = settings.Script.PowershellExecutablePath ??
-                    (OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh");
-                var baseParameters = "-noninteractive -executionpolicy bypass";
-                if (OperatingSystem.IsWindows())
-                {
-                    baseParameters += " -windowstyle hidden";
-                }
-                actualParameters = $"{baseParameters} -command \"&{{&'{script.Replace("'", "''")}' {parameters?.Replace("\"", "\"\"\"")}; exit $LastExitCode}}\"";
-            }
-            else if (actualScript.EndsWith(".sh"))
-            {
-                actualScript = "sh";
-                actualParameters = $"{script} {parameters}";
-            }
-            var ret = new ProcessStartInfo(actualScript)
+            var ret = new ProcessStartInfo
             {
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
@@ -241,9 +335,51 @@ namespace PKISharp.WACS.Clients
                 StandardErrorEncoding = Encoding.UTF8,
                 RedirectStandardError = true,
                 UseShellExecute = false,
-                Arguments = actualParameters,
                 CreateNoWindow = true
             };
+            switch (kind)
+            {
+                case ScriptKind.PowerShell:
+                    var command =
+                        "& {\n" +
+                        $"& {ScriptParameters.PowerShellLiteral(actualScript)} {ScriptParameters.PowerShellArguments(template, tokens)}\n" +
+                        "exit $LASTEXITCODE\n" +
+                        "}";
+                    ret.FileName = settings.Script.PowershellExecutablePath ??
+                        (OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh");
+                    ret.ArgumentList.Add("-NonInteractive");
+                    ret.ArgumentList.Add("-ExecutionPolicy");
+                    ret.ArgumentList.Add("Bypass");
+                    if (OperatingSystem.IsWindows())
+                    {
+                        ret.ArgumentList.Add("-WindowStyle");
+                        ret.ArgumentList.Add("Hidden");
+                    }
+                    ret.ArgumentList.Add("-OutputFormat");
+                    ret.ArgumentList.Add("Text");
+                    ret.ArgumentList.Add("-EncodedCommand");
+                    ret.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(command)));
+                    break;
+                case ScriptKind.Shell:
+                    ret.FileName = "sh";
+                    ret.ArgumentList.Add(actualScript);
+                    foreach (var argument in ScriptParameters.SplitArguments(template, tokens))
+                    {
+                        ret.ArgumentList.Add(argument);
+                    }
+                    break;
+                case ScriptKind.Batch:
+                    ret.FileName = actualScript;
+                    ret.Arguments = ScriptParameters.Substitute(template, tokens);
+                    break;
+                default:
+                    ret.FileName = actualScript;
+                    foreach (var argument in ScriptParameters.SplitArguments(template, tokens))
+                    {
+                        ret.ArgumentList.Add(argument);
+                    }
+                    break;
+            }
             return ret;
         }
 

@@ -57,6 +57,7 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
             inputService.Show("{OldCertFriendlyName}", "Friendly name of the previously issued certificate");
             inputService.Show("{OldCertThumbprint}", "Thumbprint of the previously issued certificate");
             inputService.Show("{vault://json/key}", "Secret from the vault");
+            inputService.Show("FASTACME_<NAME>", "Environment variable with the same value as {Name}, e.g. FASTACME_CACHEPASSWORD");
             inputService.CreateSpace();
             ret.ScriptParameters = await Parameters.Interactive(inputService).WithLabel("Arguments").GetValue();
             return ret;

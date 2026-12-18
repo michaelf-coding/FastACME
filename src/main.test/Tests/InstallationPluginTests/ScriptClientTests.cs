@@ -4,9 +4,13 @@ using PKISharp.WACS.Clients;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.UnitTests.Mock;
 using PKISharp.WACS.UnitTests.Mock.Services;
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.Versioning;
+using System.Text;
+using System.Threading.Tasks;
 
 namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
 {
@@ -34,7 +38,7 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             psExit = new FileInfo(tempPath.FullName + "\\exit.ps1");
             File.WriteAllText(psExit.FullName, $"[Environment]::Exit({exit})");
             var sc = new Clients.ScriptClient(log, settings);
-            var success = sc.RunScript(psExit.FullName, "", "").Result.Success;
+            var success = sc.RunScript(psExit.FullName, "", []).Result.Success;
             Assert.AreEqual(expectedSuccess, success);
         }
 
@@ -51,7 +55,7 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             psExit = new FileInfo(tempPath.FullName + "\\exit.ps1");
             File.WriteAllText(psExit.FullName, $"exit {exit}");
             var sc = new Clients.ScriptClient(log, settings);
-            var success = sc.RunScript(psExit.FullName, "", "").Result.Success;
+            var success = sc.RunScript(psExit.FullName, "", []).Result.Success;
             Assert.AreEqual(expectedSuccess, success);
         }
 
@@ -65,7 +69,7 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             psExit = new FileInfo(tempPath.FullName + "\\exit.ps1");
             File.WriteAllText(psExit.FullName, $"throw 'error'");
             var sc = new Clients.ScriptClient(log, settings);
-            var success = sc.RunScript(psExit.FullName, "", "").Result.Success;
+            var success = sc.RunScript(psExit.FullName, "", []).Result.Success;
             Assert.IsFalse(success);
         }
 
@@ -79,7 +83,7 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             psExit = new FileInfo(tempPath.FullName + "\\exit.ps1");
             File.WriteAllText(psExit.FullName, $"try {{ throw 'error' }} catch {{ }}");
             var sc = new Clients.ScriptClient(log, settings);
-            var success = sc.RunScript(psExit.FullName, "", "").Result.Success;
+            var success = sc.RunScript(psExit.FullName, "", []).Result.Success;
             Assert.IsTrue(success);
         }
 
@@ -103,5 +107,315 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             var replaced = ScriptClient.ReplaceTokens(original, new Dictionary<string, string?> { { "aaa", "bbb" }, { "a", "bla\\bla\\bla" } }, mock.Resolve<SecretServiceManager>(), censor).Result;
             Assert.AreEqual(expected, replaced);
         }
+
+        private const string MixedText = "Tom's \"draft\" costs $5; see `notes` (draft & final) | 100% <ok> ^ ! # = , {x} \\";
+        private const string TypographicText = "\u2018single\u2019 \u201Cdouble\u201D \u201Elow\u201D \u201Alow\u201B";
+
+        /// <summary>
+        /// Prints each argument and two environment variables as
+        /// hexadecimal UTF-8 so that the output can be compared exactly
+        /// </summary>
+        private const string ShellEcho =
+            "#!/bin/sh\n" +
+            "hex() { printf '%s' \"$1\" | od -An -tx1 -v | tr -d ' \\n'; }\n" +
+            "for a in \"$@\"; do printf 'arg=%s\\n' \"$(hex \"$a\")\"; done\n" +
+            "printf 'value=%s\\n' \"$(hex \"$FASTACME_VALUE\")\"\n" +
+            "printf 'errors=%s\\n' \"$(hex \"$FASTACME_ERRORS\")\"\n";
+
+        private const string PowerShellEcho =
+            "function hex($s) { [BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes([string]$s)).Replace('-', '').ToLower() }\n" +
+            "foreach ($a in $args) { Write-Output ('arg=' + (hex $a)) }\n" +
+            "Write-Output ('value=' + (hex $env:FASTACME_VALUE))\n" +
+            "Write-Output ('errors=' + (hex $env:FASTACME_ERRORS))\n";
+
+        private const string BatchEcho =
+            "@echo off\r\n" +
+            "echo line=[%*]\r\n" +
+            "set FASTACME_VALUE\r\n";
+
+        private record EchoResult(bool Success, List<string> Arguments, string? Value, string? Errors, string Output);
+
+        private static FileInfo WriteScript(string name, string content)
+        {
+            var folder = System.IO.Directory.CreateTempSubdirectory("wacs-script-");
+            var file = new FileInfo(Path.Combine(folder.FullName, name));
+            File.WriteAllText(file.FullName, content);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(file.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            return file;
+        }
+
+        /// <summary>
+        /// Windows PowerShell is used on Windows, PowerShell 7 elsewhere
+        /// </summary>
+        private static MockSettingsService PowerShellSettings()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return new MockSettingsService();
+            }
+            var path = Environment.GetEnvironmentVariable("WACS_TEST_PWSH");
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                path = (Environment.GetEnvironmentVariable("PATH") ?? "").
+                    Split(Path.PathSeparator).
+                    Select(p => Path.Combine(p, "pwsh")).
+                    FirstOrDefault(File.Exists);
+            }
+            if (path == null || !File.Exists(path))
+            {
+                Assert.Inconclusive("PowerShell 7 was not found. Set WACS_TEST_PWSH to its absolute path.");
+            }
+            return new MockSettingsService(new Configuration.Settings.Settings()
+            {
+                Script = new Configuration.Settings.Types.ScriptSettings() { PowershellExecutablePath = path }
+            });
+        }
+
+        private static string FromHex(string hex) => Encoding.UTF8.GetString(Convert.FromHexString(hex));
+
+        private async Task<EchoResult> Echo(FileInfo script, string template, Dictionary<string, string?> replacements, MockSettingsService? settings = null)
+        {
+            var sc = new Clients.ScriptClient(log, settings ?? new MockSettingsService());
+            var mock = MockContainer.TestScope();
+            var result = await sc.RunScript(script.FullName, template, replacements, null, mock.Resolve<SecretServiceManager>());
+            var lines = (result.Output ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string? Line(string prefix) => lines.Where(l => l.StartsWith(prefix)).Select(l => FromHex(l[prefix.Length..])).FirstOrDefault();
+            return new EchoResult(
+                result.Success,
+                [.. lines.Where(l => l.StartsWith("arg=")).Select(l => FromHex(l[4..]))],
+                Line("value="),
+                Line("errors="),
+                result.Output ?? "");
+        }
+
+        private static Dictionary<string, string?> Value(string value) => new() { { "Value", value } };
+
+        [TestMethod]
+        [DataRow("plain")]
+        [DataRow("two words")]
+        [DataRow(MixedText)]
+        [DataRow(TypographicText)]
+        [DataRow("-starts with a dash")]
+        [DataRow("ends with a backslash \\")]
+        [DataRow("")]
+        public async Task PowerShellReceivesEachValueUnchanged(string value)
+        {
+            var settings = PowerShellSettings();
+            var script = WriteScript("echo.ps1", PowerShellEcho);
+            var result = await Echo(script, "{Value} '{Value}' \"{Value}\" 'a {Value} b' \"a {Value} b\"", Value(value), settings);
+            Assert.IsTrue(result.Success, result.Output);
+            CollectionAssert.AreEqual(new[] { value, value, value, $"a {value} b", $"a {value} b" }, result.Arguments);
+            Assert.AreEqual(value, result.Value);
+        }
+
+        [TestMethod]
+        public async Task PowerShellReceivesNamedParameters()
+        {
+            var settings = PowerShellSettings();
+            var script = WriteScript("named.ps1",
+                "param([string]$First, [string]$Second, [string]$Third)\n" +
+                "foreach ($a in @($First, $Second, $Third)) { Write-Output ('arg=' + [BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes($a)).Replace('-', '')) }\n");
+            var result = await Echo(script, "-First {Value} -Second '{Value}' -Third \"{Value}\"", Value(MixedText), settings);
+            Assert.IsTrue(result.Success, result.Output);
+            CollectionAssert.AreEqual(new[] { MixedText, MixedText, MixedText }, result.Arguments);
+        }
+
+        [TestMethod]
+        public async Task PowerShellLeavesEscapedTokensAsText()
+        {
+            var settings = PowerShellSettings();
+            var script = WriteScript("echo.ps1", PowerShellEcho);
+            var result = await Echo(script, "\"`{Value}\" '{Value}' # {Value}", Value("text"), settings);
+            Assert.IsTrue(result.Success, result.Output);
+            CollectionAssert.AreEqual(new[] { "{Value}", "text" }, result.Arguments);
+        }
+
+        [TestMethod]
+        [DataRow(MixedText)]
+        [DataRow(TypographicText)]
+        [DataRow("")]
+        public async Task PowerShellHereStringsReceiveValuesUnchanged(string value)
+        {
+            var settings = PowerShellSettings();
+            var script = WriteScript("echo.ps1", PowerShellEcho);
+            var result = await Echo(script, "@'\n{Value}\n'@ @\"\n{Value}\n\"@", Value(value), settings);
+            Assert.IsTrue(result.Success, result.Output);
+            CollectionAssert.AreEqual(new[] { value, value }, result.Arguments);
+        }
+
+        [TestMethod]
+        [DataRow("'{Value}")]
+        [DataRow("\"{Value}")]
+        [DataRow("\"a $('{Value}')\"")]
+        [DataRow("a$(\"{Value}\")")]
+        [DataRow("--% {Value}")]
+        public async Task PowerShellRefusesTokensThatCannotBeEncoded(string template)
+        {
+            var settings = PowerShellSettings();
+            var script = WriteScript("echo.ps1", PowerShellEcho);
+            var result = await Echo(script, template, Value("text"), settings);
+            Assert.IsFalse(result.Success);
+            Assert.AreEqual("", result.Output);
+        }
+
+        [TestMethod]
+        [DataRow("-")]
+        [DataRow("%")]
+        [DataRow("-%")]
+        public async Task PowerShellRefusesDashAndPercentValuesInsideWords(string value)
+        {
+            var settings = PowerShellSettings();
+            var script = WriteScript("echo.ps1", PowerShellEcho);
+            var result = await Echo(script, "-{Value}", Value(value), settings);
+            Assert.IsFalse(result.Success);
+            Assert.AreEqual("", result.Output);
+            Assert.IsTrue(log.ErrorMessages.Any(m => m.Contains("environment variable")));
+        }
+
+        [OSCondition(OperatingSystems.Linux)]
+        [TestMethod]
+        [DataRow("plain")]
+        [DataRow("two words")]
+        [DataRow(MixedText)]
+        [DataRow(TypographicText)]
+        [DataRow("-starts with a dash")]
+        [DataRow("ends with a backslash \\")]
+        [DataRow("")]
+        public async Task ShellScriptReceivesEachValueUnchanged(string value)
+        {
+            var script = WriteScript("echo.sh", ShellEcho);
+            var result = await Echo(script, "{Value} \"{Value}\" '{Value}' a{Value}b \"a b\"", Value(value));
+            Assert.IsTrue(result.Success, result.Output);
+            CollectionAssert.AreEqual(new[] { value, value, $"'{value}'", $"a{value}b", "a b" }, result.Arguments);
+            Assert.AreEqual(value, result.Value);
+        }
+
+        [OSCondition(OperatingSystems.Linux)]
+        [TestMethod]
+        [DataRow("plain")]
+        [DataRow(MixedText)]
+        [DataRow(TypographicText)]
+        [DataRow("")]
+        public async Task ExecutableReceivesEachValueUnchanged(string value)
+        {
+            var script = WriteScript("echo", ShellEcho);
+            var result = await Echo(script, "{Value} \"{Value}\" a{Value}b \"a b\" c\\\"d", Value(value));
+            Assert.IsTrue(result.Success, result.Output);
+            CollectionAssert.AreEqual(new[] { value, value, $"a{value}b", "a b", "c\"d" }, result.Arguments);
+            Assert.AreEqual(value, result.Value);
+        }
+
+        [OSCondition(OperatingSystems.Windows)]
+        [TestMethod]
+        [DataRow("plain")]
+        [DataRow("two words")]
+        [DataRow("C:\\Data\\site-1.example.com")]
+        [DataRow("user@example.com a+b=c,d:e/f_g")]
+        [DataRow("*.example.com")]
+        public async Task BatchFileReceivesSimpleValuesUnchanged(string value)
+        {
+            var script = WriteScript("echo.bat", BatchEcho);
+            var result = await Echo(script, "{Value} \"{Value}\"", Value(value));
+            Assert.IsTrue(result.Success, result.Output);
+            Assert.Contains($"line=[{value} \"{value}\"]", result.Output);
+            Assert.Contains($"FASTACME_VALUE={value}", result.Output);
+        }
+
+        [OSCondition(OperatingSystems.Windows)]
+        [TestMethod]
+        [DataRow("Fish & Chips")]
+        [DataRow("100%")]
+        [DataRow("\"quoted\"")]
+        [DataRow("caf\u00E9")]
+        public async Task BatchFileRefusesOtherValues(string value)
+        {
+            var script = WriteScript("echo.bat", BatchEcho);
+            var result = await Echo(script, "{Value}", Value(value));
+            Assert.IsFalse(result.Success);
+            Assert.AreEqual("", result.Output);
+            Assert.IsTrue(log.ErrorMessages.Any(m => m.Contains("environment variable")));
+        }
+
+        /// <summary>
+        /// Script that runs on the current platform without extra software
+        /// </summary>
+        private static FileInfo PlatformEcho() => OperatingSystem.IsWindows() ?
+            WriteScript("echo.ps1", PowerShellEcho) :
+            WriteScript("echo.sh", ShellEcho);
+
+        [TestMethod]
+        [DataRow("first\nsecond")]
+        [DataRow("tab\tseparated")]
+        [DataRow("null\0character")]
+        public async Task ValuesWithControlCharactersAreRefused(string value)
+        {
+            var result = await Echo(PlatformEcho(), "\"{Value}\"", Value(value));
+            Assert.IsFalse(result.Success);
+            Assert.AreEqual("", result.Output);
+            Assert.IsTrue(log.ErrorMessages.Any(m => m.Contains("environment variable")));
+        }
+
+        [TestMethod]
+        public async Task ErrorsArgumentOnlyContainsBasicCharacters()
+        {
+            var errors = "Step 1 failed: \"quoted\" <tagged> 'x' & 50%\nnext line; (code 7) " + new string('z', 2000);
+            var replacements = new Dictionary<string, string?>() { { "Errors", errors } };
+            var result = await Echo(PlatformEcho(), "\"{Errors}\"", replacements);
+            Assert.IsTrue(result.Success, result.Output);
+            Assert.AreEqual(1, result.Arguments.Count);
+            var argument = result.Arguments[0];
+            Assert.AreEqual(ScriptParameters.MaxErrorsLength, argument.Length);
+            Assert.StartsWith("Step 1 failed: ?quoted? ?tagged? ?x? ? 50??next line; (code 7) zzz", argument);
+            Assert.IsTrue(argument.All(c => char.IsAsciiLetterOrDigit(c) || " .,:;-_/()?".Contains(c)));
+            Assert.AreEqual(errors, result.Errors);
+        }
+
+        [TestMethod]
+        [DataRow("plain text", "plain text")]
+        [DataRow("a.b,c:d;e-f_g/h(i)", "a.b,c:d;e-f_g/h(i)")]
+        [DataRow("it's \"x\" & y", "it?s ?x? ? y")]
+        [DataRow("line\r\nbreak", "line??break")]
+        [DataRow("caf\u00E9 \u2018q\u2019", "caf? ?q?")]
+        [DataRow("", "")]
+        public void ErrorsAreReducedToBasicCharacters(string input, string expected) =>
+            Assert.AreEqual(expected, ScriptParameters.SanitizeErrors(input));
+
+        [TestMethod]
+        public async Task EveryValueIsAvailableAsEnvironmentVariable()
+        {
+            var replacements = new Dictionary<string, string?>()
+            {
+                { "Value", MixedText },
+                { "Errors", "first\nsecond" },
+                { "Other", null }
+            };
+            var result = await Echo(PlatformEcho(), "", replacements);
+            Assert.IsTrue(result.Success, result.Output);
+            Assert.AreEqual(0, result.Arguments.Count);
+            Assert.AreEqual(MixedText, result.Value);
+            Assert.AreEqual("first\nsecond", result.Errors);
+        }
+
+        [TestMethod]
+        public async Task VaultSecretsArriveAsArguments()
+        {
+            var result = await Echo(PlatformEcho(), "\"{vault://mock/key1}\" {Value}", Value("plain"));
+            Assert.IsTrue(result.Success, result.Output);
+            CollectionAssert.AreEqual(new[] { "secret1", "plain" }, result.Arguments);
+        }
+
+        [TestMethod]
+        [DataRow("create.ps1", ScriptKind.PowerShell)]
+        [DataRow("CREATE.PS1", ScriptKind.PowerShell)]
+        [DataRow("create.sh", ScriptKind.Shell)]
+        [DataRow("create.bat", ScriptKind.Batch)]
+        [DataRow("create.CMD", ScriptKind.Batch)]
+        [DataRow("create.exe", ScriptKind.Executable)]
+        [DataRow("create", ScriptKind.Executable)]
+        public void ScriptKindFollowsExtension(string script, ScriptKind expected) =>
+            Assert.AreEqual(expected, ScriptParameters.GetKind(script));
     }
 }

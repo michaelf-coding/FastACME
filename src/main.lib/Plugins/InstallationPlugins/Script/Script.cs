@@ -34,15 +34,15 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
                 {
                     defaultStoreInfo = storeInfo.First().Value;
                 }
-                var parameters = await ReplaceParameters(options.ScriptParameters ?? "", defaultStoreInfo, newCertificate, oldCertificate, false);
-                var censoredParameters = await ReplaceParameters(options.ScriptParameters ?? "", defaultStoreInfo, newCertificate, oldCertificate, true);
-                var result = await client.RunScript(options.Script, parameters, censoredParameters);
+                var replacements = Replacements(defaultStoreInfo, newCertificate, oldCertificate, false);
+                var censoredReplacements = Replacements(defaultStoreInfo, newCertificate, oldCertificate, true);
+                var result = await client.RunScript(options.Script, options.ScriptParameters, replacements, censoredReplacements, secretServiceManager);
                 return result.Success;
             }
             return false;
         }
 
-        internal async Task<string> ReplaceParameters(string input, StoreInfo? defaultStoreInfo, ICertificateInfo newCertificate, ICertificateInfo? oldCertificate, bool censor)
+        internal Dictionary<string, string?> Replacements(StoreInfo? defaultStoreInfo, ICertificateInfo newCertificate, ICertificateInfo? oldCertificate, bool censor)
         {
             var cachedCertificate = newCertificate as CertificateInfoCache;
             var replacements = new Dictionary<string, string?>
@@ -72,7 +72,7 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
             replacements["6"] = replacements["CacheFolder"];
             replacements["7"] = replacements["RenewalId"];
 
-            return await ScriptClient.ReplaceTokens(input, replacements, secretServiceManager, censor);
+            return replacements;
         }
     }
 }

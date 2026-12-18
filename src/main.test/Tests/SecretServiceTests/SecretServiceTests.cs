@@ -50,19 +50,17 @@ namespace PKISharp.WACS.UnitTests.Tests.SecretServiceTests
             var scriptInstaller = new Script(new DomainObjects.Renewal(), new ScriptOptions(), scriptClient, secretServiceManager);
             var info = CertificateInfoTests.CloudFlare();
             var placeholder = $"{{{SecretServiceManager.VaultPrefix}{secretService.Prefix}/{theKey}}}";
-            var output = scriptInstaller.ReplaceParameters(
+            var output = ScriptClient.ReplaceTokens(
                 placeholder, 
-                null,
-                info, 
-                null, 
+                scriptInstaller.Replacements(null, info, null, false),
+                secretServiceManager,
                 false).Result;
             Assert.AreEqual(theSecret, output);
 
-            var outputCensor = scriptInstaller.ReplaceParameters(
+            var outputCensor = ScriptClient.ReplaceTokens(
                 placeholder,
-                null,
-                info,
-                null,
+                scriptInstaller.Replacements(null, info, null, true),
+                secretServiceManager,
                 true).Result;
             Assert.AreEqual(placeholder, outputCensor);
         }

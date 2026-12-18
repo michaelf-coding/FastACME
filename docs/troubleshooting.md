@@ -26,6 +26,21 @@ First check the executable path, build, account, configuration directory and CA 
 3. If the authoritative answer differs from a recursive resolver's answer, check the TTL and wait for cached results to expire. Review the [resolver policy](../DNS-01.md#resolver-policy) before changing retries.
 4. If a write timed out, inspect the provider's current records. A request can succeed even if the reply never reaches the client. Preserve values belonging to other orders.
 
+## Scripts
+
+Installation, validation, notification, secret and pre/post-execution scripts receive their parameters as configured, with each `{Token}` replaced by its value. Each value is encoded for the program that runs the script, so it arrives as one piece of text: PowerShell for `.ps1`, `sh` for `.sh`, the command processor for `.bat` and `.cmd`, and the program itself otherwise.
+
+Each value is also available to the script as an environment variable named `FASTACME_` followed by the token name in capitals, for example `FASTACME_RENEWALID`, `FASTACME_CACHEPASSWORD` or `FASTACME_TOKEN`. Prefer the environment variables, especially for passwords and other secrets. Secrets from `{vault://...}` tokens are only passed as parameters.
+
+| Symptom | What to check |
+| --- | --- |
+| A `.bat` or `.cmd` script does not start and the log names a token | Batch files only receive values made of letters, digits, spaces and `. _ - : \ / = , @ + *`. Read other values from the environment variable named in the log. |
+| `{Errors}` differs from the logged errors | The `{Errors}` parameter only contains letters, digits, spaces and `. , : ; - _ / ( )`. Other characters are replaced by `?` and the text is cut to 1,000 characters. `FASTACME_ERRORS` contains the full text. |
+| A value with a line break or another control character is refused | Read it from the environment variable named in the log. |
+| PowerShell parameters are refused | A token cannot stand inside `$(...)` within a string or word, or after `--%`. Put the token in quotes as its own parameter, for example `-Name '{Token}'`, or read the environment variable. A value of up to three characters made only of `-` and `%` is refused and has to be read from the environment variable. |
+| A token reaches a PowerShell script unchanged | A token directly after a backtick, inside `${...}` or after a variable name in a double-quoted string is passed as written. |
+| An argument is empty | A token with an empty value is passed as an empty argument. |
+
 ## Collect a useful report
 
 Use [FastACME issues](https://github.com/michaelf-coding/FastACME/issues/new/choose). Include the commit, OS, plugin, expected behavior, observed behavior and a minimal synthetic example. Exclude real domains, credentials, authorization headers, account files, private keys and raw logs. See the [security policy](../SECURITY.md) for confidential reports.
