@@ -2,11 +2,11 @@
 
 [FastACME](../README.md) / Release verification
 
-FastACME 2.6.1 is published as prebuilt archives for Windows and Linux and as source. The command remains `wacs`. The executable's numeric file version is 2.6.1.0.
+FastACME builds self-contained archives for Windows and Linux. The examples use version 2.6.1. Choose a published version from [GitHub Releases](https://github.com/michaelf-coding/FastACME/releases) and use its tag and filenames throughout. The command remains `wacs`. The executable's numeric file version for this example is 2.6.1.0.
 
 ## Downloads
 
-The [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.1) lists these archives. Each client archive contains a self-contained executable, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
+Each client archive contains a self-contained executable, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
 
 | Archive | Contents |
 | --- | --- |
@@ -21,20 +21,21 @@ The [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6
 
 ## Verify a download
 
-For 2.6.1 and newer releases, first verify the provenance of the checksum list with GitHub CLI and confirm that the source tag matches the release.
+Save the archives and `SHA256SUMS.txt` from the same release in a new directory. Version 2.6.0 provides checksums only. For 2.6.1 and newer, verify each downloaded asset, including the checksum file, using GitHub CLI. These examples require both attestations to match the selected tag.
 
 ```sh
-gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME
+gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME --source-ref refs/tags/v2.6.1
+gh attestation verify FastACME.v2.6.1.linux-x64.pluggable.zip -R michaelf-coding/FastACME --source-ref refs/tags/v2.6.1
 ```
 
-Stop if verification fails. The attestation covers the checksum file. Verify the selected archive against it separately.
+On Windows, substitute your chosen Windows filename in the second command. Repeat it for any plugin archives. Stop if any verification fails.
 
 The archives are not code-signed. Compare each download with `SHA256SUMS.txt` before extracting it.
 
 On Linux, run the check from the download directory. `--ignore-missing` skips the files you did not download.
 
 ```bash
-sha256sum --check --ignore-missing SHA256SUMS.txt
+sha256sum --check --strict --ignore-missing SHA256SUMS.txt
 ```
 
 On Windows, compare the output of this command with the line for the same file in `SHA256SUMS.txt`.

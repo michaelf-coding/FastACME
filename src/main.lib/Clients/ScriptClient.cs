@@ -357,8 +357,10 @@ namespace PKISharp.WACS.Clients
                     }
                     ret.ArgumentList.Add("-OutputFormat");
                     ret.ArgumentList.Add("Text");
-                    ret.ArgumentList.Add("-EncodedCommand");
-                    ret.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(command)));
+                    // Windows PowerShell 5.1 sends progress and information records to stderr
+                    // with -EncodedCommand, even when the output format is Text.
+                    ret.ArgumentList.Add("-Command");
+                    ret.ArgumentList.Add(command);
                     break;
                 case ScriptKind.Shell:
                     ret.FileName = "sh";

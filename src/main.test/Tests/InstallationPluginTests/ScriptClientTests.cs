@@ -212,6 +212,26 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
         }
 
         [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task PowerShellDistinguishesProgressFromErrors(bool writeError)
+        {
+            var settings = PowerShellSettings();
+            var script = WriteScript("progress.ps1",
+                "param([string]$Name)\n" +
+                "Write-Progress -Activity 'Checking' -PercentComplete 50\n" +
+                "Write-Host \"Hello $Name\"\n" +
+                "Write-Output 'Done'\n" +
+                (writeError ? "Write-Error 'Sample error'\n" : ""));
+            var client = new ScriptClient(log, settings);
+            var result = await client.RunScript(script.FullName, "-Name '{Value}'", Value("Example Host"));
+
+            Assert.IsTrue(result.Success, result.Output);
+            Assert.AreEqual($"Hello Example Host{Environment.NewLine}Done{Environment.NewLine}", result.Output);
+            Assert.AreEqual(writeError, !log.ErrorMessages.IsEmpty);
+        }
+
+        [TestMethod]
         public async Task PowerShellReceivesNamedParameters()
         {
             var settings = PowerShellSettings();
