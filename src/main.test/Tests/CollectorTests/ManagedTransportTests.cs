@@ -350,7 +350,7 @@ public sealed class ManagedTransportTests
             var reporter = new Reporter(store, () => [Row],
                 (_, _, _, _, _, _) => throw new AssertFailedException("Version 1 must not be used."),
                 TimeProvider.System, CollectorTransport.ExchangeAsync,
-                (command, _) =>
+                (command, _, _) =>
                 {
                     actions.Add(command);
                     return Task.FromResult(new ManagedOutcome(CommandResult.Applied, "renewed"));

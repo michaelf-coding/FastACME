@@ -95,7 +95,8 @@ internal static class ActionProcess
     }
 
     /// <summary>Reporter side. Start the action process and wait for its outcome.</summary>
-    internal static async Task<ManagedOutcome> RunAsync(ManagedCommand command, CancellationToken cancellationToken)
+    internal static async Task<ManagedOutcome> RunAsync(ManagedCommand command, SignedCommand signed,
+        CancellationToken cancellationToken)
     {
         var options = StartInfo(Environment.ProcessPath);
         if (options == null)
