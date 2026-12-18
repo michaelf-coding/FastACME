@@ -182,7 +182,7 @@ namespace PKISharp.WACS.Services
                     }
 
                     var content = JsonSerializer.Serialize(renewal, wacsJson.Renewal);
-                    await file.SafeWrite(content);
+                    await file.SafeWrite(content, ownerOnly: true);
                     _locations[renewal.Id] = (file, Version(content));
                     renewal.New = false;
                     renewal.Updated = false;

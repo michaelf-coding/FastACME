@@ -75,7 +75,7 @@ namespace PKISharp.WACS.Services
             var rawJson = JsonSerializer.Serialize(_data, wacsJson.GlobalValidationPluginOptionsCollection);
             if (!string.IsNullOrWhiteSpace(rawJson))
             {
-                await Store.SafeWrite(rawJson);
+                await Store.SafeWrite(rawJson, ownerOnly: true);
             }
         }
 
