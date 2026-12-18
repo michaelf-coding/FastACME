@@ -2,15 +2,6 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "FluentFTP.GnuTLS": {
-        "type": "Direct",
-        "requested": "[1.0.40, )",
-        "resolved": "1.0.40",
-        "contentHash": "caAcb1AWBfpE9z336buZMN8zwaASOSbztInra46zotvLaD1pcesb9TvZEJQ/WtABrRu+UUojtE8w+4xSjNOFTA==",
-        "dependencies": {
-          "FluentFTP": "48.0.3"
-        }
-      },
       "Autofac": {
         "type": "Transitive",
         "resolved": "9.3.5",
@@ -345,7 +336,6 @@
         "type": "Project",
         "dependencies": {
           "FluentFTP": "[55.1.0, )",
-          "FluentFTP.GnuTLS": "[1.0.40, )",
           "wacs.lib": "[1.0.0, )"
         }
       },

@@ -28,21 +28,6 @@ function New-PluginArchive {
 	param($Plugin)
 
 	New-Archive $Plugin.Folder $Plugin.Files (Join-Path $Out "$($Plugin.Name).v$Version.zip")
-
-	# Native GnuTLS libraries used by the FTP plugin
-	if ($Plugin.Name -eq "plugin.validation.http.ftp") {
-		$gnuTls = @(
-			"libgcc_s_seh-1.dll",
-			"libgmp-10.dll",
-			"libgnutls-30.dll",
-			"libhogweed-6.dll",
-			"libnettle-8.dll",
-			"libwinpthread-1.dll")
-		$available = $gnuTls | Where-Object { Test-Path (Join-Path $Plugin.Folder $_) }
-		if ($available.Count -gt 0) {
-			New-Archive $Plugin.Folder $available (Join-Path $Out "gnutls.v$Version.x64.zip")
-		}
-	}
 }
 
 foreach ($config in $Configs) {

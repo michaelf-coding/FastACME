@@ -113,6 +113,8 @@ Check the [installation and configuration folder requirements](troubleshooting.m
 
 Review validation and notification settings before switching over. Confirm the FTPS certificate or SFTP host key with the server administrator. Check the HTTPS endpoints used by the CA and provider plugins, and verify that authenticated email delivery uses TLS.
 
+FTPS uses .NET TLS. Builds after 2.7.1 no longer include the unused GnuTLS libraries. Leave the old DLLs behind when moving to a clean directory. Remove `Validation.Http.Ftp.UseGnuTls` or its older spelling `Validation.Ftp.UseGnuTls` from your settings. If either is enabled, the FTP plugin logs a warning and continues with .NET TLS.
+
 1. **Record the current setup.** Note the executable path, scheduled identity, active settings, CA, plugin versions, certificate bindings and scheduled jobs. For a move from simple-acme, also check [data paths and migration](../DNS-01.md#moving-an-existing-renewal).
 2. **Prepare a matching build.** [Verify](release-checks.md#verify-a-download) the client and its plugins and extract them together in a clean directory. On Linux, check the [native dependencies](#linux-prerequisites). Review [script parameters](troubleshooting.md#scripts) and any unattended account registration. When the CA publishes terms, use `--accepttos` only after reviewing and accepting them.
 3. **Test separately.** Exercise a [staging order](#prepare-a-staging-order) and [due renewal](renewals.md#exercise-the-scheduled-path-in-staging) under the intended identity. Check the certificate, plugin cleanup, script arguments and service reloads. A new executable directory alone does not isolate the active settings.

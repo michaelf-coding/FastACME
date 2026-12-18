@@ -1,8 +1,5 @@
 ﻿using FluentFTP;
 using FluentFTP.Exceptions;
-#if PLUGGABLE
-using FluentFTP.GnuTLS;
-#endif
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Services;
 using System;
@@ -62,22 +59,23 @@ namespace PKISharp.WACS.Clients
             return _cacheClient;
         }
 
-        private async Task<AsyncFtpClient> BuildClient(Uri uri, int port, FtpEncryptionMode mode, bool allowInsecure)
+        internal static FtpConfig CreateConfig(FtpEncryptionMode mode, bool useGnuTls, ILogService log)
         {
-            var options = new FtpConfig()
+            if (useGnuTls)
+            {
+                log.Warning("Validation.Http.Ftp.UseGnuTls is no longer supported. FTPS uses .NET TLS. Remove this setting to stop the warning.");
+            }
+            return new FtpConfig
             {
                 EncryptionMode = mode,
                 DataConnectionEncryption = true
             };
-            if (settings.Validation.Http.Ftp.UseGnuTls)
-            {
-#if PLUGGABLE
-                options.CustomStream = typeof(GnuTlsStream);
-#else
-                log.Warning($"Unable to use GnuTLS with trimmed build of {VersionService.DefaultClientName}, please download a pluggable build.");
-#endif
-            }
-            var client = new AsyncFtpClient(uri.Host, port, options)
+        }
+
+        private async Task<AsyncFtpClient> BuildClient(Uri uri, int port, FtpEncryptionMode mode, bool allowInsecure)
+        {
+            var config = CreateConfig(mode, settings.Validation.Http.Ftp.UseGnuTls, log);
+            var client = new AsyncFtpClient(uri.Host, port, config)
             {
                 Credentials = await GetNetworkCredential()
             };
