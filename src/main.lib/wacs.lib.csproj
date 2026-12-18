@@ -55,6 +55,7 @@
 		<PackageReference Include="System.Configuration.ConfigurationManager" Version="11.0.0" />
 		<PackageReference Include="System.Net.Http.WinHttpHandler" Version="11.0.1" />
 		<PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+		<PackageReference Include="System.ServiceProcess.ServiceController" Version="11.0.0" />
 		<PackageReference Include="TaskScheduler" Version="2.12.2" />
 	</ItemGroup>
 

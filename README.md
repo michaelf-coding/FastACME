@@ -14,7 +14,7 @@ It reads hostnames from IIS, from a list you enter or from an existing certifica
 [![Platforms: Windows and Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-0ea5e9)](docs/getting-started.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-22c55e)](LICENSE)
 
-[Get started](docs/getting-started.md) · [DNS providers](DNS-01.md) · [Renewals](docs/renewals.md) · [Troubleshooting](docs/troubleshooting.md)
+[Get started](docs/getting-started.md) · [DNS providers](DNS-01.md) · [Renewals](docs/renewals.md) · [Collector](docs/collector.md) · [Troubleshooting](docs/troubleshooting.md)
 
 <img src="docs/screenshots/main-menu.png" width="620" alt="FastACME main menu in test mode with options for creating a certificate, running and managing renewals, more options and quit">
 
@@ -22,6 +22,12 @@ It reads hostnames from IIS, from a list you enter or from an existing certifica
 
 > [!NOTE]
 > **[FastACME 2.5.0](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0)** is the first stable release. Download it for Windows or Linux from the release page, or build it from source. Run a staging order with a separate configuration before you move existing renewals to FastACME.
+
+## Optional certificate reporting
+
+The **2.5.0 review build** can send certificate names, expiry dates, key types and configured challenge methods to your own [FastACME-Collector](https://github.com/michaelf-coding/FastACME-Collector). Reporting is off by default and runs independently of renewal jobs.
+
+Use `feature/collector-2.5` here and [Collector 1.0](https://github.com/michaelf-coding/FastACME-Collector/tree/feature/collector-1.0) on the server. The published `v2.5.0` tag and release downloads do not include reporting. **Pairing sends a report immediately.** Follow the [reporting guide](docs/collector.md) to try an empty report and configure the optional Windows or Linux service.
 
 ## Highlights
 
@@ -106,6 +112,7 @@ Read [the migration checklist](DNS-01.md#moving-an-existing-renewal) before poin
 | [First run on Windows](docs/getting-started.md) | Building, the menus, provider plugins and preparing a staging order |
 | [DNS-01 operations](DNS-01.md) | Provider requirements, resolver policy, stored credentials and migration |
 | [Renewals](docs/renewals.md) | Inspecting, scheduling, switching over and rolling back |
+| [Certificate reporting](docs/collector.md) | Review build, isolated test, enrollment, service management and privacy |
 | [Troubleshooting](docs/troubleshooting.md) | Startup, permissions and DNS validation |
 | [Release verification](docs/release-checks.md) | Downloads, checksums, reproducing the build and the acceptance checks for 2.5.0 |
 
