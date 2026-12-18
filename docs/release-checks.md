@@ -13,7 +13,7 @@ Each client archive contains a self-contained executable, `settings_default.json
 | `FastACME.v2.7.1.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
 | `FastACME.v2.7.1.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
 | `plugin.<type>.<name>.v2.7.1.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
-| `gnutls.v2.7.1.x64.zip` | Native GnuTLS libraries for FTPS with the FTP validation plugin on 64-bit Windows. |
+| `gnutls.v2.7.1.x64.zip` | Legacy native libraries shipped with 2.7.1. The FTP plugin uses .NET TLS and does not need this archive. |
 | `FastACME.2.7.1.nupkg` | The client as a .NET tool package. |
 | `SHA256SUMS.txt` | SHA-256 checksums of every other file in the release. |
 

@@ -1,6 +1,9 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.Client;
 using PKISharp.WACS.Clients;
+using PKISharp.WACS.Configuration.Settings;
+using PKISharp.WACS.Configuration.Settings.Types;
+using PKISharp.WACS.Configuration.Settings.Types.Validation;
 using PKISharp.WACS.Plugins.ValidationPlugins.Http;
 using System;
 using System.Linq;
@@ -72,6 +75,26 @@ public class RemoteHostVerificationTests
     [DataRow("ftp", 990, FtpEncryptionMode.Explicit)]
     public void FtpConnectionsAlwaysRequestTls(string scheme, int port, FtpEncryptionMode expected) =>
         Assert.AreEqual(expected, FtpClient.EncryptionMode(scheme, port));
+
+    [TestMethod]
+    [DataRow(FtpEncryptionMode.Implicit, true)]
+    [DataRow(FtpEncryptionMode.Explicit, true)]
+    [DataRow(FtpEncryptionMode.Explicit, false)]
+    public void FtpUsesDotNetTlsWithLegacySettings(FtpEncryptionMode mode, bool useGnuTls)
+    {
+        var legacy = new Settings
+        {
+            Validation = new ValidationSettings { Ftp = new FtpSettings { UseGnuTls = useGnuTls } }
+        };
+        var settings = new InheritSettings(Settings.Modernize(legacy));
+        var log = new Mock.Services.LogService();
+        var config = FtpClient.CreateConfig(mode, settings.Validation.Http.Ftp.UseGnuTls, log);
+
+        Assert.AreEqual(mode, config.EncryptionMode);
+        Assert.IsTrue(config.DataConnectionEncryption);
+        Assert.IsNull(config.CustomStream);
+        Assert.AreEqual(useGnuTls, log.WarningMessages.Any(message => message.Contains("UseGnuTls")));
+    }
 
     [TestMethod]
     public void HostKeyIsAcceptedWhenItMatchesTheStoredFingerprint()

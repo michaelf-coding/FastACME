@@ -18,7 +18,7 @@ Self-contained builds include the .NET runtime. Minimal Linux installations may 
 
 ## Build the client
 
-For a source build, install Git and the .NET SDK pinned in [global.json](../global.json) (10.0.404 for 2.7.1). On Windows, run these commands in PowerShell.
+For a source build, install Git and the .NET SDK pinned in [global.json](../global.json) for your checkout. The 2.7.1 tag uses SDK 10.0.404. On Windows, run these commands in PowerShell.
 
 ```powershell
 git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
@@ -112,6 +112,8 @@ Continue with [renewals](renewals.md) or [diagnose startup errors](troubleshooti
 Check the [installation and configuration folder requirements](troubleshooting.md#startup-and-permissions) before updating the scheduled task or cron job. A manually launched client may run under a different identity from the one used for automatic renewal.
 
 Review validation and notification settings before switching over. Confirm the FTPS certificate or SFTP host key with the server administrator. Check the HTTPS endpoints used by the CA and provider plugins, and verify that authenticated email delivery uses TLS.
+
+FTPS uses .NET TLS. Builds after 2.7.1 no longer include the unused GnuTLS libraries. Leave the old DLLs behind when moving to a clean directory. Remove `Validation.Http.Ftp.UseGnuTls` or its older spelling `Validation.Ftp.UseGnuTls` from your settings. If either is enabled, the FTP plugin logs a warning and continues with .NET TLS.
 
 1. **Record the current setup.** Note the executable path, scheduled identity, active settings, CA, plugin versions, certificate bindings and scheduled jobs. For a move from simple-acme, also check [data paths and migration](../DNS-01.md#moving-an-existing-renewal).
 2. **Prepare a matching build.** [Verify](release-checks.md#verify-a-download) the client and its plugins and extract them together in a clean directory. On Linux, check the [native dependencies](#linux-prerequisites). Review [script parameters](troubleshooting.md#scripts) and any unattended account registration. When the CA publishes terms, use `--accepttos` only after reviewing and accepting them.

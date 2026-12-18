@@ -115,9 +115,6 @@
     },
     "Http": {
       "CleanupFolders": true,
-      "Ftp": {
-        "UseGnuTls": false
-      },
       "SelfHosting": {
         "Port": null
       }
