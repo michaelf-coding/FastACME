@@ -38,6 +38,14 @@ namespace PKISharp.WACS.Services
             (FileSystemRights)0x40000000 | // GENERIC_WRITE
             (FileSystemRights)0x10000000;  // GENERIC_ALL
 
+        /// <summary>
+        /// Rights that Windows grants to authenticated users on the root folder
+        /// of a volume by default. They allow new entries to be created, but not
+        /// existing entries to be changed.
+        /// </summary>
+        [SupportedOSPlatform("windows")]
+        internal const FileSystemRights CreateRights = FileSystemRights.WriteData | FileSystemRights.AppendData;
+
         private const UnixFileMode SharedWriteModes = UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
         private const UnixFileMode RepairModes = UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
 
@@ -93,6 +101,75 @@ namespace PKISharp.WACS.Services
                     return IsTrustedSid(WindowsOwnerLookup(entry), trustCurrentUser ? CurrentUser() : null);
                 }
                 return IsTrustedUid(UnixOwnerLookup(entry.FullName), trustCurrentUser);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Test the executable and every folder above it, up to and including the
+        /// root of the volume (Windows) or the file system (Linux). Every entry has
+        /// to be trusted and none of them may be a link or other reparse point.
+        /// </summary>
+        /// <param name="executablePath">Full path of the executable</param>
+        /// <param name="failing">The first entry that does not pass</param>
+        public static bool TrustedInstallLocation(string executablePath, out FileSystemInfo? failing) =>
+            TrustedInstallLocation(executablePath, null, out failing);
+
+        /// <summary>
+        /// Test the executable and every folder above it, up to and including
+        /// <paramref name="top"/>, or the root when that is not specified
+        /// </summary>
+        internal static bool TrustedInstallLocation(string executablePath, string? top, out FileSystemInfo? failing)
+        {
+            failing = null;
+            if (string.IsNullOrEmpty(executablePath) || !Path.IsPathFullyQualified(executablePath))
+            {
+                return false;
+            }
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var root = Path.GetPathRoot(executablePath);
+            var stop = top == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(top));
+            FileSystemInfo entry = new FileInfo(Path.GetFullPath(executablePath));
+            while (true)
+            {
+                var isRoot = root != null && string.Equals(
+                    Path.TrimEndingDirectorySeparator(entry.FullName),
+                    Path.TrimEndingDirectorySeparator(root), comparison);
+                if (!InstallEntryTrusted(entry, isRoot))
+                {
+                    failing = entry;
+                    return false;
+                }
+                if (isRoot || (stop != null && string.Equals(Path.TrimEndingDirectorySeparator(entry.FullName), stop, comparison)))
+                {
+                    return true;
+                }
+                var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(entry.FullName));
+                if (string.IsNullOrEmpty(parent))
+                {
+                    return true;
+                }
+                entry = new DirectoryInfo(parent);
+            }
+        }
+
+        private static bool InstallEntryTrusted(FileSystemInfo entry, bool isRoot)
+        {
+            try
+            {
+                entry.Refresh();
+                if (!entry.Exists || entry.Attributes.HasFlag(FileAttributes.ReparsePoint) || entry.LinkTarget != null)
+                {
+                    return false;
+                }
+                if (OperatingSystem.IsWindows())
+                {
+                    return TrustedWindows(entry, CurrentUser(), isRoot ? WriteRights & ~CreateRights : WriteRights);
+                }
+                return TrustedUnix(entry, true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {

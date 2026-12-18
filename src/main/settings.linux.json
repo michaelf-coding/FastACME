@@ -48,7 +48,8 @@
     "RenewalPercentage": 70,
     "RenewalDaysRange": null,
     "RenewalMinimumValidDays": null,
-    "RenewalDisableServerSchedule": false
+    "RenewalDisableServerSchedule": false,
+    "AllowUnprotectedInstallPath": false
   },
   "Notification": {
     "ComputerName": null,

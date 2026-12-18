@@ -14,6 +14,7 @@ namespace PKISharp.WACS.Services.AutoRenew
     {
         private string CronFileName => $"{settings.Client.ClientName.CleanPath()}-{settings.BaseUri.CleanUri().Replace(".", "_")}";
         private FileInfo CronFile => new($"/etc/cron.daily/{CronFileName}");
+        private bool _installLocationChecked;
         private string CronScriptTemplate => $@"
 #!/bin/sh
 # Automatically created by {VersionService.DefaultClientName} ({VersionService.RepositoryUrl})
@@ -50,6 +51,19 @@ cd {(Path.GetDirectoryName(VersionService.ExePath) ?? ".").ShellQuote()}
             {
                 await SetupAutoRenew(runLevel);
             }
+            else
+            {
+                CheckInstallLocation();
+            }
+        }
+
+        public void CheckInstallLocation()
+        {
+            if (!_installLocationChecked && CronFile.Exists)
+            {
+                _installLocationChecked = true;
+                InstallLocation.WarnForExistingTask(log);
+            }
         }
 
         /// <summary>
@@ -62,6 +76,10 @@ cd {(Path.GetDirectoryName(VersionService.ExePath) ?? ".").ShellQuote()}
             if (!Environment.IsPrivilegedProcess)
             {
                 log.Warning("Unable to configure cronjob, not running a superuser.");
+                return;
+            }
+            if (!await InstallLocation.VerifyForSetup(log, settings, null, runLevel))
+            {
                 return;
             }
             var bytes = new UTF8Encoding(true).GetBytes(CronScriptTemplate.Trim().Replace("\r", Environment.NewLine));

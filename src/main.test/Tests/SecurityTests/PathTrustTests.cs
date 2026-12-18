@@ -3,6 +3,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using PathTrust = PKISharp.WACS.Services.PathTrust;
 
 namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
@@ -141,6 +143,118 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
             PathTrust.Repair(file);
             Assert.AreEqual(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead, File.GetUnixFileMode(file.FullName));
             Assert.IsTrue(PathTrust.IsTrusted(file));
+        }
+    }
+
+    [TestClass]
+    public class TrustedInstallLocationTests
+    {
+        private DirectoryInfo _folder = null!;
+
+        [TestInitialize]
+        public void Init() => _folder = Directory.CreateTempSubdirectory("fastacme-install-");
+
+        [TestCleanup]
+        public void Cleanup() => _folder.Delete(true);
+
+        private string CreateTree(string folder = "program")
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(_folder.FullName, folder, "bin"));
+            var path = Path.Combine(directory.FullName, OperatingSystem.IsWindows() ? "wacs.exe" : "wacs");
+            File.WriteAllText(path, "content");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(Path.Combine(_folder.FullName, folder), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            return path;
+        }
+
+        private static void AllowWriteByOthers(string folder)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var info = new DirectoryInfo(folder);
+                var acl = info.GetAccessControl();
+                acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                    FileSystemRights.Modify, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
+                info.SetAccessControl(acl);
+            }
+            else
+            {
+                File.SetUnixFileMode(folder, File.GetUnixFileMode(folder) | UnixFileMode.GroupWrite);
+            }
+        }
+
+        [TestMethod]
+        public void TreeOfTrustedEntriesPasses()
+        {
+            var path = CreateTree();
+            Assert.IsTrue(PathTrust.TrustedInstallLocation(path, _folder.FullName, out var failing));
+            Assert.IsNull(failing);
+        }
+
+        [TestMethod]
+        public void FolderWritableByAnotherPrincipalFails()
+        {
+            var path = CreateTree();
+            var program = Path.Combine(_folder.FullName, "program");
+            AllowWriteByOthers(program);
+            Assert.IsFalse(PathTrust.TrustedInstallLocation(path, _folder.FullName, out var failing));
+            Assert.AreEqual(program, failing?.FullName);
+        }
+
+        [TestMethod]
+        public void LinkInThePathFails()
+        {
+            CreateTree();
+            var link = Path.Combine(_folder.FullName, "linked");
+            Directory.CreateSymbolicLink(link, Path.Combine(_folder.FullName, "program"));
+            var path = Path.Combine(link, "bin", OperatingSystem.IsWindows() ? "wacs.exe" : "wacs");
+            Assert.IsTrue(File.Exists(path));
+            Assert.IsFalse(PathTrust.TrustedInstallLocation(path, _folder.FullName, out var failing));
+            Assert.AreEqual(link, failing?.FullName);
+        }
+
+        [TestMethod]
+        public void MissingOrRelativePathFails()
+        {
+            Assert.IsFalse(PathTrust.TrustedInstallLocation(Path.Combine(_folder.FullName, "missing", "wacs"), _folder.FullName, out var failing));
+            Assert.IsNotNull(failing);
+            Assert.IsFalse(PathTrust.TrustedInstallLocation(Path.Combine("relative", "wacs"), out _));
+            Assert.IsFalse(PathTrust.TrustedInstallLocation("", out _));
+        }
+
+        [TestMethod]
+        [OSCondition(OperatingSystems.Linux)]
+        public void SystemExecutableIsCheckedUpToTheRoot()
+        {
+            const string path = "/usr/bin/stat";
+            Assert.IsTrue(PathTrust.TrustedInstallLocation(path, out _));
+            var original = PathTrust.UnixOwnerLookup;
+            PathTrust.UnixOwnerLookup = entry => entry == "/" ? 4321u : original(entry);
+            try
+            {
+                Assert.IsFalse(PathTrust.TrustedInstallLocation(path, out var failing));
+                Assert.AreEqual("/", failing?.FullName);
+            }
+            finally
+            {
+                PathTrust.UnixOwnerLookup = original;
+            }
+        }
+
+        [TestMethod]
+        [OSCondition(OperatingSystems.Windows)]
+        [SupportedOSPlatform("windows")]
+        public void VolumeRootAcceptsCreateRightsForOtherPrincipals()
+        {
+            var security = new DirectorySecurity();
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
+                FileSystemRights.AppendData, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
+            Assert.IsTrue(PathTrust.HasUntrustedWriteRule(security, null));
+            Assert.IsFalse(PathTrust.HasUntrustedWriteRule(security, null, PathTrust.WriteRights & ~PathTrust.CreateRights));
         }
     }
 }
