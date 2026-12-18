@@ -228,9 +228,9 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
 
         [TestMethod]
         [OSCondition(OperatingSystems.Linux)]
-        public void SystemExecutableIsCheckedUpToTheRoot()
+        public void SystemFileIsCheckedUpToTheRoot()
         {
-            const string path = "/usr/bin/stat";
+            const string path = "/etc/passwd";
             Assert.IsTrue(PathTrust.TrustedInstallLocation(path, out _));
             var original = PathTrust.UnixOwnerLookup;
             PathTrust.UnixOwnerLookup = entry => entry == "/" ? 4321u : original(entry);
