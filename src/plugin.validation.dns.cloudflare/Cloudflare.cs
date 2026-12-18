@@ -29,8 +29,6 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         ILogService log,
         ISettings settings) : DnsValidation<Cloudflare, IAuthorizedSyntax>(dnsClient, log, settings, proxyService)
     {
-        protected override bool SensitiveHttpClient => true;
-
         protected override async Task<IAuthorizedSyntax> CreateClient(HttpClient client)
         {
             return FluentCloudflare.Cloudflare.WithToken(await ssm.EvaluateSecret(options.ApiToken));
