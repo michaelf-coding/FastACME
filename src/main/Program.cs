@@ -1,4 +1,6 @@
-﻿using Autofac;
+﻿// Modified by the FastACME project from simple-acme.
+using Autofac;
+using PKISharp.WACS.Collector;
 using PKISharp.WACS.Services;
 using System;
 using System.Linq;
@@ -19,6 +21,13 @@ namespace PKISharp.WACS.Host
 
         private async static Task Main(string[] args)
         {
+            // Reports run independently of renewals, their mutex and their logs.
+            if (args.Contains("--collector", StringComparer.OrdinalIgnoreCase))
+            {
+                Environment.ExitCode = await CollectorCommand.ExecuteAsync(args).ConfigureAwait(false);
+                return;
+            }
+
             // Error handling
             AppDomain.CurrentDomain.UnhandledException += 
                 new UnhandledExceptionEventHandler(OnUnhandledException);
