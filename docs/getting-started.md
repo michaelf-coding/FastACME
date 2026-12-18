@@ -71,7 +71,7 @@ robocopy src\plugin.validation.dns.route53\bin\publish src\main\bin\Release\net1
 
 The `robocopy` switches skip files that already exist, so the client's own libraries are left untouched. An exit code below 8 means the copy succeeded. Use `wacs.validation.dns.googledns.csproj` or `wacs.validation.dns.godaddy.csproj` in the matching project directory for the other providers.
 
-With a downloaded pluggable client, extract `plugin.validation.dns.route53.v2.6.0.zip` into the client directory instead. Plugin archives contain only the libraries that the client does not already include.
+With a downloaded pluggable client, extract `plugin.validation.dns.route53.v2.6.1.zip` into the client directory instead. Plugin archives contain only the libraries that the client does not already include.
 
 Start the client again and choose **M**. After you select a source, the provider appears in the validation list.
 

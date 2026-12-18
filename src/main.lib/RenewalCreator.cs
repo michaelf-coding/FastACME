@@ -43,7 +43,11 @@ namespace PKISharp.WACS
         {
             // First check by id
             var existingList = await renewalStore.FindByArguments(temp.Id, null);
-            var existing = existingList.FirstOrDefault();
+            if (renewalStore.UnavailableIds.Contains(temp.Id))
+            {
+                throw new InvalidOperationException($"Cannot overwrite renewal {temp.Id}. Check its files and reconcile any duplicate histories.");
+            }
+            var existing = existingList.SingleOrDefault();
 
             // If Id has been specified, we don't consider the Friendlyname anymore
             // So specifying --id becomes a way to create duplicate certificates
@@ -89,17 +93,13 @@ namespace PKISharp.WACS
         }
 
         /// <summary>
-        /// Setup a new scheduled renewal
+        /// Configure a new renewal or edit the selected ID under the renewal lock.
         /// </summary>
-        /// </summary>
-        /// <param name="runLevel"></param>
-        /// <param name="steps"></param>
-        /// <param name="tempRenewal"></param>
-        /// <returns></returns>
-        internal async Task SetupRenewal(RunLevel runLevel, Steps steps = Steps.All, Renewal? tempRenewal = null)
+        internal async Task SetupRenewal(RunLevel runLevel, Steps steps = Steps.All, Renewal? tempRenewal = null, TimeSpan? lockWait = null)
         {
             log.Information(LogType.All, "Running in mode: {runLevel}", runLevel);
 
+            var editId = tempRenewal is { New: false } ? tempRenewal.Id : null;
             tempRenewal ??= new Renewal
             {
                 New = true,
@@ -108,6 +108,58 @@ namespace PKISharp.WACS
                 PfxPassword = protectedStringFactory.Create(PasswordGenerator.Generate())
             };
 
+            // New settings can be collected without blocking an active renewal.
+            // Edits must start from the latest configuration as well as its history.
+            if (editId == null && !await Configure(tempRenewal, runLevel, steps))
+            {
+                return;
+            }
+
+            using var guard = await RenewalLock.AcquireForRun(settings, log, exceptionHandler,
+                lockWait ?? (runLevel.HasFlag(RunLevel.Interactive) ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(2)));
+            if (guard == null)
+            {
+                return;
+            }
+            renewalStore.InvalidateCache();
+            try
+            {
+                Renewal renewal;
+                if (editId != null)
+                {
+                    var current = (await renewalStore.List()).SingleOrDefault(r => r.Id == editId);
+                    if (current == null)
+                    {
+                        exceptionHandler.HandleException(message: $"Skipping selected renewal {editId} because it is missing or ambiguous.");
+                        return;
+                    }
+                    if (!await Configure(current, runLevel, steps))
+                    {
+                        return;
+                    }
+                    current.Updated = true;
+                    renewal = current;
+                }
+                else
+                {
+                    renewal = await CreateRenewal(tempRenewal, runLevel);
+                }
+
+                while (await FirstRun(renewal, runLevel)) { }
+            }
+            catch (RenewalPersistenceException ex)
+            {
+                exceptionHandler.HandleException(ex);
+            }
+            finally
+            {
+                // A cancelled edit or a failed first run may have changed cached settings.
+                renewalStore.InvalidateCache();
+            }
+        }
+
+        private async Task<bool> Configure(Renewal tempRenewal, RunLevel runLevel, Steps steps)
+        {
             // Choose the target plugin
             var resolver = CreateResolver(container, runLevel);
             if (steps.HasFlag(Steps.Source))
@@ -115,7 +167,7 @@ namespace PKISharp.WACS
                 var targetOptions = await SetupTarget(resolver, runLevel);
                 if (targetOptions == null)
                 {
-                    return;
+                    return false;
                 }
                 tempRenewal.TargetPluginOptions = targetOptions;
             }
@@ -128,12 +180,12 @@ namespace PKISharp.WACS
             if (initialTarget == null)
             {
                 exceptionHandler.HandleException(message: $"Source plugin {targetPluginName} was unable to generate the certificate parameters.");
-                return;
+                return false;
             }
             if (!targetValidator.IsValid(initialTarget, false))
             {
                 exceptionHandler.HandleException(message: $"Source plugin {targetPluginName} generated an invalid source.");
-                return;
+                return false;
             }
             log.Information("Source generated using plugin {name}: {target}", targetPluginName, initialTarget);
 
@@ -153,7 +205,7 @@ namespace PKISharp.WACS
                 tempRenewal.OrderPluginOptions = await SetupOrder(resolver, runLevel);
                 if (tempRenewal.OrderPluginOptions == null)
                 {
-                    return;
+                    return false;
                 }
             }
 
@@ -244,7 +296,7 @@ namespace PKISharp.WACS
                 var validationOptions = await SetupValidation(validationResolver, runLevel);
                 if (validationOptions == null)
                 {
-                    return;
+                    return false;
                 }
                 tempRenewal.ValidationPluginOptions = validationOptions;
             }
@@ -259,7 +311,7 @@ namespace PKISharp.WACS
                 tempRenewal.CsrPluginOptions = await SetupCsr(resolver, runLevel);
                 if (tempRenewal.CsrPluginOptions == null)
                 {
-                    return;
+                    return false;
                 }
             }
 
@@ -273,7 +325,7 @@ namespace PKISharp.WACS
                 }
                 else
                 {
-                    return;
+                    return false;
                 }
             }
 
@@ -287,7 +339,7 @@ namespace PKISharp.WACS
                 }
                 else
                 {
-                    return;
+                    return false;
                 }
             }
 
@@ -312,17 +364,11 @@ namespace PKISharp.WACS
                 }
                 catch
                 {
-                    return;
+                    return false;
                 }
             }
 
-            // Try to run for the first time
-            var renewal = await CreateRenewal(tempRenewal, runLevel);
-            var retry = true;
-            while (retry)
-            {
-                retry = await FirstRun(renewal, runLevel);
-            }
+            return true;
         }
 
         /// <summary>
@@ -407,9 +453,9 @@ namespace PKISharp.WACS
             }
             else
             {
+                await renewalStore.Save(renewal, result);
                 try
                 {
-                    await renewalStore.Save(renewal, result);
                     await notification.NotifyCreated(renewal, log.Lines);
                 }
                 catch (Exception ex)

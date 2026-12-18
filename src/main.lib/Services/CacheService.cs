@@ -1,4 +1,5 @@
 ﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Collector;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services.Serialization;
@@ -107,10 +108,12 @@ namespace PKISharp.WACS.Services
         /// <summary>
         /// Delete cached files related to a specific renewal
         /// </summary>
-        /// <param name="renewal"></param>
-        private void ClearCache(string pattern)
+        /// <param name="pattern"></param>
+        private void ClearCache(string pattern) => ClearCache(_cache.EnumerateFiles(pattern));
+
+        private void ClearCache(IEnumerable<FileInfo> files)
         {
-            foreach (var f in _cache.EnumerateFiles(pattern))
+            foreach (var f in files)
             {
                 _log.Verbose("Deleting {file} from {folder}", f.Name, _cache.FullName);
                 try
@@ -398,8 +401,19 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         public async Task<ICertificateInfo> StorePfx(Order order, CertificateOption option)
         {
-            ClearCache(order, postfix: $"*{PfxPostFix}");
-            ClearCache($"{order.Renewal.Id}*{PfxPostFixLegacy}");
+            var path = GetPath(order.Renewal, $"-{CacheKey(order)}{PfxPostFix}");
+            var prefix = $"{order.Renewal.Id}-{order.CacheKeyPart}-";
+            var legacy = $"{order.Renewal.Id}{PfxPostFixLegacy}";
+            // The default order can overwrite its PFX in place. Named orders
+            // also replace older cache keys, but must not clear longer IDs.
+            var previous = _cache.EnumerateFiles("*.pfx").Where(f =>
+                f.FullName == path || f.Name == legacy ||
+                (order.CacheKeyPart != null && FileHash(f.Name, prefix, PfxPostFix) != null)).ToArray();
+            if (previous.Length != 0)
+            {
+                PreserveInstalledLeaves(order.Renewal, previous);
+                ClearCache(previous);
+            }
 
             var save = option.WithPrivateKey;
             if (_settings.Cache.ReuseDays <= 0)
@@ -407,9 +421,7 @@ namespace PKISharp.WACS.Services
                 save = option.WithoutPrivateKey;
             }
 
-            var cache = await save.PfxSave(
-                GetPath(order.Renewal, $"-{CacheKey(order)}{PfxPostFix}"), 
-                order.Renewal.PfxPassword?.Value);
+            var cache = await save.PfxSave(path, order.Renewal.PfxPassword?.Value);
         
             if (_settings.Cache.ReuseDays <= 0)
             {
@@ -427,6 +439,62 @@ namespace PKISharp.WACS.Services
                 cache.Directory?.FullName,
                 _settings.Cache.ReuseDays);
             return FromCache(cache, order.Renewal.PfxPassword?.Value);
+        }
+
+        // Both the cache key and the certificate thumbprint are 40 hex characters.
+        private static string? FileHash(string name, string prefix, string suffix)
+        {
+            if (name.Length != prefix.Length + 40 + suffix.Length ||
+                !name.StartsWith(prefix, StringComparison.Ordinal) || !name.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return null;
+            }
+            var hash = name[prefix.Length..^suffix.Length];
+            return hash.All(char.IsAsciiHexDigit) ? hash : null;
+        }
+
+        private void PreserveInstalledLeaves(Renewal renewal, FileInfo[] previous)
+        {
+            HashSet<string> current;
+            try
+            {
+                current = CertificateSnapshot.CurrentThumbprints(renewal.History);
+            }
+            catch (InvalidDataException ex)
+            {
+                _log.Warning(ex, "Unable to identify installed certificates from renewal history");
+                return;
+            }
+            // Retire superseded leaves on the next replacement.
+            var prefix = $"{renewal.Id}-";
+            var suffix = CertificateSnapshot.PublicLeafSuffix;
+            ClearCache(_cache.EnumerateFiles($"*{suffix}").Where(f =>
+                FileHash(f.Name, prefix, suffix) is string thumbprint && !current.Contains(thumbprint)));
+            if (current.Count == 0) { return; }
+
+            // Installation follows cache replacement. Keep only public DER from
+            // successful orders, so a failed retry cannot displace the last success.
+            var error = CertificateSnapshot.ReadMatches(previous, renewal.PfxPassword?.Value, current, cert =>
+            {
+                var path = GetPath(renewal, $"-{cert.Thumbprint}{suffix}");
+                var temp = Path.Combine(_cache.FullName, Path.GetRandomFileName());
+                try
+                {
+                    using (var stream = FileInfoExtensions.CreateFile(temp, ownerOnly: true))
+                    {
+                        stream.Write(cert.RawDataMemory.Span);
+                    }
+                    File.Move(temp, path, overwrite: true);
+                }
+                finally
+                {
+                    File.Delete(temp);
+                }
+            });
+            if (error != null && current.Count != 0)
+            {
+                _log.Warning(error, "Unable to read a previous certificate for the renewal snapshot");
+            }
         }
 
         /// <summary>

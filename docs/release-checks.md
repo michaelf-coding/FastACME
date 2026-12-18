@@ -1,25 +1,33 @@
-# FastACME 2.6.0 verification
+# FastACME 2.6.1 verification
 
 [FastACME](../README.md) / Release verification
 
-FastACME 2.6.0 is published as prebuilt archives for Windows and Linux and as source. The command remains `wacs`. The executable's numeric file version is 2.6.0.0.
+FastACME 2.6.1 is published as prebuilt archives for Windows and Linux and as source. The command remains `wacs`. The executable's numeric file version is 2.6.1.0.
 
 ## Downloads
 
-The [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.0) lists these archives. Each client archive contains a self-contained executable, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
+The [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.1) lists these archives. Each client archive contains a self-contained executable, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
 
 | Archive | Contents |
 | --- | --- |
-| `FastACME.v2.6.0.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
-| `FastACME.v2.6.0.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
-| `plugin.<type>.<name>.v2.6.0.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
-| `gnutls.v2.6.0.x64.zip` | Native GnuTLS libraries for FTPS with the FTP validation plugin on 64-bit Windows. |
-| `FastACME.2.6.0.nupkg` | The client as a .NET tool package. |
+| `FastACME.v2.6.1.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
+| `FastACME.v2.6.1.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
+| `plugin.<type>.<name>.v2.6.1.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
+| `gnutls.v2.6.1.x64.zip` | Native GnuTLS libraries for FTPS with the FTP validation plugin on 64-bit Windows. |
+| `FastACME.2.6.1.nupkg` | The client as a .NET tool package. |
 | `SHA256SUMS.txt` | SHA-256 checksums of every other file in the release. |
 
 `<platform>` is one of `win-x64`, `win-x86`, `win-arm64`, `linux-x64` and `linux-arm64`.
 
 ## Verify a download
+
+For 2.6.1 and newer releases, first verify the provenance of the checksum list with GitHub CLI and confirm that the source tag matches the release.
+
+```sh
+gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME
+```
+
+Stop if verification fails. The attestation covers the checksum file. Verify the selected archive against it separately.
 
 The archives are not code-signed. Compare each download with `SHA256SUMS.txt` before extracting it.
 
@@ -32,17 +40,19 @@ sha256sum --check --ignore-missing SHA256SUMS.txt
 On Windows, compare the output of this command with the line for the same file in `SHA256SUMS.txt`.
 
 ```powershell
-(Get-FileHash .\FastACME.v2.6.0.win-x64.pluggable.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+(Get-FileHash .\FastACME.v2.6.1.win-x64.pluggable.zip -Algorithm SHA256).Hash.ToLowerInvariant()
 ```
 
 The [release workflow](../.github/workflows/release.yml) builds the archives on GitHub-hosted runners from the tagged commit and verifies the checksums before publishing.
 
 ## Reproduce the build
 
-Use a short directory on Windows with Git and a .NET SDK that supports .NET 10. Clone the tag with its pinned submodules. An automatically generated source archive can omit submodule contents.
+Use a short directory on Windows with Git and the .NET SDK version specified in `global.json` (10.0.404 for this release). Clone the tag with its pinned submodules. An automatically generated source archive can omit submodule contents.
+
+Run `./build/02-build.ps1 -RestoreOnly` to check the release dependency locks without publishing. When deliberately changing dependencies or the SDK, run `./build/02-build.ps1 -UpdateLockFiles` and review the generated files in `build/locks/` before committing.
 
 ```powershell
-git -c core.longpaths=true clone --branch v2.6.0 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+git -c core.longpaths=true clone --branch v2.6.1 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 Set-Location FastACME
 git rev-parse HEAD
 git -c core.longpaths=true submodule status

@@ -8,6 +8,9 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Services
 {
+    internal sealed class RenewalPersistenceException(string id, Exception inner) : Exception(
+        $"Could not save the result for renewal {id}. Check the installed certificate and reconcile the renewal history before retrying.", inner);
+
     /// <summary>
     /// Manage the collection of renewals. The actual 
     /// implementations handle persistance of the objects
@@ -34,10 +37,18 @@ namespace PKISharp.WACS.Services
             _dueDateService = dueDateService;
         }
 
+        public IReadOnlySet<string> UnavailableIds { get; private set; } = new HashSet<string>();
+
+        public void InvalidateCache()
+        {
+            _backend.InvalidateCache();
+            UnavailableIds = new HashSet<string>();
+        }
+
         public async Task<IEnumerable<Renewal>> FindByArguments(string? id, string? friendlyName)
         {
             // AND filtering by input parameters
-            var ret = await _backend.Read();
+            IEnumerable<Renewal> ret = await List();
             if (!string.IsNullOrEmpty(friendlyName))
             {
                 var regex = new Regex(friendlyName.ToLower().PatternToRegex());
@@ -45,15 +56,38 @@ namespace PKISharp.WACS.Services
             }
             if (!string.IsNullOrEmpty(id))
             {
-                ret = ret.Where(x => string.Equals(id, x.Id, StringComparison.InvariantCultureIgnoreCase));
+                ret = ret.Where(x => string.Equals(id, x.Id, StringComparison.OrdinalIgnoreCase));
             }
             return ret;
         }
 
         public async Task Save(Renewal renewal, RenewResult result)
         {
-            var renewals = await _backend.Read();
-            var renewalList = renewals.ToList();
+            try
+            {
+                await SaveResult(renewal, result);
+            }
+            catch (Exception ex)
+            {
+                InvalidateCache();
+                throw new RenewalPersistenceException(renewal.Id, ex);
+            }
+
+            if (result.Success == true && _dueDateService.DueDate(renewal) is { } date)
+            {
+                _log.Information(LogType.All, "Next renewal due after {date}", _inputService.FormatDate(date.Start));
+            }
+        }
+
+        private async Task SaveResult(Renewal renewal, RenewResult result)
+        {
+            var renewalList = await List();
+            if (UnavailableIds.Contains(renewal.Id) ||
+                (renewal.New ? renewalList.Any(r => string.Equals(r.Id, renewal.Id, StringComparison.OrdinalIgnoreCase))
+                             : !renewalList.Contains(renewal)))
+            {
+                throw new InvalidOperationException($"Renewal {renewal.Id} is unavailable or has changed. Reload it before saving.");
+            }
             if (renewal.New)
             {
                 renewal.History = [];
@@ -61,16 +95,7 @@ namespace PKISharp.WACS.Services
                 _log.Information(LogType.All, "Adding renewal for {friendlyName}", renewal.LastFriendlyName);
             }
 
-            // Set next date
             renewal.History.Add(result);
-            if (result.Success == true)
-            {
-                var date = _dueDateService.DueDate(renewal);
-                if (date != null)
-                {
-                    _log.Information(LogType.All, "Next renewal due after {date}", _inputService.FormatDate(date.Start));
-                }
-            }
             renewal.Updated = true;
             await _backend.Write(renewalList);
         }
@@ -82,8 +107,12 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         public async Task Import(Renewal renewal)
         {
-            var renewals = await _backend.Read();
-            var renewalList = renewals.ToList();
+            var renewalList = await List();
+            if (UnavailableIds.Contains(renewal.Id) || renewalList.Any(r => string.Equals(r.Id, renewal.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException($"A renewal file already exists for {renewal.Id}.");
+            }
+            renewal.New = true;
             renewalList.Add(renewal);
             _log.Information(LogType.All, "Importing renewal {renewal}", renewal);
             await _backend.Write(renewalList);
@@ -96,7 +125,7 @@ namespace PKISharp.WACS.Services
         public async Task Encrypt()
         {
             _log.Information("Updating files in: {settings}", _settings.Client.ConfigurationPath);
-            var renewals = await _backend.Read();
+            var renewals = await AllForUpdate();
             foreach (var r in renewals)
             {
                 r.Updated = true;
@@ -105,10 +134,38 @@ namespace PKISharp.WACS.Services
             await _backend.Write(renewals);
         }
 
+        private async Task<List<Renewal>> AllForUpdate()
+        {
+            var renewals = await List();
+            if (UnavailableIds.Count != 0)
+            {
+                throw new InvalidOperationException("Cannot update all renewals. Check unreadable files and reconcile duplicate histories first.");
+            }
+            return renewals;
+        }
+
         /// <summary>
         /// Get a list of current renewals
         /// </summary>
-        public async Task<List<Renewal>> List() => [.. await _backend.Read()];
+        public async Task<List<Renewal>> List()
+        {
+            var renewals = await _backend.Read();
+            var unavailable = new HashSet<string>(_backend.UnavailableIds, StringComparer.OrdinalIgnoreCase);
+            var unique = new List<Renewal>();
+            foreach (var group in renewals.GroupBy(r => r.Id, StringComparer.OrdinalIgnoreCase))
+            {
+                if (group.Count() > 1)
+                {
+                    unavailable.Add(group.Key);
+                }
+                else if (!unavailable.Contains(group.Key))
+                {
+                    unique.Add(group.Single());
+                }
+            }
+            UnavailableIds = unavailable;
+            return unique;
+        }
 
         /// <summary>
         /// Cancel specific renewal
@@ -116,7 +173,11 @@ namespace PKISharp.WACS.Services
         /// <param name="renewal"></param>
         public async Task Cancel(Renewal renewal)
         {
-            var renewals = await _backend.Read();
+            var renewals = await List();
+            if (UnavailableIds.Contains(renewal.Id))
+            {
+                throw new InvalidOperationException($"Cannot cancel renewal {renewal.Id}. Check its files and reconcile any duplicate histories.");
+            }
             var found = renewals.FirstOrDefault(x => x.Id == renewal.Id);
             if (found == null)
             {
@@ -133,7 +194,7 @@ namespace PKISharp.WACS.Services
         /// </summary>
         public async Task Clear()
         {
-            var renewals = await _backend.Read();
+            var renewals = await AllForUpdate();
             _ = renewals.All(x => x.Deleted = true);
             await _backend.Write(renewals);
             _log.Warning("All renewals cancelled");

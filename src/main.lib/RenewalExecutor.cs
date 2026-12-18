@@ -41,7 +41,7 @@ namespace PKISharp.WACS
         /// <param name="renewal"></param>
         /// <param name="runLevel"></param>
         /// <returns></returns>
-        public async Task<RenewResult> HandleRenewal(Renewal renewal, RunLevel runLevel)
+        public virtual async Task<RenewResult> HandleRenewal(Renewal renewal, RunLevel runLevel)
         {
             input.CreateSpace();
             log.Reset();

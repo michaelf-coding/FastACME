@@ -5,8 +5,11 @@ using Org.BouncyCastle.X509;
 using PKISharp.WACS.Collector;
 using PKISharp.WACS.Configuration.Settings;
 using PKISharp.WACS.Configuration.Settings.Types;
+using PKISharp.WACS.DomainObjects;
+using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
+using PKISharp.WACS.Services.Serialization;
 using System;
 using System.IO;
 using System.Linq;
@@ -15,6 +18,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace PKISharp.WACS.UnitTests.Tests.CollectorTests;
 
@@ -110,6 +114,108 @@ public sealed class CertificateSnapshotTests
     }
 
     [TestMethod]
+    public void OverlappingIdsAndUnreadableCandidatesRequireEveryCurrentThumbprint()
+    {
+        using var one = CreateCertificate(Expired, true, "one.example.test");
+        using var two = CreateCertificate(Future, true, "two.example.test");
+        WritePfx(Cache, "site-a-cache.pfx", two, "second");
+        File.WriteAllText(Path.Combine(Cache, "site-b-temp.pfx"), "broken");
+        WritePfx(Cache, "site-main-current-temp.pfx", one, "first");
+        WriteRenewal("site-a", $$"""[{"Success":true,"Thumbprints":["{{two.Thumbprint}}"]}]""", "clear-second");
+        WriteRenewal("site", $$"""[{"Success":true,"Thumbprints":["{{one.Thumbprint}}"]}]""", "clear-first");
+
+        var snapshot = CertificateSnapshot.Read(Root);
+
+        Assert.HasCount(2, snapshot);
+        Assert.AreEqual("site", snapshot.Single(x => x.Website == "one.example.test").RenewalId);
+        Assert.AreEqual("site-a", snapshot.Single(x => x.Website == "two.example.test").RenewalId);
+
+        WriteRenewal("site", $$"""[{"Success":true,"Thumbprints":["{{one.Thumbprint}}","missing"]}]""", "clear-first");
+        Assert.Throws<InvalidDataException>(() => CertificateSnapshot.Read(Root));
+    }
+
+    [TestMethod]
+    [DataRow(null, 1)]
+    [DataRow("extra", 0)]
+    public async Task ReplacingPfxBeforeFailedInstallsPreservesOnlyTheLastSuccessfulPublicLeaf(string? part, int reuseDays)
+    {
+        using var installed = CreateCertificate(Expired, true, "installed.example.test");
+        using var failed = CreateCertificate(Future, true, "failed.example.test");
+        using var retry = CreateCertificate(Future, true, "retry.example.test");
+        using var other = CreateCertificate(Future, true, "other.example.test");
+        WritePfx(Cache, "site-a-cache.pfx", other, "other");
+        WriteRenewal("site-a", $$"""[{"Success":true,"Thumbprints":["{{other.Thumbprint}}"]}]""", "clear-other");
+
+        var (cache, order) = CreateOrder(part, reuseDays);
+        var renewal = order.Renewal;
+        async Task Replace(X509Certificate2 cert)
+        {
+            var pfx = PfxService.GetPfx(PfxProtectionMode.Aes256);
+            using var stream = new MemoryStream(cert.Export(X509ContentType.Pfx, "test"));
+            pfx.Store.Load(stream, "test".ToCharArray());
+            await cache.StorePfx(order, new CertificateOption(new CertificateInfo(pfx), new CertificateInfo(PublicPfx(cert))));
+        }
+        void Record(X509Certificate2 cert, bool success)
+        {
+            renewal.History.Add(new RenewResult
+            {
+                Success = success,
+                OrderResults = [new OrderResult(part ?? "main") { Success = success, Thumbprint = cert.Thumbprint }]
+            });
+            WriteRenewal(renewal.Id, JsonSerializer.Serialize(renewal.History), "clear-first");
+        }
+
+        await Replace(installed);
+        Record(installed, true);
+        await Replace(failed);
+        Record(failed, false);
+        await Replace(retry);
+        Record(retry, false);
+
+        var snapshot = CertificateSnapshot.Read(Root);
+        Assert.HasCount(2, snapshot);
+        Assert.Contains(new CertificateStatus("installed.example.test", Expired, "ECDSA P-256", "dns-01") { RenewalId = "site" }, snapshot);
+        Assert.AreEqual("other.example.test", snapshot.Single(x => x.RenewalId == "site-a").Website);
+        Assert.HasCount(3, Directory.GetFiles(Cache));
+        Assert.HasCount(2, Directory.GetFiles(Cache, "*.pfx"));
+        var retained = Directory.GetFiles(Cache, "*.cer").Single();
+        CollectionAssert.AreEqual(installed.RawData, File.ReadAllBytes(retained));
+
+        File.WriteAllBytes(retained, failed.RawData);
+        Assert.Throws<InvalidDataException>(() => CertificateSnapshot.Read(Root));
+        Record(retry, true);
+        Assert.AreEqual("retry.example.test", CertificateSnapshot.Read(Root).Single(x => x.RenewalId == "site").Website);
+
+        await Replace(failed);
+        Record(failed, false);
+        CollectionAssert.AreEqual(retry.RawData, File.ReadAllBytes(Directory.GetFiles(Cache, "*.cer").Single()));
+        Assert.AreEqual("retry.example.test", CertificateSnapshot.Read(Root).Single(x => x.RenewalId == "site").Website);
+    }
+
+    [TestMethod]
+    public async Task FailedPublicLeafWriteLeavesTheOriginalLegacyPfxIntact()
+    {
+        using var installed = CreateCertificate(Expired, true, "installed.example.test");
+        using var replacement = CreateCertificate(Future, true, "replacement.example.test");
+        WritePfx(Cache, "site-cache.pfx", installed, "first", includeKey: true);
+        var (cache, order) = CreateOrder(null, 0);
+        order.Renewal.History.Add(new RenewResult { Success = true, ThumbprintsJson = [installed.Thumbprint] });
+        WriteRenewal("site", JsonSerializer.Serialize(order.Renewal.History), "clear-first");
+        var leaf = new CertificateInfo(PublicPfx(replacement));
+        Directory.CreateDirectory(Path.Combine(Cache, $"site-{installed.Thumbprint}{CertificateSnapshot.PublicLeafSuffix}"));
+
+        try
+        {
+            await cache.StorePfx(order, new CertificateOption(leaf, leaf));
+            Assert.Fail("Replacement must stop when the public certificate cannot be saved.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+        Assert.AreEqual("site-cache.pfx", Path.GetFileName(Directory.GetFiles(Cache).Single()));
+        Assert.AreEqual("installed.example.test", CertificateSnapshot.Read(Root).Single().Website);
+    }
+
+    [TestMethod]
     public void ReadsLegacyHistoryInNestedDirectoryAndServerCacheOverride()
     {
         var endpoint = new Uri("https://ca.example.test/directory");
@@ -154,7 +260,8 @@ public sealed class CertificateSnapshotTests
         Directory.CreateDirectory(Cache);
         Assert.ThrowsExactly<InvalidDataException>(() => CertificateSnapshot.Read(Root));
         File.WriteAllText(Path.Combine(Cache, "test-main-other-temp.pfx"), "broken");
-        Assert.Throws<CryptographicException>(() => CertificateSnapshot.Read(Root));
+        var error = Assert.ThrowsExactly<InvalidDataException>(() => CertificateSnapshot.Read(Root));
+        Assert.IsInstanceOfType<CryptographicException>(error.InnerException);
         File.WriteAllText(Path.Combine(Root, "test.renewal.json"), """{"Id":"different","History":[]}""");
         Assert.ThrowsExactly<InvalidDataException>(() => CertificateSnapshot.Read(Root));
         File.WriteAllText(Path.Combine(Root, "test.renewal.json"), "{");
@@ -169,6 +276,18 @@ public sealed class CertificateSnapshotTests
     public void ConfiguredChallengeNeverExposesUnknownFields(string plugin, string? method, string expected)
     {
         Assert.AreEqual(expected, new SnapshotValidation(plugin, method).Challenge());
+    }
+
+    private (CacheService, Order) CreateOrder(string? part, int reuseDays)
+    {
+        var log = new Mock.Services.LogService();
+        var factory = new ProtectedStringFactory(new Mock.Services.MockProtector(), log);
+        var settings = new Mock.Services.MockSettingsService(new Settings
+        {
+            Cache = new CacheSettings { Path = Cache, ReuseDays = reuseDays }
+        });
+        var renewal = new Renewal { Id = "site", PfxPassword = factory.Create("first") };
+        return (new CacheService(log, settings, factory), new Order(renewal, new Target(new DnsIdentifier("example.test")), part));
     }
 
     private void WriteRenewal(string id, string history, string encoded = "") =>
@@ -205,9 +324,14 @@ public sealed class CertificateSnapshotTests
             return;
         }
         // Mirror FastACME's public-only cache format for Cache.ReuseDays = 0.
+        using var stream = File.Create(path);
+        PublicPfx(cert).Store.Save(stream, password.ToCharArray(), new SecureRandom());
+    }
+
+    private static PfxWrapper PublicPfx(X509Certificate2 cert)
+    {
         var pfx = PfxService.GetPfx(PfxProtectionMode.Aes256);
         pfx.Store.SetCertificateEntry("leaf", new X509CertificateEntry(new X509CertificateParser().ReadCertificate(cert.RawData)));
-        using var stream = File.Create(path);
-        pfx.Store.Save(stream, password.ToCharArray(), new SecureRandom());
+        return pfx;
     }
 }

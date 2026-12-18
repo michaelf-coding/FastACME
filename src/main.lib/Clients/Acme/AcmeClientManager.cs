@@ -1,4 +1,5 @@
-﻿using ACMESharp;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp;
 using ACMESharp.Protocol;
 using ACMESharp.Protocol.Resources;
 using PKISharp.WACS.Configuration;
@@ -8,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -191,22 +193,22 @@ namespace PKISharp.WACS.Clients.Acme
         /// <returns></returns>
         private async Task<Account?> SetupAccount(AcmeProtocolClient client, RunLevel runLevel)
         {
-            // Accept the terms of service, if defined by the server
-            try
+            var termsOfServiceAgreed = false;
+            if (client.Directory.Meta?.TermsOfService is string termsUrl)
             {
-                var (_, filename, content) = await client.GetTermsOfServiceAsync();
-                log.Verbose("Terms of service downloaded");
-                if (!string.IsNullOrEmpty(filename) && content != null)
+                try
                 {
-                    if (!await AcceptTos(filename, content, runLevel))
-                    {
-                        return null;
-                    }
+                    termsOfServiceAgreed = await AcceptTos(termsUrl, runLevel);
                 }
-            }
-            catch (Exception ex)
-            {
-                log.Error(ex, "Error getting terms of service");
+                catch (Exception ex)
+                {
+                    log.Error(ex, "Unable to retrieve or present the terms of service");
+                    return null;
+                }
+                if (!termsOfServiceAgreed)
+                {
+                    return null;
+                }
             }
 
             var eabRequired = client.Directory?.Meta?.ExternalAccountRequired ?? false;
@@ -240,7 +242,7 @@ namespace PKISharp.WACS.Clients.Acme
             AccountDetails newAccountDetails;
             try
             {
-                newAccountDetails = await CreateAccount(client, newAccount.Signer, contacts, eabArgs);
+                newAccountDetails = await CreateAccount(client, newAccount.Signer, contacts, eabArgs, termsOfServiceAgreed);
             }
             catch (AcmeProtocolException apex)
             {
@@ -249,7 +251,7 @@ namespace PKISharp.WACS.Clients.Acme
                 if (apex.ProblemType == ProblemType.BadSignatureAlgorithm && newAccount.Signer.KeyType != "RS256")
                 {
                     newAccount = accountManager.NewAccount("RS256");
-                    newAccountDetails = await CreateAccount(client, newAccount.Signer, contacts, eabArgs);
+                    newAccountDetails = await CreateAccount(client, newAccount.Signer, contacts, eabArgs, termsOfServiceAgreed);
                 }
                 else
                 {
@@ -271,16 +273,9 @@ namespace PKISharp.WACS.Clients.Acme
         /// <summary>
         /// Attempt to create an account using specific parameters
         /// </summary>
-        /// <param name="client"></param>
-        /// <param name="signer"></param>
-        /// <param name="contacts"></param>
-        /// <param name="eabAlg"></param>
-        /// <param name="eabKid"></param>
-        /// <param name="eabKey"></param>
-        /// <returns></returns>
         private async Task<AccountDetails> CreateAccount(
             AcmeProtocolClient client, AccountSigner signer,
-            string[]? contacts, EabCredential? eabCredential)
+            string[]? contacts, EabCredential? eabCredential, bool termsOfServiceAgreed)
         {
             if (client.Account != null)
             {
@@ -300,19 +295,32 @@ namespace PKISharp.WACS.Clients.Acme
             return await client.Retry(
                 () => client.CreateAccountAsync(
                     contacts,
-                    termsOfServiceAgreed: true,
+                    termsOfServiceAgreed,
                     externalAccountBinding: externalAccount?.Payload() ?? null), log);
         }
 
         /// <summary>
-        /// Ask the user to accept the terms of service dictated 
-        /// by the ACME service operator
+        /// Download the advertised terms and require explicit acceptance.
         /// </summary>
-        /// <param name="filename"></param>
-        /// <param name="content"></param>
-        /// <returns></returns>
-        private async Task<bool> AcceptTos(string filename, byte[] content, RunLevel runLevel)
+        private async Task<bool> AcceptTos(string termsUrl, RunLevel runLevel)
         {
+            // ACMESharp's terms helper also returns the body of failed HTTP responses.
+            using var http = await proxy.GetHttpClient(settings.Acme.ValidateServerCertificate);
+            using var response = await http.GetAsync(termsUrl);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                log.Error("Unable to download the terms of service (HTTP {status})", (int)response.StatusCode);
+                return false;
+            }
+            var content = await response.Content.ReadAsByteArrayAsync();
+            if (content.AsSpan().Trim(" \t\r\n"u8).IsEmpty)
+            {
+                log.Error("The terms of service document is empty");
+                return false;
+            }
+
+            // Use a local document name because the file can be opened with the shell.
+            var filename = content.AsSpan().StartsWith("%PDF-"u8) ? "terms-of-service.pdf" : "terms-of-service.txt";
             var tosPath = Path.Combine(settings.Client.ConfigurationPath, filename);
             log.Verbose("Writing terms of service to {path}", tosPath);
             await File.WriteAllBytesAsync(tosPath, content);
@@ -326,24 +334,17 @@ namespace PKISharp.WACS.Clients.Acme
                 return false;
             }
             inputService.CreateSpace();
-            inputService.Show($"Terms of service", tosPath);
+            inputService.Show("Terms of service", tosPath);
             inputService.CreateSpace();
-            if (await inputService.PromptYesNo($"Open in default application?", false))
+            if (await inputService.PromptYesNo("Open in default application?", false))
             {
-                try
+                using var viewer = Process.Start(new ProcessStartInfo
                 {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = tosPath,
-                        UseShellExecute = true
-                    });
-                }
-                catch (Exception ex)
-                {
-                    log.Error(ex, "Unable to start application");
-                }
+                    FileName = tosPath,
+                    UseShellExecute = true
+                });
             }
-            return await inputService.PromptYesNo($"Do you agree with the terms?", true);
+            return await inputService.PromptYesNo("Do you agree with the terms?", false);
         }
 
         /// <summary>

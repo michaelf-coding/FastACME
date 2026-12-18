@@ -1,13 +1,24 @@
 using Autofac;
+using Autofac.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.Collector;
+using PKISharp.WACS.Configuration;
+using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Configuration.Settings;
 using PKISharp.WACS.Configuration.Settings.Types;
+using PKISharp.WACS.DomainObjects;
+using PKISharp.WACS.Plugins.TargetPlugins;
+using PKISharp.WACS.Plugins.ValidationPlugins.Http;
 using PKISharp.WACS.Services;
+using PKISharp.WACS.Services.Serialization;
 using PKISharp.WACS.UnitTests.Mock;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.UnitTests.Tests.CollectorTests;
@@ -22,6 +33,143 @@ public sealed class RenewalLockTests
 
     [TestCleanup]
     public void Cleanup() => _root.Delete(true);
+
+    // Exercise the real menus, lock and store without starting certificate issuance.
+    private sealed class RecordingManager(ILifetimeScope scope) : RenewalManager(
+        scope.Resolve<ArgumentsParser>(), scope.Resolve<MainArguments>(),
+        scope.Resolve<IRenewalStore>(), scope.Resolve<ISharingLifetimeScope>(),
+        scope.Resolve<IInputService>(), scope.Resolve<ILogService>(),
+        scope.Resolve<ISettings>(), scope.Resolve<DueDateStaticService>(),
+        scope.Resolve<IAutofacBuilder>(), scope.Resolve<ExceptionHandler>(),
+        scope.Resolve<RenewalCreator>(), scope.Resolve<RenewalExecutor>(),
+        scope.Resolve<AccountManager>(), scope.Resolve<RenewalDescriber>(),
+        scope.Resolve<IRenewalRevoker>(), scope.Resolve<AcmeClientManager>())
+    {
+        public List<Renewal> Dispatched { get; } = [];
+
+        internal override async Task<bool?> ProcessRenewal(Renewal renewal, RunLevel runLevel)
+        {
+            Dispatched.Add(renewal);
+            using var other = await RenewalLock.AcquireAsync(scope.Resolve<ISettings>().Client.ConfigurationPath, TimeSpan.Zero);
+            Assert.IsNull(other, "The lock was released before dispatch.");
+            return true;
+        }
+    }
+
+    private ILifetimeScope TestScope(List<string> input) => MockContainer.TestScope(input, settings: new Settings
+    {
+        Client = new ClientSettings { ConfigurationPath = _root.FullName }
+    });
+
+    [TestMethod]
+    [DataRow(RunLevel.Interactive, true)]
+    [DataRow(RunLevel.Interactive, false)]
+    [DataRow(RunLevel.Unattended, true)]
+    [DataRow(RunLevel.Unattended, false)]
+    public async Task FailedLockPreventsDispatchAndReportsFailure(RunLevel mode, bool busy)
+    {
+        using var scope = TestScope(["S", "Q"]);
+        var manager = new RecordingManager(scope);
+        var directory = scope.Resolve<ISettings>().Client.ConfigurationPath;
+        Directory.CreateDirectory(directory);
+        using var held = busy ? await RenewalLock.AcquireAsync(directory, TimeSpan.Zero) : null;
+        if (!busy)
+        {
+            // Opening a directory as a writable file fails even for a privileged user.
+            Directory.CreateDirectory(Path.Combine(directory, RenewalLock.FileName));
+        }
+
+        if (mode == RunLevel.Interactive)
+        {
+            await manager.ManageRenewals(TimeSpan.Zero);
+        }
+        else
+        {
+            await manager.CheckRenewals(mode, TimeSpan.Zero);
+        }
+
+        Assert.IsEmpty(manager.Dispatched);
+        Assert.AreNotEqual(0, scope.Resolve<ExceptionHandler>().ExitCode);
+        var log = (Mock.Services.LogService)scope.Resolve<ILogService>();
+        // Some platforms also log an outer exception for a failed file open.
+        var failure = log.ErrorMessages.Single(message => message.Contains("No renewals were run", StringComparison.Ordinal));
+        Assert.Contains(busy ? "Another process" : "Renewal lock unavailable", failure);
+    }
+
+    [TestMethod]
+    [DataRow(RunLevel.Interactive)]
+    [DataRow(RunLevel.Unattended)]
+    public async Task WaitingRunUsesThePreviousHoldersChanges(RunLevel mode)
+    {
+        using var container = TestScope(["R", "Q"]);
+        using var scope = container.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterType<RenewalStoreDisk>().As<IRenewalStoreBackend>().SingleInstance();
+            builder.RegisterType<RenewalStore>().As<IRenewalStore>().SingleInstance();
+        });
+        var manager = new RecordingManager(scope);
+        var directory = scope.Resolve<ISettings>().Client.ConfigurationPath;
+        Directory.CreateDirectory(directory);
+        var metadata = scope.Resolve<WacsJson>().Renewal;
+        void Save(string id, string name)
+        {
+            var renewal = new Renewal
+            {
+                Id = id,
+                LastFriendlyName = name,
+                TargetPluginOptions = new CsrOptions(),
+                ValidationPluginOptions = new SelfHostingOptions()
+            };
+            File.WriteAllText(Path.Combine(directory, $"{id}.renewal.json"), JsonSerializer.Serialize(renewal, metadata));
+        }
+
+        Save("1", "old");
+        Assert.AreEqual("old", (await scope.Resolve<IRenewalStore>().List()).Single().LastFriendlyName);
+        Task run;
+        using (var held = await RenewalLock.AcquireAsync(directory, TimeSpan.Zero))
+        {
+            Assert.IsNotNull(held);
+            run = mode == RunLevel.Interactive
+                ? manager.ManageRenewals(TimeSpan.FromSeconds(10))
+                : manager.CheckRenewals(mode, TimeSpan.FromSeconds(10));
+            Assert.IsFalse(run.IsCompleted);
+            Save("1", "updated");
+            Save("2", "added");
+        }
+        await run;
+
+        var expected = mode == RunLevel.Interactive ? new[] { "updated" } : new[] { "updated", "added" };
+        CollectionAssert.AreEquivalent(expected, manager.Dispatched.Select(r => r.LastFriendlyName).ToList());
+        Assert.AreEqual(0, scope.Resolve<ExceptionHandler>().ExitCode);
+        using var free = await RenewalLock.AcquireAsync(directory, TimeSpan.Zero);
+        Assert.IsNotNull(free);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task InteractiveRunSkipsMissingOrAmbiguousSelection(bool ambiguous)
+    {
+        using var scope = TestScope(["S", "Q"]);
+        var manager = new RecordingManager(scope);
+        var directory = scope.Resolve<ISettings>().Client.ConfigurationPath;
+        Directory.CreateDirectory(directory);
+        var backend = (Mock.Services.MockRenewalStore)scope.Resolve<IRenewalStoreBackend>();
+        Task run;
+        using (var held = await RenewalLock.AcquireAsync(directory, TimeSpan.Zero))
+        {
+            Assert.IsNotNull(held);
+            run = manager.ManageRenewals(TimeSpan.FromSeconds(10));
+            Assert.IsFalse(run.IsCompleted);
+            await backend.Write(ambiguous ? [new() { Id = "1" }, new() { Id = "1" }] : [new() { Id = "2" }]);
+        }
+        await run;
+
+        Assert.IsEmpty(manager.Dispatched);
+        Assert.AreNotEqual(0, scope.Resolve<ExceptionHandler>().ExitCode);
+        var log = (Mock.Services.LogService)scope.Resolve<ILogService>();
+        Assert.Contains("Skipping selected renewal", log.ErrorMessages.Single());
+    }
 
     [TestMethod]
     public async Task SecondHolderWaitsUntilTheFirstReleases()

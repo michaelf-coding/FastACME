@@ -1,0 +1,9 @@
+<Project>
+  <!-- Lock each release entry point and its transitive packages together.
+       This import is passed only to release restores. Project references
+       must not write to the entry point's lock or into submodules. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == '$(ReleaseProjectName)'">
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath>$(ReleaseLockFile)</NuGetLockFilePath>
+  </PropertyGroup>
+</Project>

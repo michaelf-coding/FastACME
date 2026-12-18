@@ -11,6 +11,37 @@ namespace PKISharp.WACS.UnitTests.Tests.CollectorTests;
 [TestClass]
 public sealed class ReporterTests
 {
+    [TestMethod]
+    [DataRow(true, null, "refresh")]
+    [DataRow(true, "", "refresh")]
+    [DataRow(true, "n", "refresh")]
+    [DataRow(true, "yes", "refresh,install")]
+    [DataRow(false, "yes", "")]
+    public void PairingRefreshesOnlyMachineServicesAndRequiresConsentToInstall(bool machine, string? input, string expected)
+    {
+        var calls = new System.Collections.Generic.List<string>();
+        using var reader = input == null ? null : new StringReader(input);
+        Assert.AreEqual(0, CollectorCommand.FinishPairing(machine, reader, TextWriter.Null, command =>
+        {
+            calls.Add(command);
+            return 0;
+        }));
+        Assert.AreEqual(expected, string.Join(",", calls));
+    }
+
+    [TestMethod]
+    public void RefreshFailureDoesNotStartTheService()
+    {
+        using var reader = new StringReader("yes");
+        string? last = null;
+        Assert.AreEqual(1, CollectorCommand.FinishPairing(true, reader, TextWriter.Null, command =>
+        {
+            last = command;
+            throw new IOException();
+        }));
+        Assert.AreEqual("refresh", last);
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 2, 1, 3, 0, 0, TimeSpan.Zero);

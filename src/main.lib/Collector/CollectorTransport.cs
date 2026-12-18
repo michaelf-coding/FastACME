@@ -414,16 +414,7 @@ public static class CollectorTransport
         byte[] admission = ReportFrame.AdmissionKey(secret);
         try
         {
-            for (int offset = 0; offset < message.Length; offset += ReportFrame.Chunk)
-            {
-                int index = offset / ReportFrame.Chunk;
-                var packet = ReportFrame.Pack(header, index,
-                    message.AsSpan(offset, Math.Min(ReportFrame.Chunk, message.Length - offset)), admission);
-                // Pace large snapshots instead of overflowing a small receive buffer.
-                if (index > 0 && index % 12 == 0)
-                    await Task.Delay(3, cancellationToken).ConfigureAwait(false);
-                await socket.SendAsync(packet, SocketFlags.None, cancellationToken).ConfigureAwait(false);
-            }
+            await SendAsync(socket, header, message, admission, cancellationToken).ConfigureAwait(false);
         }
         finally { CryptographicOperations.ZeroMemory(admission); }
         // A fresh ephemeral key makes every valid reply unique. Ignore untrusted bytes.

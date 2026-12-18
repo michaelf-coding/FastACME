@@ -22,6 +22,7 @@ namespace PKISharp.WACS.Collector;
 public static class CertificateSnapshot
 {
     private const string RenewalSuffix = ".renewal.json";
+    internal const string PublicLeafSuffix = "-snapshot.cer";
     private static readonly Pkcs12LoaderLimits PublicOnly = new() { IgnorePrivateKeys = true };
 
     public static IReadOnlyList<CertificateStatus> Read(string? overrideRoot = null, bool allowMissing = false)
@@ -93,59 +94,73 @@ public static class CertificateSnapshot
             var password = DecodePassword(renewal.PfxPasswordProtected);
             try
             {
-                foreach (var pfx in cache.Where(f => f.Name.StartsWith(prefix, StringComparison.Ordinal)))
+                var candidates = cache.Where(f => f.Name.StartsWith(prefix, StringComparison.Ordinal));
+                var error = ReadMatches(candidates, password, remaining,
+                    cert => AddCertificate(results, cert, rules, renewal.ValidationPluginOptions, renewal.Id));
+                if (remaining.Count != 0)
                 {
-                    ReadCacheFile(pfx, password, remaining, results, rules, renewal.ValidationPluginOptions, renewal.Id);
-                    if (remaining.Count == 0)
-                    {
-                        break;
-                    }
+                    throw new InvalidDataException("A current certificate is missing or unreadable in the FastACME cache.", error);
                 }
             }
             finally
             {
                 Array.Clear(password);
             }
-            if (remaining.Count != 0)
-            {
-                throw new InvalidDataException("A current certificate is missing from the FastACME cache.");
-            }
         }
 
         return [.. results.OrderBy(x => x.Website, StringComparer.Ordinal).ThenBy(x => x.ExpiresAt)];
     }
 
-    private static void ReadCacheFile(FileInfo pfx, ReadOnlySpan<char> password, HashSet<string> remaining,
-        List<CertificateStatus> results, SnapshotRule[] rules, SnapshotValidation? local, string renewalId)
+    internal static Exception? ReadMatches(IEnumerable<FileInfo> candidates, ReadOnlySpan<char> password,
+        HashSet<string> remaining, Action<X509Certificate2> matched)
     {
-        RequireRegularPath(pfx);
-        var certificates = X509CertificateLoader.LoadPkcs12CollectionFromFile(
-            pfx.FullName, password, X509KeyStorageFlags.EphemeralKeySet, PublicOnly);
-        try
+        Exception? error = null;
+        foreach (var file in candidates)
         {
-            foreach (var cert in certificates)
+            X509Certificate2Collection certificates;
+            try
             {
-                if (remaining.Remove(cert.Thumbprint))
+                RequireRegularPath(file);
+                certificates = file.Name.EndsWith(PublicLeafSuffix, StringComparison.OrdinalIgnoreCase)
+                    ? new X509Certificate2Collection(X509CertificateLoader.LoadCertificateFromFile(file.FullName))
+                    : X509CertificateLoader.LoadPkcs12CollectionFromFile(
+                        file.FullName, password, X509KeyStorageFlags.EphemeralKeySet, PublicOnly);
+            }
+            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
+            {
+                // Prefixes can overlap. A candidate may belong to another renewal with a different password.
+                error ??= ex;
+                continue;
+            }
+            try
+            {
+                foreach (var cert in certificates)
                 {
-                    AddCertificate(results, cert, rules, local, renewalId);
+                    if (remaining.Remove(cert.Thumbprint))
+                    {
+                        matched(cert);
+                    }
                 }
             }
-        }
-        finally
-        {
-            foreach (var cert in certificates)
+            finally
             {
-                cert.Dispose();
+                foreach (var cert in certificates)
+                {
+                    cert.Dispose();
+                }
             }
+            if (remaining.Count == 0) { break; }
         }
+        return error;
     }
 
     private static FileInfo[] CacheFiles(DirectoryInfo directory)
     {
         RequireRegularPath(directory);
-        return [.. directory.EnumerateFiles("*.pfx").Where(f =>
+        return [.. directory.EnumerateFiles().Where(f =>
             f.Name.EndsWith("-temp.pfx", StringComparison.OrdinalIgnoreCase) ||
-            f.Name.EndsWith("-cache.pfx", StringComparison.OrdinalIgnoreCase))];
+            f.Name.EndsWith("-cache.pfx", StringComparison.OrdinalIgnoreCase) ||
+            f.Name.EndsWith(PublicLeafSuffix, StringComparison.OrdinalIgnoreCase))];
     }
 
     private static IEnumerable<FileInfo> RenewalFiles(DirectoryInfo directory)
@@ -176,7 +191,7 @@ public static class CertificateSnapshot
         }
     }
 
-    private static HashSet<string> CurrentThumbprints(List<RenewResult> history)
+    internal static HashSet<string> CurrentThumbprints(List<RenewResult> history)
     {
         var orders = new Dictionary<string, string?[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in history.OrderBy(h => h.Date))

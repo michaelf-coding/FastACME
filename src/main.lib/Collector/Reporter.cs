@@ -86,9 +86,16 @@ namespace PKISharp.WACS.Collector
             return state;
         }
 
-        private static DateTimeOffset NextWake(ReporterState state) =>
-            state.Management is { Enabled: true, FallingBack: false, Capabilities.Length: > 0 } management &&
-            management.NextPoll < state.NextAttempt ? management.NextPoll : state.NextAttempt;
+        private static DateTimeOffset NextWake(ReporterState state)
+        {
+            if (state.Management is not { Enabled: true } management)
+            {
+                return state.NextAttempt;
+            }
+            var next = management.FallingBack ? management.RetryAt :
+                management.Capabilities.Length > 0 ? management.NextPoll : state.NextAttempt;
+            return next < state.NextAttempt ? next : state.NextAttempt;
+        }
 
         /// <summary>
         /// Version 2 schedule: a full report every 24 hours and after each handled command,
@@ -104,7 +111,8 @@ namespace PKISharp.WACS.Collector
             {
                 var management = state.Management!;
                 var now = clock.GetUtcNow();
-                bool reportDue = reportNow || now >= state.NextAttempt;
+                bool reportDue = reportNow || now >= state.NextAttempt ||
+                    (management.FallingBack && now >= management.RetryAt);
                 bool pollDue = !management.FallingBack && management.Capabilities.Length > 0 && now >= management.NextPoll;
                 if (!reportDue && !pollDue)
                 {
@@ -140,10 +148,16 @@ namespace PKISharp.WACS.Collector
                     {
                         // Snapshot errors may contain sensitive local data.
                         log?.Write("report failed protocol=2 reason=snapshot-unavailable");
-                        state = Persist(state with { NextAttempt = now + retry });
-                        sent ??= false;
+                        // A failed recovery snapshot must advance both deadlines to avoid a busy loop.
+                        if (management.FallingBack)
+                        {
+                            management = management with { RetryAt = now + retry };
+                        }
+                        state = Persist(state with { Management = management, NextAttempt = now + retry });
+                        sent = false;
                         reportDue = false;
-                        if (!pollDue)
+                        // Deliver completed actions even when a full snapshot cannot be built.
+                        if (!pollDue && management.Results.Length == 0)
                         {
                             break;
                         }
@@ -177,9 +191,9 @@ namespace PKISharp.WACS.Collector
                     };
                     if (management.FallingBack)
                     {
-                        // Version 1 carries no commands. Try version 2 again with a later daily report.
+                        // Keep a daily recovery deadline independent of the version 1 reporting schedule.
                         log?.Write("no version 2 reply, sending version 1 reports");
-                        state = Persist(state with { Management = management with { RetryAt = now.AddHours(20) } });
+                        state = Persist(state with { Management = management with { RetryAt = now.AddHours(24) } });
                         if (reportDue)
                         {
                             reportNow = true;
@@ -194,7 +208,7 @@ namespace PKISharp.WACS.Collector
                     });
                     if (reportDue)
                     {
-                        sent ??= false;
+                        sent = false;
                     }
                     break;
                 }
@@ -225,7 +239,7 @@ namespace PKISharp.WACS.Collector
                 }
                 reportNow = true;
             }
-            return (sent, NextWake(state));
+            return (state.Management!.Results.Length > 0 && sent == true ? false : sent, NextWake(state));
         }
 
         /// <summary>

@@ -85,6 +85,7 @@ namespace PKISharp.WACS.Collector
                     {
                         using var lease = store.Acquire();
                         using var state = store.Read();
+                        Console.WriteLine($"Client ID {state.Target.ClientId}");
                         Console.WriteLine($"Last acknowledgment {state.LastSuccess:u}");
                         Console.WriteLine($"Next scheduled attempt {state.NextAttempt:u}");
                         Console.WriteLine(Describe(state.Management));
@@ -181,7 +182,7 @@ namespace PKISharp.WACS.Collector
                 .AppendLine($"Management key SHA-256 {ManagementKey.Fingerprint(management.Key!)}")
                 .AppendLine($"Allowed actions: {(management.Capabilities.Length == 0 ? "none" : string.Join(", ", management.Capabilities))}")
                 .AppendLine($"Poll interval {management.PollInterval.TotalMinutes:0} minutes")
-                .Append($"Last command sequence {management.LastSequence}");
+                .Append($"Last consumed sequence {management.LastSequence}");
             if (management.FallingBack)
             {
                 text.AppendLine().Append("The collector does not answer version 2 messages. Commands are not received. " +
@@ -290,12 +291,35 @@ namespace PKISharp.WACS.Collector
                 return Error("Pairing failed. Check local renewals, the remote key and UDP connectivity. Pairing unchanged.");
             }
             Console.WriteLine("OK");
-            if (machine && !Console.IsInputRedirected)
+            return FinishPairing(machine, Console.IsInputRedirected ? null : Console.In, Console.Out,
+                command => ReporterService.Manage(command, remoteActions: false));
+        }
+
+        internal static int FinishPairing(bool machine, TextReader? input, TextWriter output, Func<string, int> service)
+        {
+            if (!machine)
             {
-                Console.Write("Install and start the reporting service? [y/N] ");
-                if (Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes")
+                return 0;
+            }
+            // A new pairing clears management consent even when the user skips installation.
+            const string refreshError = "Pairing saved. Could not refresh the installed reporter. Check service permissions.";
+            try
+            {
+                if (service("refresh") != 0)
                 {
-                    return ReporterService.Manage("install");
+                    return Error(refreshError);
+                }
+            }
+            catch (Exception)
+            {
+                return Error(refreshError);
+            }
+            if (input != null)
+            {
+                output.Write("Install and start the reporting service? [y/N] ");
+                if (input.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes")
+                {
+                    return service("install");
                 }
             }
             return 0;
