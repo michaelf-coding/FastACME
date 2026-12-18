@@ -89,7 +89,7 @@ namespace PKISharp.WACS.Collector
                 var log = new ReporterLog(store.Root, TimeProvider.System, echo: command == "run");
                 // Remote actions use the machine installation. An isolated data directory has none.
                 var reporter = new Reporter(store, () => CertificateSnapshot.Read(dataRoot, command == "setup" && !store.Configured),
-                    CollectorTransport.SendBurstAsync, TimeProvider.System, CollectorTransport.ExchangeAsync,
+                    CollectorTransport.ReportAsync, TimeProvider.System, CollectorTransport.ExchangeAsync,
                     dataRoot != null ? null : RouteActions(ReporterService.GetActionRoute,
                         ActionSpool.Machine.RunAsync, ActionProcess.RunAsync), log);
 

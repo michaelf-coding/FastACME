@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Collector
 {
-    internal delegate Task<bool> SendReport(CollectorTarget target, byte[] key, string? token,
+    internal delegate Task<ReportOutcome> SendReport(CollectorTarget target, byte[] key, string? token,
         string version, IReadOnlyList<CertificateStatus> snapshot, CancellationToken cancellationToken);
 
     internal delegate Task<CollectorReply?> ExchangeReport(CollectorTarget target, byte[] key,
@@ -29,17 +29,18 @@ namespace PKISharp.WACS.Collector
             using var lease = store.Acquire();
             // A new pairing starts without remote management. The opt-in belongs to one collector.
             using var candidate = new ReporterState(target, CollectorTransport.GenerateKey(), default, default);
-            if (!await TryReportAsync(candidate, token, cancellationToken))
+            var outcome = await TryReportAsync(candidate, token, cancellationToken);
+            if (!outcome.Acknowledged)
             {
-                log?.Write("pairing failed protocol=1 reason=no-acknowledgement");
+                log?.Write($"pairing failed protocol=1 reason={outcome.Reason ?? "no-acknowledgement"}");
                 return false;
             }
-            SaveResult(candidate, true);
+            SaveResult(Adopt(candidate, outcome.ReportingKey), true);
             log?.Write("pairing saved protocol=1");
             return true;
         }
 
-        private async Task<bool> TryReportAsync(ReporterState state, string? token, CancellationToken cancellationToken)
+        private async Task<ReportOutcome> TryReportAsync(ReporterState state, string? token, CancellationToken cancellationToken)
         {
             try
             {
@@ -50,8 +51,31 @@ namespace PKISharp.WACS.Collector
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 // Snapshot and network errors may contain sensitive local data.
-                return false;
+                return ReportOutcome.None;
             }
+        }
+
+        private static string Describe(ReportOutcome outcome) =>
+            outcome.Acknowledged ? "acknowledged" :
+            outcome.Reason != null ? $"rejected reason={outcome.Reason}" : "no-acknowledgement";
+
+        /// <summary>
+        /// Pin the reporting key that the collector announced in an authenticated answer.
+        /// The collector announces it after a key rotation, while it still accepts the previous key.
+        /// </summary>
+        private ReporterState Adopt(ReporterState state, string? reportingKey)
+        {
+            if (reportingKey == null || reportingKey == state.Target.Pin)
+            {
+                return state;
+            }
+            if (!CollectorTransport.IsValidPin(reportingKey))
+            {
+                log?.Write("reporting key ignored reason=invalid");
+                return state;
+            }
+            log?.Write($"reporting key updated sha256={ManagementKey.Fingerprint(reportingKey)}");
+            return state with { Target = state.Target with { Pin = reportingKey } };
         }
 
         private DateTimeOffset SaveResult(ReporterState state, bool success)
@@ -74,9 +98,9 @@ namespace PKISharp.WACS.Collector
             {
                 return (null, state.NextAttempt);
             }
-            var sent = await TryReportAsync(state, null, cancellationToken);
-            log?.Write($"report sent protocol=1 result={(sent ? "acknowledged" : "no-acknowledgement")}");
-            return (sent, SaveResult(state, sent));
+            var outcome = await TryReportAsync(state, null, cancellationToken);
+            log?.Write($"report sent protocol=1 result={Describe(outcome)}");
+            return (outcome.Acknowledged, SaveResult(Adopt(state, outcome.ReportingKey), outcome.Acknowledged));
         }
 
         private ReporterState Persist(ReporterState state)
@@ -121,10 +145,11 @@ namespace PKISharp.WACS.Collector
 
                 if (management.FallingBack && now < management.RetryAt)
                 {
-                    bool acknowledged = await TryReportAsync(state, null, cancellationToken);
-                    log?.Write($"report sent protocol=1 fallback=true result={(acknowledged ? "acknowledged" : "no-acknowledgement")}");
+                    var outcome = await TryReportAsync(state, null, cancellationToken);
+                    bool acknowledged = outcome.Acknowledged;
+                    log?.Write($"report sent protocol=1 fallback=true result={Describe(outcome)}");
                     now = clock.GetUtcNow();
-                    state = Persist(state with
+                    state = Persist(Adopt(state, outcome.ReportingKey) with
                     {
                         LastSuccess = acknowledged ? now : state.LastSuccess,
                         NextAttempt = now.AddHours(acknowledged ? 24 : 1)
@@ -178,8 +203,25 @@ namespace PKISharp.WACS.Collector
                     reply = null;
                 }
                 now = clock.GetUtcNow();
-                log?.Write($"{kind} sent protocol=2 results={pending.Count} reply={(reply == null ? "none" : "ok")}" +
+                log?.Write($"{kind} sent protocol=2 results={pending.Count} " +
+                    (reply == null ? "reply=none" : reply.Rejected ? $"reply=rejected reason={reply.Reason}" : "reply=ok") +
                     (reply is { Commands.Count: > 0 } ? $" commands={reply.Commands.Count}" : ""));
+
+                if (reply is { Rejected: true })
+                {
+                    // The collector answered, so version 2 works. It confirmed nothing, so
+                    // results stay pending and a refused report is retried as after no reply.
+                    state = Persist(state with
+                    {
+                        Management = management with { SilentExchanges = 0, NextPoll = now + management.PollInterval },
+                        NextAttempt = reportDue ? now + retry : state.NextAttempt
+                    });
+                    if (reportDue)
+                    {
+                        sent = false;
+                    }
+                    break;
+                }
 
                 if (reply == null)
                 {
@@ -214,7 +256,7 @@ namespace PKISharp.WACS.Collector
 
                 // A reply confirms the request, including the results that it carried.
                 var delivered = pending.Select(r => r.Sequence).ToHashSet();
-                state = state with
+                state = Adopt(state, reply.ReportingKey) with
                 {
                     Management = management with
                     {

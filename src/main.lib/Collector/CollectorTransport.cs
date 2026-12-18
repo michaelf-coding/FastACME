@@ -58,10 +58,17 @@ internal sealed record ManagedRequest(string Kind, ulong LastSequence, IReadOnly
 /// <summary>A command as received. Nothing in it is trusted until the signature is verified.</summary>
 internal sealed record SignedCommand(byte[] Payload, byte[] Signature);
 
-/// <summary>An authenticated version 2 reply.</summary>
+/// <summary>
+/// An authenticated version 2 reply. <see cref="Reason"/> is set when the collector refused the
+/// request, and <see cref="ReportingKey"/> when it announces a new reporting key.
+/// </summary>
 internal sealed record CollectorReply(IReadOnlyList<SignedCommand> Commands)
 {
     internal const int MaxCommands = 64, MaxPayload = 32_768;
+
+    public string? Reason { get; init; }
+    public string? ReportingKey { get; init; }
+    internal bool Rejected => Reason != null;
 
     // Unknown properties are ignored so that later protocol revisions can add fields.
     // Any other deviation makes the whole reply invalid.
@@ -73,7 +80,7 @@ internal sealed record CollectorReply(IReadOnlyList<SignedCommand> Commands)
             using var document = JsonDocument.ParseValue(ref reader);
             if (reader.Read() || document.RootElement.ValueKind != JsonValueKind.Object)
                 return null;
-            string? status = null;
+            string? status = null, reason = null, reportingKey = null;
             var commands = new List<SignedCommand>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var property in document.RootElement.EnumerateObject())
@@ -96,11 +103,23 @@ internal sealed record CollectorReply(IReadOnlyList<SignedCommand> Commands)
                             commands.Add(new(data, mark));
                         }
                         break;
-                    case "status" or "commands":
+                    case "reason" when property.Value.ValueKind == JsonValueKind.String:
+                        reason = property.Value.GetString();
+                        break;
+                    case "reportingKey" when property.Value.ValueKind == JsonValueKind.String:
+                        reportingKey = property.Value.GetString();
+                        break;
+                    case "status" or "commands" or "reason" or "reportingKey":
                         return null;
                 }
             }
-            return status == "ok" ? new(commands) : null;
+            return status switch
+            {
+                "ok" => new(commands) { ReportingKey = reportingKey },
+                "rejected" when commands.Count == 0 && reportingKey == null =>
+                    new([]) { Reason = ReportStatus.Code(reason) },
+                _ => null
+            };
         }
         catch (JsonException) { return null; }
         catch (InvalidOperationException) { return null; }
@@ -116,6 +135,79 @@ internal sealed record CollectorReply(IReadOnlyList<SignedCommand> Commands)
         }
         catch (FormatException) { return null; }
     }
+}
+
+/// <summary>The result of a version 1 report.</summary>
+internal sealed record ReportOutcome(bool Acknowledged, string? Reason = null, string? ReportingKey = null)
+{
+    internal static readonly ReportOutcome None = new(false);
+}
+
+/// <summary>
+/// Version 1 status datagram: an authenticated notice that the collector refused a report, or
+/// that it has a new reporting key. The wire format is specified in docs/protocol.md of FastACME-Collector.
+/// </summary>
+internal static class ReportStatus
+{
+    internal const int MaxBody = 512, Tag = 16;
+    private const int MaxReason = 32;
+
+    // Returns the status for an authentic datagram, otherwise null.
+    internal static ReportOutcome? Open(ReportCipher cipher, byte[] header, ReadOnlySpan<byte> datagram)
+    {
+        if (datagram.Length <= Tag || datagram.Length > MaxBody + Tag) return null;
+        byte[] material = cipher.Export("FastACME/v1/status"u8, 28);
+        var body = new byte[datagram.Length - Tag];
+        try
+        {
+            using var aead = new AesGcm(material.AsSpan(0, 16), Tag);
+            aead.Decrypt(material.AsSpan(16), datagram[..^Tag], datagram[^Tag..], body, header);
+        }
+        catch (CryptographicException) { return null; }
+        finally { CryptographicOperations.ZeroMemory(material); }
+        return Parse(body);
+    }
+
+    // Same rules as a reply body: unknown properties are ignored, duplicates make it invalid.
+    internal static ReportOutcome? Parse(ReadOnlySpan<byte> body)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(body, new JsonReaderOptions { MaxDepth = 4 });
+            using var document = JsonDocument.ParseValue(ref reader);
+            if (reader.Read() || document.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
+            string? status = null, reason = null, reportingKey = null;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (!seen.Add(property.Name)) return null;
+                if (property.Name is not ("status" or "reason" or "reportingKey")) continue;
+                if (property.Value.ValueKind != JsonValueKind.String) return null;
+                var value = property.Value.GetString();
+                switch (property.Name)
+                {
+                    case "status": status = value; break;
+                    case "reason": reason = value; break;
+                    default: reportingKey = value; break;
+                }
+            }
+            return status switch
+            {
+                "rejected" when reportingKey == null => new(false, Code(reason)),
+                "ok" when reportingKey != null && reason == null => new(false, null, reportingKey),
+                _ => null
+            };
+        }
+        catch (JsonException) { return null; }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    // A reason code from the network, safe to log. Codes this version does not know stay visible.
+    internal static string Code(string? reason) =>
+        ProtocolText.IsValid(reason, MaxReason) && reason!.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')
+            ? reason : "unknown";
+
 }
 
 public static class CollectorTransport
@@ -151,6 +243,30 @@ public static class CollectorTransport
         return ip;
     }
 
+    /// <summary>True for a base64url SPKI of a P-256 key, the form of a pinned collector reporting key.</summary>
+    internal static bool IsValidPin(string? pin)
+    {
+        if (pin == null) return false;
+        try
+        {
+            using var peer = ECDiffieHellman.Create();
+            LoadPin(peer, pin);
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or CryptographicException or NotSupportedException or FormatException)
+        {
+            return false;
+        }
+    }
+
+    // The first 8 bytes of a transfer ID carry the send time in Unix seconds, so that the
+    // collector can refuse recorded datagrams. The remaining 8 bytes stay random.
+    private static byte[] Stamp(byte[] header)
+    {
+        BinaryPrimitives.WriteInt64BigEndian(header.AsSpan(20, 8), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        return header;
+    }
+
     private static void LoadPin(ECDiffieHellman peer, string pin)
     {
         var der = Decode(pin, 91);
@@ -183,11 +299,20 @@ public static class CollectorTransport
     }
 
     public static async Task<bool> SendBurstAsync(CollectorTarget target, byte[] privateKey, string? enrollmentToken,
+        string fastAcmeVersion, IReadOnlyList<CertificateStatus> certificates, CancellationToken cancellationToken) =>
+        (await ReportAsync(target, privateKey, enrollmentToken, fastAcmeVersion, certificates, cancellationToken)
+            .ConfigureAwait(false)).Acknowledged;
+
+    /// <summary>
+    /// Version 1 exchange: up to four attempts of 2.5 seconds each. Stops at the first
+    /// acknowledgement, or at an authentic refusal, which a new attempt would not change.
+    /// </summary>
+    internal static async Task<ReportOutcome> ReportAsync(CollectorTarget target, byte[] privateKey, string? enrollmentToken,
         string fastAcmeVersion, IReadOnlyList<CertificateStatus> certificates, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (certificates.Count > 4096 || string.IsNullOrWhiteSpace(fastAcmeVersion) || fastAcmeVersion.Length > 48)
-            return false;
+            return ReportOutcome.None;
         var endpoint = new IPEndPoint(ParseAddress(target.Address, target.Port), target.Port);
         using var peer = ECDiffieHellman.Create();
         LoadPin(peer, target.Pin);
@@ -195,14 +320,14 @@ public static class CollectorTransport
         using var signer = ECDsa.Create();
         signer.ImportPkcs8PrivateKey(privateKey, out var read);
         if (read != privateKey.Length || signer.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
-            return false;
+            return ReportOutcome.None;
         var secret = Decode(target.PreSharedKey, 32);
         try
         {
             if (enrollmentToken != null)
             {
                 var raw = Decode(enrollmentToken, 32);
-                try { if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(raw), secret)) return false; }
+                try { if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(raw), secret)) return ReportOutcome.None; }
                 finally { CryptographicOperations.ZeroMemory(raw); }
             }
             var watch = Stopwatch.StartNew();
@@ -220,21 +345,22 @@ public static class CollectorTransport
                     var report = new StatusReport(target.ClientId, DateTimeOffset.UtcNow,
                         Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)), fastAcmeVersion, certificates);
                     byte[] body = JsonSerializer.SerializeToUtf8Bytes(report, StatusJson.Default.StatusReport);
-                    if (body.Length > ReportFrame.MaxBody) return false;
+                    if (body.Length > ReportFrame.MaxBody) return ReportOutcome.None;
                     byte[] signature = signer.SignData(body, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
                     byte[] clear = [.. signer.ExportSubjectPublicKeyInfo(), .. signature, .. body];
-                    byte[] header = ReportFrame.HeaderFor(id, body.Length + ReportFrame.Overhead);
+                    byte[] header = Stamp(ReportFrame.HeaderFor(id, body.Length + ReportFrame.Overhead));
                     using var ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
                     using var cipher = ReportCipher.Create(ephemeral, peer, true, secret, id, header);
                     byte[] message = [.. ReportCipher.Point(ephemeral), .. cipher.Seal(clear, header)];
-                    if (await ExchangeAsync(endpoint, header, message, secret, cipher.Acknowledge(header), attempt.Token)
-                        .ConfigureAwait(false)) return true;
+                    var outcome = await ExchangeAsync(endpoint, header, message, secret, cipher, attempt.Token)
+                        .ConfigureAwait(false);
+                    if (outcome.Acknowledged || outcome.Reason != null) return outcome;
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
                 catch (SocketException) { /* Retry only within the bounded send window. */ }
                 cancellationToken.ThrowIfCancellationRequested();
             }
-            return false;
+            return ReportOutcome.None;
         }
         finally { CryptographicOperations.ZeroMemory(secret); }
     }
@@ -283,12 +409,13 @@ public static class CollectorTransport
                     if (body.Length > ReportFrame.MaxBody) return null;
                     byte[] signature = signer.SignData(body, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
                     byte[] clear = [.. signer.ExportSubjectPublicKeyInfo(), .. signature, .. body];
-                    byte[] header = ReportFrame.HeaderFor(id, body.Length + ReportFrame.Overhead, 2);
+                    byte[] header = Stamp(ReportFrame.HeaderFor(id, body.Length + ReportFrame.Overhead, 2));
                     using var ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
                     using var cipher = ReportCipher.Create(ephemeral, peer, true, secret, id, header);
                     byte[] message = [.. ReportCipher.Point(ephemeral), .. cipher.Seal(clear, header)];
                     var reply = await ExchangeAsync(endpoint, header, message, secret, cipher, replyKey, attempt.Token)
                         .ConfigureAwait(false);
+                    // A refusal is final for this exchange. A new attempt would carry the same clock and key.
                     if (reply != null) return reply;
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
@@ -405,8 +532,10 @@ public static class CollectorTransport
         finally { CryptographicOperations.ZeroMemory(admission); }
     }
 
-    private static async Task<bool> ExchangeAsync(IPEndPoint endpoint, byte[] header, byte[] message, byte[] secret,
-        byte[] expected, CancellationToken cancellationToken)
+    // Waits for the acknowledgement. An authentic status datagram either ends the attempt with
+    // a reason or announces a reporting key, which counts only together with the acknowledgement.
+    private static async Task<ReportOutcome> ExchangeAsync(IPEndPoint endpoint, byte[] header, byte[] message,
+        byte[] secret, ReportCipher cipher, CancellationToken cancellationToken)
     {
         using var socket = new Socket(endpoint.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
         await socket.ConnectAsync(endpoint, cancellationToken).ConfigureAwait(false);
@@ -417,7 +546,10 @@ public static class CollectorTransport
         }
         finally { CryptographicOperations.ZeroMemory(admission); }
         // A fresh ephemeral key makes every valid reply unique. Ignore untrusted bytes.
-        var buffer = new byte[256];
+        byte[] expected = cipher.Acknowledge(header);
+        string? reportingKey = null;
+        // One additional byte lets platforms that truncate UDP reject oversized datagrams too.
+        var buffer = new byte[ReportStatus.MaxBody + ReportStatus.Tag + 1];
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -425,7 +557,10 @@ public static class CollectorTransport
             try { count = await socket.ReceiveAsync(buffer, SocketFlags.None, cancellationToken).ConfigureAwait(false); }
             catch (SocketException e) when (e.SocketErrorCode == SocketError.MessageSize) { continue; }
             if (count == expected.Length && CryptographicOperations.FixedTimeEquals(expected, buffer.AsSpan(0, count)))
-                return true;
+                return new(true, null, reportingKey);
+            if (ReportStatus.Open(cipher, header, buffer.AsSpan(0, count)) is not { } status) continue;
+            if (status.Reason != null) return status;
+            reportingKey = status.ReportingKey;
         }
     }
 }

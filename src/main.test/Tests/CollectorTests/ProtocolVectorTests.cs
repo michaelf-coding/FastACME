@@ -96,6 +96,20 @@ public sealed class ProtocolVectorTests
     }
 
     [TestMethod]
+    public void VersionOneStatus()
+    {
+        using var cipher = Request(1, out var header);
+        byte[] datagram = Hex("v1StatusDatagram");
+        Assert.AreEqual(new ReportOutcome(false, "stale"), ReportStatus.Open(cipher, header, datagram));
+        Assert.AreEqual(new ReportOutcome(false, "stale"), ReportStatus.Parse(Encoding.UTF8.GetBytes(Text("v1StatusBody"))));
+        // A status datagram never equals the acknowledgement and does not open with another header.
+        CollectionAssert.AreNotEqual(Hex("v1Acknowledgement"), datagram);
+        var changed = (byte[])header.Clone();
+        changed[39] ^= 1;
+        Assert.IsNull(ReportStatus.Open(cipher, changed, datagram));
+    }
+
+    [TestMethod]
     public void VersionTwoReportReplyAndCommand()
     {
         byte[] secret = Hex("sharedSecret");
