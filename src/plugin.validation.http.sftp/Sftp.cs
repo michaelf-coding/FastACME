@@ -29,8 +29,25 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
             {
                 credential = await _options.Credential.GetCredential(secretService);
             }
-            _sshFtpClient = new SshFtpClient(credential, _log);
+            _sshFtpClient = new SshFtpClient(credential, _log, _options.HostKeyFingerprint, RecordHostKey);
             return _sshFtpClient;
+        }
+
+        /// <summary>
+        /// Store the host key accepted on the first connection,
+        /// it is saved with the renewal after this run.
+        /// </summary>
+        private void RecordHostKey(string fingerprint)
+        {
+            _options.HostKeyFingerprint = fingerprint;
+            if (ReferenceEquals(_renewal.ValidationPluginOptions, _options))
+            {
+                _log.Warning("Stored SSH host key SHA256:{fingerprint} for this renewal. Later connections require this key.", fingerprint);
+            }
+            else
+            {
+                _log.Warning("Accepted SSH host key SHA256:{fingerprint} for this run. Set it with --sftp-hostkey to require it on later runs.", fingerprint);
+            }
         }
 
         protected override char PathSeparator => '/';

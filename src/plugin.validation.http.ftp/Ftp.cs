@@ -23,7 +23,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
             ISettings settings,
             SecretServiceManager secretService) :
             base(options, pars) =>
-            _ftpClient = new FtpClient(_options.Credential, settings, pars.LogService, secretService);
+            _ftpClient = new FtpClient(_options.Credential, _options.ServerCertificateThumbprint, settings, pars.LogService, secretService);
 
         protected override char PathSeparator => '/';
 

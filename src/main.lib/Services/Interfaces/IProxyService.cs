@@ -14,6 +14,8 @@ namespace PKISharp.WACS.Services
         Task<HttpClient> GetHttpClient(bool checkSsl = true);
         /// <summary>Use TLS validation, skip HTTP payload logging and disable automatic redirects.</summary>
         Task<HttpClient> GetSensitiveHttpClient() => throw new System.NotSupportedException();
+        /// <summary>Same as <see cref="GetHttpClient"/>, but every request that does not use https is refused.</summary>
+        Task<HttpClient> GetHttpsOnlyHttpClient(bool checkSsl = true) => throw new System.NotSupportedException();
         Task<IWebProxy?> GetWebProxy();
         void Disable();
     }

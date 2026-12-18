@@ -57,10 +57,10 @@ namespace PKISharp.WACS.Configuration.Settings
                 return;
             }
 
-            if (defaultBaseUri.Scheme == Uri.UriSchemeHttp && !defaultBaseUri.IsLoopback)
+            if (IsInsecureEndpoint(defaultBaseUri))
             {
-                _log.Warning("The ACME endpoint {uri} does not use HTTPS. Responses from the server, including validation " +
-                    "challenges and certificates, can be modified in transit. Only use this for testing.", defaultBaseUri);
+                _log.Warning("The ACME endpoint {uri} does not use HTTPS. Continuing because Acme.AllowInsecureBaseUri is enabled. " +
+                    "Only use this for testing.", defaultBaseUri);
             }
 
             try
@@ -283,20 +283,31 @@ namespace PKISharp.WACS.Configuration.Settings
             if (!string.IsNullOrWhiteSpace(arguments.BaseUri))
             {
                 return Uri.TryCreate(arguments.BaseUri, UriKind.Absolute, out var explicitUri) && IsEndpoint(explicitUri)
-                    ? explicitUri
+                    ? CheckTransport(explicitUri, "--baseuri")
                     : throw new InvalidOperationException("Invalid --baseuri. Specify an absolute HTTP or HTTPS endpoint.");
             }
 
             var selected = arguments.Test ? settings.Acme.DefaultBaseUriTest : settings.Acme.DefaultBaseUri;
+            var key = arguments.Test ? "Acme.DefaultBaseUriTest" : "Acme.DefaultBaseUri";
             if (selected == null || !IsEndpoint(selected))
             {
-                var key = arguments.Test ? "Acme.DefaultBaseUriTest" : "Acme.DefaultBaseUri";
                 throw new InvalidOperationException($"Set {key} to an absolute HTTP or HTTPS endpoint before continuing.");
             }
-            return selected;
+            return CheckTransport(selected, key);
+
+            Uri CheckTransport(Uri uri, string source) =>
+                IsInsecureEndpoint(uri) && !settings.Acme.AllowInsecureBaseUri
+                    ? throw new InvalidOperationException($"The ACME endpoint {uri} from {source} does not use HTTPS. " +
+                        "Use an https:// endpoint, or set Acme.AllowInsecureBaseUri to connect to it anyway.")
+                    : uri;
 
             static bool IsEndpoint(Uri uri) => uri.IsAbsoluteUri &&
                 (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) && uri.Host.Length > 0;
         }
+
+        /// <summary>
+        /// Plain HTTP endpoint on a host other than the local machine
+        /// </summary>
+        internal static bool IsInsecureEndpoint(Uri uri) => uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback;
     }
 }

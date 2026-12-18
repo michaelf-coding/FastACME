@@ -10,6 +10,7 @@ First check the executable path, build, account, configuration directory and CA 
 | --- | --- |
 | Missing project or filename too long | Use a short checkout path. Run `git -c core.longpaths=true submodule update --init --recursive` in the repository root. Build with the .NET 10 SDK. |
 | Test endpoint error | Check `Acme.DefaultBaseUriTest`. With `--test` and no explicit server, a missing or invalid test endpoint stops startup. An explicit `--baseuri` takes precedence. Verify the destination before continuing. |
+| ACME endpoint without HTTPS is refused | Use an `https://` endpoint. An `http://` endpoint on a host other than the local machine needs `Acme.AllowInsecureBaseUri`. |
 | Edits to the build template have no effect | Check whether the client already copied settings to `%ProgramData%\FastACME\settings.json`. Review the active file before editing any values. |
 | Network check fails | Verify name resolution, the configured directory, proxy and outbound policy for the executable you built. Confirm that HTTPS succeeds under the intended renewal identity. Keep certificate verification enabled. |
 | Public suffix list refresh fails | Check connectivity to the configured suffix list source and whether the packaged data file is present. Check the detected zone carefully before making a DNS change. |
@@ -22,6 +23,10 @@ First check the executable path, build, account, configuration directory and CA 
 | Renewal or plugin assembly is skipped | Each renewal file and plugin assembly, and each folder between it and the configuration or plugin folder, has to pass the same owner and permission check. Correct the owner or permissions of the path named in the error and run again. |
 | `Security.FolderTrust` | `Enforce` (default) stops or skips folders and files that fail the owner and permission check. `Warn` logs a warning for each of them and continues, and logs a warning on every run while it is set. The global `settings.json` is always checked. |
 | Service cannot read an exported key on Linux | Private key `.pem` files and `.pfx` archives are created with access for the account that runs the client only. Grant access to the service account from an installation script, or let the service read the files before it drops privileges. |
+| FTP, REST or WebDav validation refuses the connection | For an FTPS server whose certificate does not pass validation, set its SHA-256 thumbprint with `--ftp-thumbprint`. A connection without TLS needs `Validation.AllowInsecureTransport`. |
+| SFTP validation reports a changed host key | Confirm the new fingerprint with the server administrator. Then edit the renewal, or set the value with `--sftp-hostkey`. |
+| E-mail notification is not sent and the log reports an unencrypted SMTP connection | Enable TLS with `Notification.Email.SmtpSecure` and a matching `SmtpSecureMode`. A server that only accepts a login without TLS needs `Notification.AllowInsecureAuthentication`. |
+| A provider API or REST request fails with a 3xx status | Provider API calls do not follow redirects. Check that the configured endpoint is the current API address. |
 | Missing renewal or disabled action | Compare the CA, user, client name and configuration root with those used when creating the renewal. A staging configuration can be empty even when production has saved renewals. |
 
 ## DNS validation

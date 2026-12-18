@@ -92,9 +92,15 @@ namespace PKISharp.WACS.Services
 
         public Task<HttpClient> GetSensitiveHttpClient() => CreateClient(checkSsl: true, sensitive: true);
 
-        private async Task<HttpClient> CreateClient(bool checkSsl, bool sensitive)
+        public Task<HttpClient> GetHttpsOnlyHttpClient(bool checkSsl = true) => CreateClient(checkSsl, sensitive: false, httpsOnly: true);
+
+        private async Task<HttpClient> CreateClient(bool checkSsl, bool sensitive, bool httpsOnly = false)
         {
             var httpClientHandler = await GetHttpMessageHandler(checkSsl, sensitive);
+            if (httpsOnly)
+            {
+                httpClientHandler = new HttpsOnlyHandler(httpClientHandler);
+            }
             var httpClient = new HttpClient(httpClientHandler);
             httpClient.DefaultRequestHeaders.Add("User-Agent", $"{VersionService.DefaultClientName}/{VersionService.SoftwareVersion} (+{VersionService.RepositoryUrl})");
             return httpClient;

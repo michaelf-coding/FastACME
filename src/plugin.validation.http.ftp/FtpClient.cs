@@ -1,4 +1,5 @@
 ﻿using FluentFTP;
+using FluentFTP.Exceptions;
 #if PLUGGABLE
 using FluentFTP.GnuTLS;
 #endif
@@ -9,12 +10,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Clients
 {
     internal class FtpClient(
         NetworkCredentialOptions? options,
+        string? serverCertificateThumbprint,
         ISettings settings,
         ILogService log,
         SecretServiceManager secretService)
@@ -34,45 +38,124 @@ namespace PKISharp.WACS.Clients
                 !_cacheClient.IsAuthenticated)
             {
                 var port = uri.Port == -1 ? 21 : uri.Port;
-                var options = new FtpConfig()
+                var allowInsecure = settings.Validation.AllowInsecureTransport;
+                var client = await BuildClient(uri, port, EncryptionMode(uri.Scheme, port), allowInsecure);
+                try
                 {
-                    ValidateAnyCertificate = true
-                };
-                if (settings.Validation.Http.Ftp.UseGnuTls)
-                {
-#if PLUGGABLE
-                    options.CustomStream = typeof(GnuTlsStream);
-#else
-                    log.Warning($"Unable to use GnuTLS with trimmed build of {VersionService.DefaultClientName}, please download a pluggable build.");
-#endif
+                    await client.Connect();
                 }
-                var client = new AsyncFtpClient(uri.Host, port, options)
+                catch (FtpSecurityNotAvailableException) when (uri.Scheme == "ftp")
                 {
-                    Credentials = await GetNetworkCredential()
-                };
-                client.LegacyLogger += (level, message) =>
-                {
-                    switch (level)
+                    client.Dispose();
+                    if (!allowInsecure)
                     {
-                        case FtpTraceLevel.Verbose:
-                            log.Verbose("FTP: {message}", message);
-                            break;
-                        case FtpTraceLevel.Info:
-                            log.Information("FTP: {message}", message);
-                            break;
-                        case FtpTraceLevel.Warn:
-                            log.Warning("FTP: {message}", message);
-                            break;
-                        case FtpTraceLevel.Error:
-                            log.Error("FTP: {message}", message);
-                            break;
+                        log.Error("The FTP server at {host}:{port} does not support TLS. Use a server that supports FTPS, or set Validation.AllowInsecureTransport to connect without encryption.", uri.Host, port);
+                        throw;
                     }
-                };
-                await client.AutoConnect();
+                    log.Warning("The FTP server at {host}:{port} does not support TLS. Connecting without encryption because Validation.AllowInsecureTransport is enabled.", uri.Host, port);
+                    client = await BuildClient(uri, port, FtpEncryptionMode.None, allowInsecure);
+                    await client.Connect();
+                }
                 _cacheClient = client;
                 log.Information("Established connection with ftp server at {host}:{port}, encrypted: {enc}", uri.Host, port, _cacheClient.IsEncrypted);
             }
             return _cacheClient;
+        }
+
+        private async Task<AsyncFtpClient> BuildClient(Uri uri, int port, FtpEncryptionMode mode, bool allowInsecure)
+        {
+            var options = new FtpConfig()
+            {
+                EncryptionMode = mode,
+                DataConnectionEncryption = true
+            };
+            if (settings.Validation.Http.Ftp.UseGnuTls)
+            {
+#if PLUGGABLE
+                options.CustomStream = typeof(GnuTlsStream);
+#else
+                log.Warning($"Unable to use GnuTLS with trimmed build of {VersionService.DefaultClientName}, please download a pluggable build.");
+#endif
+            }
+            var client = new AsyncFtpClient(uri.Host, port, options)
+            {
+                Credentials = await GetNetworkCredential()
+            };
+            client.ValidateCertificate += (_, e) => ValidateCertificate(e, allowInsecure);
+            client.LegacyLogger += (level, message) =>
+            {
+                switch (level)
+                {
+                    case FtpTraceLevel.Verbose:
+                        log.Verbose("FTP: {message}", message);
+                        break;
+                    case FtpTraceLevel.Info:
+                        log.Information("FTP: {message}", message);
+                        break;
+                    case FtpTraceLevel.Warn:
+                        log.Warning("FTP: {message}", message);
+                        break;
+                    case FtpTraceLevel.Error:
+                        log.Error("FTP: {message}", message);
+                        break;
+                }
+            };
+            return client;
+        }
+
+        private void ValidateCertificate(FtpSslValidationEventArgs e, bool allowInsecure)
+        {
+            var thumbprint = e.Certificate?.GetCertHashString(HashAlgorithmName.SHA256);
+            if (AcceptCertificate(e.PolicyErrors, thumbprint, serverCertificateThumbprint))
+            {
+                e.Accept = true;
+                return;
+            }
+            var errors = string.IsNullOrEmpty(e.PolicyErrorMessage) ? e.PolicyErrors.ToString() : e.PolicyErrorMessage;
+            if (allowInsecure)
+            {
+                log.Warning("The FTPS server certificate with SHA-256 thumbprint {thumbprint} did not pass validation ({errors}). Continuing because Validation.AllowInsecureTransport is enabled.", thumbprint, errors);
+                e.Accept = true;
+                return;
+            }
+            log.Error("The FTPS server certificate with SHA-256 thumbprint {thumbprint} did not pass validation ({errors}). To accept this certificate, set its thumbprint with --ftp-thumbprint.", thumbprint, errors);
+            e.Accept = false;
+        }
+
+        /// <summary>
+        /// FTPS on port 990 uses implicit TLS, every other
+        /// connection starts with an explicit AUTH TLS command.
+        /// </summary>
+        internal static FtpEncryptionMode EncryptionMode(string scheme, int port) =>
+            scheme == "ftps" && port == 990 ? FtpEncryptionMode.Implicit : FtpEncryptionMode.Explicit;
+
+        /// <summary>
+        /// Accept a certificate that passes standard validation, or 
+        /// one that matches the configured SHA-256 thumbprint.
+        /// </summary>
+        internal static bool AcceptCertificate(SslPolicyErrors errors, string? thumbprint, string? expectedThumbprint)
+        {
+            if (errors == SslPolicyErrors.None)
+            {
+                return true;
+            }
+            var actual = NormalizeThumbprint(thumbprint);
+            var expected = NormalizeThumbprint(expectedThumbprint);
+            return actual != null && expected != null && string.Equals(actual, expected, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Upper case hexadecimal SHA-256 thumbprint without separators,
+        /// or null when the value is empty or not a SHA-256 thumbprint.
+        /// </summary>
+        internal static string? NormalizeThumbprint(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+            var hex = new string([.. value.Where(c => c != ':' && c != '-' && !char.IsWhiteSpace(c))]).ToUpperInvariant();
+            return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? hex : null;
         }
 
         public async Task Upload(string ftpPath, string content)

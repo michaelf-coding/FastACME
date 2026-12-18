@@ -25,6 +25,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         SecretServiceManager ssm,
         TransIpOptions options) : DnsValidation<TransIp, DnsService>(dnsClient, log, settings, proxy)
     {
+        protected override bool SensitiveHttpClient => true;
+
         protected override async Task<DnsService> CreateClient(HttpClient httpClient)
         {
             var auth = new AuthenticationService(options.Login, await ssm.EvaluateSecret(options.PrivateKey), httpClient);

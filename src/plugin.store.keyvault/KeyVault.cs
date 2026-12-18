@@ -29,7 +29,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         public async Task<StoreInfo?> Save(ICertificateInfo certificateInfo, IFriendlyNameInfo friendlyNameInfo)
         {
             var token = await _helpers.GetTokenCredential();
-            var httpClient = await proxyService.GetHttpClient();
+            var httpClient = await proxyService.GetSensitiveHttpClient();
             var armOptions = _helpers.ArmOptions(httpClient);
             var client = new CertificateClient(
                 new Uri($"https://{options.VaultName}.vault.azure.net/"),

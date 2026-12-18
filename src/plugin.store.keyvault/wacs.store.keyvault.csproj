@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\main.lib\wacs.lib.csproj" />
     <ProjectReference Include="..\plugin.common.azure\wacs.common.azure.csproj" />
+    <InternalsVisibleTo Include="wacs.test" />
   </ItemGroup>
 
 </Project>
