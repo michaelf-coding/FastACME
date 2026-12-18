@@ -74,7 +74,7 @@ Set-Location "$env:ProgramFiles\FastACME"
 .\wacs.exe --collector status
 ```
 
-The Windows service is `FastACMEReporter` and runs as LocalSystem.
+The Windows service is `FastACMEReporter`. It runs as LocalSystem with its own service SID and a reduced privilege list. See [the reporter service with management on](#the-reporter-service-with-management-on).
 
 ### Debian or Ubuntu x64
 
@@ -129,16 +129,16 @@ You decide on the host, for each capability separately. This version offers one 
 
 | Capability | What the holder of the management key can do | What stays impossible |
 | --- | --- | --- |
-| `renew` | Run one existing renewal ID, which may include multiple certificate orders, with the plugins, scripts and credentials you configured for it. A forced renewal runs even when the certificate is not due, at most once per renewal ID in 24 hours. | Create or change a renewal, choose hosts, change validation or installation, pass a path, a script, an argument or a credential, or read anything from the host. |
+| `renew` | Run one existing renewal ID, which may include multiple certificate orders, with the plugins, scripts and credentials you configured for it. Each renewal ID runs at most once in 10 minutes and six times in 24 hours. A forced renewal runs even when the certificate is not due, at most once per renewal ID in 24 hours. | Create or change a renewal, choose hosts, change validation or installation, pass a path, a script, an argument or a credential, or read anything from the host. |
 
-The host limits forced attempts by renewal ID. One ID may cover multiple certificate orders. A forced attempt can use certificate authority rate limits and repeat installation steps such as a service reload. The collector receives no private key or installation credentials.
+The host limits attempts by renewal ID. An attempt that never started, for example one answered `busy`, does not count. One ID may cover multiple certificate orders. A forced attempt can use certificate authority rate limits and repeat installation steps such as a service reload. The collector receives no private key or installation credentials.
 
 A command is a signed message that names one renewal by its ID and nothing else. The host accepts it only if all of these hold:
 
 1. The signature verifies against the management key you pinned. The collector's network service cannot sign commands.
 2. The command has the known format and is addressed to this host.
 3. Its sequence number is higher than that of every command this host has consumed, so a command runs at most once.
-4. It has not expired. The host allows a clock difference of five minutes.
+4. Its times are within bounds and it has not expired. It was issued no more than five minutes in the future, it expires after it was issued, and it is valid for at most 30 days. The host allows a clock difference of five minutes.
 5. You enabled the capability for its action.
 
 The host discards a command that fails rule 1, 2 or 3 and reports nothing. It reports a command that fails rule 4 or 5 as rejected. The complete wire format is in the [protocol document](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/protocol.md). The protocol has not been independently audited.
@@ -193,30 +193,39 @@ The collector receives a status and a short fixed text for each command. Details
 | `failed` (`interrupted`) | The reporter stopped while the renewal ran. Check the certificate on the host. The command is not repeated. |
 | `failed` (`unavailable`) | This installation cannot start renewals for the reporter. See below. |
 | `rejected` (`capability`) | You have not allowed this action on the host. |
-| `rejected` (`expired`) | The command reached the host after its expiry time. |
+| `rejected` (`expired`) | The command reached the host after its expiry time, or its issue and expiry times are outside the limits. Check the clocks on both machines. |
 | `rejected` (`unknown-renewal`) | The host has no renewal with that ID. |
 | `rejected` (`renewal-unavailable`) | Back up the configuration and reconcile duplicate or unreadable files for that ID before retrying. |
-| `rejected` (`rate-limited`) | A forced renewal of this certificate already ran in the last 24 hours. |
+| `rejected` (`rate-limited`) | This renewal reached the limit for remote attempts. Wait 10 minutes after the last attempt, or 24 hours after a forced renewal or the sixth attempt. |
 
 Commands run only from the standalone `wacs` executable in machine mode. A test directory selected with `--data` receives commands and answers them with `unavailable`.
 
 ### The reporter service with management on
 
-The Windows service already runs as LocalSystem, which can renew certificates. Nothing changes there.
+The Windows service runs as LocalSystem with an unrestricted service SID. Without renewals it holds only `SeChangeNotifyPrivilege`. While renewals are allowed it also holds `SeImpersonatePrivilege`, `SeBackupPrivilege`, `SeRestorePrivilege`, `SeSecurityPrivilege` and `SeTakeOwnershipPrivilege`, which certificate store, IIS and file installation steps use. An installation script that needs another privilege fails under the reporter. Run such renewals from the scheduled task instead.
 
-On Linux, the reporter unit normally runs in a restricted sandbox that can write only its own state. A renewal has to write certificates, update stores and run your installation steps, so it cannot run inside that sandbox. While renewals are allowed, the unit is installed without these five lines:
+On Linux, the reporter unit normally runs in a restricted sandbox that can write only its own state. A renewal has to write certificates, update stores and run your installation steps, so it cannot run inside that sandbox. While renewals are allowed, the unit drops the file system, device, process and privilege restrictions. It keeps the restrictions that renewals do not depend on:
 
 ```ini
-UMask=0077
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ReadWritePaths=/var/lib/fastacme-reporter
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 ```
 
-`manage`, `manage --off` and successful machine-wide re-pairing refresh the installed unit when its permissions change. A running service restarts and a stopped service stays stopped. Re-pairing clears the previous management consent even if you decline installation. If the unit refresh fails, check its permissions and resolve the service error before relying on the new restrictions.
+An installation script that changes kernel settings, the clock or the host name, or that starts a container, fails under these restrictions. Run such renewals from the scheduled task instead.
 
-Disabling management stops delivery to that host. Before enabling it again, review `command list` on the collector and cancel any unexpired requests you no longer want.
+`manage`, `manage --off` and successful machine-wide re-pairing refresh the installed unit or Windows service when its permissions change. Units and services installed by FastACME 2.6 are updated the same way. A running service restarts and a stopped service stays stopped. Re-pairing clears the previous management consent even if you decline installation. If the unit refresh fails, check its permissions and resolve the service error before relying on the new restrictions.
+
+Cancelling a queued command on the collector stops its delivery only. A command that already left the collector stays valid on the host until it expires or the host consumes a higher sequence number. Disabling management stops delivery to that host. Before enabling it again, review `command list` on the collector and cancel any unexpired requests you no longer want.
 
 ### Reporter log
 

@@ -51,6 +51,8 @@ internal sealed record ManagementState
     public CommandResult[] Results { get; init; } = [];
     /// <summary>Time of the last forced renewal per renewal ID.</summary>
     public Dictionary<string, DateTimeOffset> ForcedRenewals { get; init; } = [];
+    /// <summary>Start times of recent remote renewal attempts per renewal ID.</summary>
+    public Dictionary<string, DateTimeOffset[]> RenewalAttempts { get; init; } = [];
 
     [JsonIgnore]
     internal bool Enabled => Key != null;
@@ -128,7 +130,7 @@ internal readonly record struct CommandDecision(CommandVerdict Verdict, ulong Se
 /// 1. management is enabled and the signature verifies against the pinned key,
 /// 2. the payload is a version 1 command without unknown properties for this client,
 /// 3. the sequence is greater than the last consumed sequence,
-/// 4. the command has not expired,
+/// 4. the command times are within bounds and the command has not expired,
 /// 5. the capability of the action is enabled on this host.
 /// A command that fails rule 1, 2 or 3 is discarded. A command that fails rule 4 or 5
 /// consumes its sequence and is reported as rejected.
@@ -138,6 +140,14 @@ internal static class CommandVerifier
     internal const string Expired = "expired", Capability = "capability";
     internal const int MaxRenewalId = 128;
     internal static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan MaxLifetime = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Bounds on the command times: issued at most the allowed clock difference in the
+    /// future, expiring after it was issued, and valid for at most 30 days.
+    /// </summary>
+    internal static bool ValidTimes(DateTimeOffset issued, DateTimeOffset expires, DateTimeOffset now) =>
+        issued - now <= ClockSkew && expires > issued && expires - issued <= MaxLifetime;
     private static readonly string[] Known =
     [
         "v", "clientId", "sequence", "issuedAt", "expiresAt", "action", "renewalId",
@@ -175,7 +185,7 @@ internal static class CommandVerifier
                 !Text(fields, "clientId", 64, out var client) ||
                 !fields.TryGetValue("sequence", out var number) || number.ValueKind != JsonValueKind.Number ||
                 !number.TryGetUInt64(out ulong sequence) || sequence is 0 or > ManagementState.MaxSequence ||
-                !Timestamp(fields, "issuedAt", out _) || !Timestamp(fields, "expiresAt", out var expires) ||
+                !Timestamp(fields, "issuedAt", out var issued) || !Timestamp(fields, "expiresAt", out var expires) ||
                 !Text(fields, "action", 40, out var action) ||
                 !Text(fields, "renewalId", MaxRenewalId, out var renewalId))
                 return new(CommandVerdict.Ignored, 0, "format");
@@ -198,6 +208,8 @@ internal static class CommandVerifier
 
             if (sequence <= management.LastSequence)
                 return new(CommandVerdict.Ignored, sequence, "sequence");
+            if (!ValidTimes(issued, expires, now))
+                return new(CommandVerdict.Rejected, sequence, Expired);
             if (now - expires > ClockSkew)
                 return new(CommandVerdict.Rejected, sequence, Expired);
             // Actions of later protocol phases have no capability that this version can enable.
@@ -211,8 +223,7 @@ internal static class CommandVerifier
     {
         value = "";
         if (!fields.TryGetValue(name, out var element) || element.ValueKind != JsonValueKind.String ||
-            element.GetString() is not { Length: > 0 } text || text.Length > limit ||
-            string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl))
+            element.GetString() is not { Length: > 0 } text || !ProtocolText.IsValid(text, limit))
             return false;
         value = text;
         return true;

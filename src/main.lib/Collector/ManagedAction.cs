@@ -28,7 +28,7 @@ internal sealed record ManagedOutcome(string Status, string Reason)
         ["interrupted"] = (CommandResult.Failed, "The reporter stopped before the action finished. The outcome is unknown."),
         ["unavailable"] = (CommandResult.Failed, "This installation cannot run renewals for the reporter."),
         ["unknown-renewal"] = (CommandResult.Rejected, "The host has no renewal with this ID."),
-        ["rate-limited"] = (CommandResult.Rejected, "A forced renewal of this certificate already ran in the last 24 hours."),
+        ["rate-limited"] = (CommandResult.Rejected, "This certificate reached the limit for remote renewal attempts. Try again later."),
         [CommandVerifier.Capability] = (CommandResult.Rejected, "The administrator of this host has not enabled this action."),
         [CommandVerifier.Expired] = (CommandResult.Rejected, "The command expired before the host received it."),
     };
