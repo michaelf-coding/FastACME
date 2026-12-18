@@ -15,9 +15,13 @@ namespace PKISharp.WACS.Client
         NetworkCredentialOptions? options,
         ILogService log,
         IProxyService proxy,
-        SecretServiceManager secretService) : IDisposable
+        SecretServiceManager secretService,
+        bool allowInsecureTransport = false) : IDisposable
     {
         private WebDavClient? _client;
+        private bool _insecureTransportLogged;
+
+        private bool HasCredentials => options?.UserName != null;
         private async Task<WebDavClient> GetWebDavClientAsync()
         {
             if (_client != null)
@@ -29,17 +33,52 @@ namespace PKISharp.WACS.Client
             {
                 credential = await options.GetCredential(secretService);
             }
-            var temp = new WebDavClient(new WebDavClientParams()
+            var handler = new HttpClientHandler()
             {
-                Proxy = await proxy.GetWebProxy(),
-                UseDefaultCredentials = proxy.ProxyType == WindowsProxyUsePolicy.UseWinInetProxy,
-                Credentials = credential
-            });
+                AllowAutoRedirect = false,
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+                PreAuthenticate = true,
+                UseProxy = true,
+                UseDefaultCredentials = credential == null && proxy.ProxyType == WindowsProxyUsePolicy.UseWinInetProxy
+            };
+            if (credential != null)
+            {
+                handler.Credentials = credential;
+            }
+            var webProxy = await proxy.GetWebProxy();
+            if (webProxy != null)
+            {
+                handler.Proxy = webProxy;
+            }
+            var temp = new WebDavClient(new HttpClient(handler, true));
             _client = temp;
             return _client;
         }
 
-        private static string NormalizePath(string path)
+        /// <summary>
+        /// Credentials are only sent over HTTP when explicitly allowed
+        /// </summary>
+        internal static bool TransportAccepted(string normalizedPath, bool hasCredentials, bool allowInsecure) =>
+            !hasCredentials || allowInsecure || !normalizedPath.StartsWith("http:", StringComparison.OrdinalIgnoreCase);
+
+        private void EnsureTransport(string normalizedPath)
+        {
+            if (TransportAccepted(normalizedPath, HasCredentials, false))
+            {
+                return;
+            }
+            if (!allowInsecureTransport)
+            {
+                throw new InvalidOperationException("WebDav credentials are only sent over HTTPS. Use an https:// path, or set Validation.AllowInsecureTransport to send them over HTTP.");
+            }
+            if (!_insecureTransportLogged)
+            {
+                _insecureTransportLogged = true;
+                log.Warning("WebDav credentials are sent over HTTP because Validation.AllowInsecureTransport is enabled.");
+            }
+        }
+
+        internal static string NormalizePath(string path)
         {
             return path.
                 Replace("webdav:", "https:").
@@ -52,8 +91,9 @@ namespace PKISharp.WACS.Client
         {
             try
             {
-                var client = await GetWebDavClientAsync();
                 var path = NormalizePath(originalPath);
+                EnsureTransport(path);
+                var client = await GetWebDavClientAsync();
                 var uri = new Uri(path);
                 var stream = new MemoryStream();
                 using var writer = new StreamWriter(stream);
@@ -100,6 +140,7 @@ namespace PKISharp.WACS.Client
 
         internal async Task<bool> IsEmpty(string path)
         {
+            EnsureTransport(NormalizePath(path));
             var client = await GetWebDavClientAsync();
             var exists = await client.Propfind(path);
             return exists.IsSuccessful && exists.Resources.Count == 0;
@@ -107,8 +148,9 @@ namespace PKISharp.WACS.Client
 
         public async Task Delete(string path)
         {
-            var client = await GetWebDavClientAsync();
             path = NormalizePath(path);
+            EnsureTransport(path);
+            var client = await GetWebDavClientAsync();
             try
             {
                 var x = client.Delete(path);
@@ -123,8 +165,9 @@ namespace PKISharp.WACS.Client
         {
             try
             {
-                var client = await GetWebDavClientAsync();
                 path = NormalizePath(path);
+                EnsureTransport(path);
+                var client = await GetWebDavClientAsync();
                 var folderFiles = await client.Propfind(path);
                 if (folderFiles.IsSuccessful)
                 {

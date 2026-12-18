@@ -22,6 +22,12 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         public NetworkCredentialOptions? Credential { get; set; }
 
         /// <summary>
+        /// SHA-256 thumbprint of a server certificate that is
+        /// accepted even when it does not pass standard validation
+        /// </summary>
+        public string? ServerCertificateThumbprint { get; set; }
+
+        /// <summary>
         /// Show settings to user
         /// </summary>
         /// <param name="input"></param>
@@ -29,6 +35,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         {
             base.Show(input);
             Credential?.Show(input);
+            if (!string.IsNullOrWhiteSpace(ServerCertificateThumbprint))
+            {
+                input.Show("Thumbprint", ServerCertificateThumbprint, level: 1);
+            }
         }
     }
 }

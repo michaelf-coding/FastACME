@@ -25,7 +25,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
                 _options.Credential, 
                 pars.LogService, 
                 proxy, 
-                secretService);
+                secretService,
+                pars.Settings.Validation.AllowInsecureTransport);
 
         protected override async Task DeleteFile(string path) 
         { 

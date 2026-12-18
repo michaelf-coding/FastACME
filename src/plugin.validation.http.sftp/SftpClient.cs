@@ -13,9 +13,18 @@ namespace PKISharp.WACS.Clients
     /// </summary>
     /// <param name="credential">Pass the credentials used for SSH (no certificate authentication).</param>
     /// <param name="log">Logging service has to be passed.</param>
-    internal class SshFtpClient(NetworkCredential? credential, ILogService log)
+    /// <param name="hostKeyFingerprint">SHA-256 fingerprint (Base64) of the expected host key, if known.</param>
+    /// <param name="hostKeyRecorded">Called with the fingerprint of the host key accepted on the first connection when none was known.</param>
+    internal class SshFtpClient(
+        NetworkCredential? credential,
+        ILogService log,
+        string? hostKeyFingerprint = null,
+        Action<string>? hostKeyRecorded = null)
     {
-        private static Uri CreateUri(string path)
+        private readonly object _hostKeyLock = new();
+        private string? _hostKeyFingerprint = string.IsNullOrWhiteSpace(hostKeyFingerprint) ? null : hostKeyFingerprint;
+
+        internal static Uri CreateUri(string path)
         {
             var sftpUriBuilder = new UriBuilder(new Uri(path));
             if (sftpUriBuilder.Port == -1)
@@ -52,6 +61,122 @@ namespace PKISharp.WACS.Clients
         }
 
         /// <summary>
+        /// Connect after verifying the host key of the server
+        /// </summary>
+        private SftpClient Connect(Uri uri)
+        {
+            var client = CreateRequest(uri);
+            string? expected;
+            lock (_hostKeyLock)
+            {
+                expected = _hostKeyFingerprint;
+            }
+            string? received = null;
+            client.HostKeyReceived += (_, e) =>
+            {
+                received = e.FingerPrintSHA256;
+                e.CanTrust = HostKeyAccepted(expected, received);
+            };
+            try
+            {
+                client.Connect();
+            }
+            catch (Exception ex) when (received != null && !HostKeyAccepted(expected, received))
+            {
+                client.Dispose();
+                throw new InvalidOperationException(
+                    $"The SSH host key of {uri.Host} has changed. The server presented SHA256:{NormalizeFingerprint(received)}, " +
+                    $"the renewal expects SHA256:{NormalizeFingerprint(expected) ?? expected}. If the new key is correct, " +
+                    $"edit the renewal to confirm it, or set it with --sftp-hostkey {NormalizeFingerprint(received)}", ex);
+            }
+            if (expected == null && NormalizeFingerprint(received) is string recorded)
+            {
+                var notify = false;
+                lock (_hostKeyLock)
+                {
+                    if (_hostKeyFingerprint == null)
+                    {
+                        _hostKeyFingerprint = recorded;
+                        notify = true;
+                    }
+                }
+                if (notify)
+                {
+                    hostKeyRecorded?.Invoke(recorded);
+                }
+            }
+            return client;
+        }
+
+        /// <summary>
+        /// Without a stored fingerprint any key is accepted, so that it can be
+        /// recorded. Otherwise the received key must match the stored one.
+        /// </summary>
+        internal static bool HostKeyAccepted(string? stored, string? received)
+        {
+            if (string.IsNullOrWhiteSpace(stored))
+            {
+                return true;
+            }
+            var expected = NormalizeFingerprint(stored);
+            var actual = NormalizeFingerprint(received);
+            return expected != null && actual != null && string.Equals(expected, actual, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Base64 SHA-256 fingerprint without prefix and padding, or null
+        /// when the value is empty or not a SHA-256 fingerprint.
+        /// </summary>
+        internal static string? NormalizeFingerprint(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+            var fingerprint = value.Trim();
+            if (fingerprint.StartsWith("SHA256:", StringComparison.OrdinalIgnoreCase))
+            {
+                fingerprint = fingerprint[7..];
+            }
+            fingerprint = fingerprint.TrimEnd('=');
+            var bytes = new byte[32];
+            if (fingerprint.Length != 43 ||
+                !Convert.TryFromBase64String(fingerprint + "=", bytes, out var length) ||
+                length != 32)
+            {
+                return null;
+            }
+            return fingerprint;
+        }
+
+        /// <summary>
+        /// Read the fingerprint of the host key without logging in
+        /// </summary>
+        internal static string? ReadHostKeyFingerprint(Uri uri, string userName, ILogService log)
+        {
+            var connectionInfo = new ConnectionInfo(uri.Host, uri.Port, userName, new NoneAuthenticationMethod(userName));
+            using var client = new SftpClient(connectionInfo);
+            string? received = null;
+            client.HostKeyReceived += (_, e) =>
+            {
+                received = e.FingerPrintSHA256;
+                e.CanTrust = false;
+            };
+            try
+            {
+                client.Connect();
+            }
+            catch (Exception ex)
+            {
+                if (received == null)
+                {
+                    log.Warning("Unable to read the host key of {host}: {message}", uri.Host, ex.Message);
+                }
+            }
+            return NormalizeFingerprint(received);
+        }
+
+        /// <summary>
         /// Upload file to sftp
         /// </summary>
         /// <param name="sftpPathWithHost">full path as string</param>
@@ -71,8 +196,7 @@ namespace PKISharp.WACS.Clients
             stream.Position = 0;
 
             // Setup connection
-            var client = CreateRequest(uri);
-            client.Connect();
+            var client = Connect(uri);
 
             // Copy data onto sftp
             client.UploadFile(stream, uri.AbsolutePath);
@@ -93,8 +217,7 @@ namespace PKISharp.WACS.Clients
         private void EnsureDirectories(Uri uri)
         {
             // Setup connection
-            var client = CreateRequest(uri);
-            client.Connect();
+            var client = Connect(uri);
 
             // Get Directories
             var directories = uri.AbsolutePath.Split('/');
@@ -140,8 +263,7 @@ namespace PKISharp.WACS.Clients
         {
             // Setup connection
             var uri = CreateUri(sftpPathWithHost);
-            var client = CreateRequest(uri);
-            client.Connect();
+            var client = Connect(uri);
 
             // Get file list
             client.ChangeDirectory(uri.AbsolutePath);
@@ -170,8 +292,7 @@ namespace PKISharp.WACS.Clients
         {
             // Setup connection
             var uri = CreateUri(sftpPathWithHost);
-            var client = CreateRequest(uri);
-            client.Connect();
+            var client = Connect(uri);
 
             // Check for file or directory and delete
             client.ChangeDirectory("/");

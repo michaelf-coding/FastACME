@@ -50,6 +50,9 @@
     <ProjectReference Include="..\plugin.validation.dns.googledns\wacs.validation.dns.googledns.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.route53\wacs.validation.dns.route53.csproj" />
     <ProjectReference Include="..\plugin.validation.http.ftp\wacs.validation.http.ftp.csproj" />
+    <ProjectReference Include="..\plugin.validation.http.rest\wacs.validation.http.rest.csproj" />
+    <ProjectReference Include="..\plugin.validation.http.sftp\wacs.validation.http.sftp.csproj" />
+    <ProjectReference Include="..\plugin.validation.http.webdav\wacs.validation.http.webdav.csproj" />
   </ItemGroup>
 
   <ItemGroup>

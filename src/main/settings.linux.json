@@ -88,6 +88,7 @@
   "Validation": {
     "DefaultValidation": null,
     "DefaultValidationMode": null,
+    "AllowInsecureTransport": false,
     "Parallelism": {
       "Enabled": true,
       "BatchSize": 20

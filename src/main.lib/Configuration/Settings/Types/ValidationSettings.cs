@@ -37,6 +37,12 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         /// Settings for TLS validation
         /// </summary>
         ITlsSettings Tls { get; }
+
+        /// <summary>
+        /// Continue with a warning when a validation plugin
+        /// cannot use an encrypted connection to its server
+        /// </summary>
+        bool AllowInsecureTransport { get; }
     }
 
     internal class InheritValidationSettings(params IEnumerable<ValidationSettings?> chain) : InheritSettings<ValidationSettings>(chain), IValidationSettings
@@ -47,6 +53,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         public IDnsSettings Dns => new InheritDnsSettings(Chain.Select(c => c?.Dns));
         public ITlsSettings Tls => new InheritTlsSettings(Chain.Select(c => c?.Tls));
         public IMultiThreadingSettings Parallelism => new InheritMultiThreadingSettings(Chain.Select(c => c?.Parallelism));
+        public bool AllowInsecureTransport => Get(x => x.AllowInsecureTransport) ?? false;
     }
 
     public class ValidationSettings
@@ -60,6 +67,13 @@ namespace PKISharp.WACS.Configuration.Settings.Types
             Description = "Default validation method.",
             NullBehaviour = "equivalent to <code>\"http-01\"</code>")]
         public string? DefaultValidationMode { get; set; }
+
+        [SettingsValue(
+            Default = "false",
+            Description = "Allow the FTP, REST and WebDav validation plugins to connect without TLS, or to an FTPS server whose certificate does not pass validation. A warning is logged on every run that uses this. The preferred alternative for an FTPS server with a self-signed certificate is the <code>‑‑ftp-thumbprint</code> option.",
+            Warning = "Credentials and validation files are sent without encryption or server verification while this is enabled.")]
+        public bool? AllowInsecureTransport { get; set; }
+
         public DnsSettings? Dns { get; set; }
         public HttpSettings? Http { get; set; }
         public TlsSettings? Tls { get; set; }
