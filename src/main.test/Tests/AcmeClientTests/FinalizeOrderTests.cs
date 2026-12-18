@@ -1,0 +1,201 @@
+using ACMESharp.Protocol;
+using ACMESharp.Protocol.Resources;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PKISharp.WACS.Clients.Acme;
+using PKISharp.WACS.Configuration.Settings;
+using PKISharp.WACS.Configuration.Settings.Types;
+using PKISharp.WACS.DomainObjects;
+using PKISharp.WACS.DomainObjects.Identifiers;
+using PKISharp.WACS.UnitTests.Mock.Services;
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Services = PKISharp.WACS.Services;
+
+namespace PKISharp.WACS.UnitTests.Tests.AcmeClientTests
+{
+    [TestClass]
+    public class FinalizeOrderTests
+    {
+        private const string OrderPath = "/order/1";
+        private const string FinalizePath = OrderPath + "/finalize";
+        private const string CertificatePath = "/certificate/1";
+        private const string OrderReady = """{"status":"ready","finalize":"/order/1/finalize"}""";
+        private const string OrderValid = """{"status":"valid","certificate":"/certificate/1"}""";
+
+        [TestMethod]
+        public async Task SubmitsCsrBeforePollingAnAuthorizedOrder()
+        {
+            using var handler = new ScriptedHandler(
+                (FinalizePath, HttpStatusCode.OK, OrderValid));
+            using var http = new HttpClient(handler);
+
+            var result = await CreateClient(http).SubmitCsr(PendingOrder(), [1, 2, 3]);
+
+            Assert.AreEqual(AcmeClient.OrderValid, result.Payload.Status);
+            Assert.AreEqual(CertificatePath, result.Payload.Certificate);
+            Assert.AreEqual(0, handler.RemainingResponses);
+        }
+
+        [TestMethod]
+        public async Task PollsAndRetriesWhenTheServerReportsOrderNotReady()
+        {
+            using var handler = new ScriptedHandler(
+                (FinalizePath, HttpStatusCode.Forbidden, """{"type":"urn:ietf:params:acme:error:orderNotReady"}"""),
+                (OrderPath, HttpStatusCode.OK, """{"status":"pending","finalize":"/order/1/finalize"}"""),
+                (OrderPath, HttpStatusCode.OK, OrderReady),
+                (FinalizePath, HttpStatusCode.OK, """{"status":"processing","finalize":"/order/1/finalize"}"""),
+                (OrderPath, HttpStatusCode.OK, OrderValid));
+            using var http = new HttpClient(handler);
+
+            var result = await CreateClient(http).SubmitCsr(PendingOrder(), [1, 2, 3]);
+
+            Assert.AreEqual(AcmeClient.OrderValid, result.Payload.Status);
+            Assert.AreEqual(0, handler.RemainingResponses);
+        }
+        [TestMethod]
+        public async Task SubmitsOnceAfterReceivingMissingFinalizeEndpoint()
+        {
+            using var handler = new ScriptedHandler(
+                (OrderPath, HttpStatusCode.OK, OrderReady),
+                (FinalizePath, HttpStatusCode.OK, OrderValid));
+            using var http = new HttpClient(handler);
+            var order = new AcmeOrderDetails(new AcmeOrder { Status = AcmeClient.OrderPending }) { OrderUrl = OrderPath };
+
+            var result = await CreateClient(http).SubmitCsr(order, [1, 2, 3]);
+
+            Assert.AreEqual(AcmeClient.OrderValid, result.Payload.Status);
+            Assert.AreEqual(0, handler.RemainingResponses);
+        }
+
+        [TestMethod]
+        public async Task PollsProcessingOrderWithoutResubmittingCsr()
+        {
+            using var handler = new ScriptedHandler((OrderPath, HttpStatusCode.OK, OrderValid));
+            using var http = new HttpClient(handler);
+            var order = PendingOrder();
+            order.Payload.Status = AcmeClient.OrderProcessing;
+
+            var result = await CreateClient(http).SubmitCsr(order, [1, 2, 3]);
+
+            Assert.AreEqual(AcmeClient.OrderValid, result.Payload.Status);
+            Assert.AreEqual(0, handler.RemainingResponses);
+        }
+
+        [TestMethod]
+        public async Task DoesNotFinalizeWhenOrderBecomesInvalidWhileWaitingForEndpoint()
+        {
+            using var handler = new ScriptedHandler(
+                (OrderPath, HttpStatusCode.OK, """{"status":"invalid","finalize":"/order/1/finalize"}"""));
+            using var http = new HttpClient(handler);
+            var order = new AcmeOrderDetails(new AcmeOrder { Status = AcmeClient.OrderPending }) { OrderUrl = OrderPath };
+
+            var result = await CreateClient(http).SubmitCsr(order, [1, 2, 3]);
+
+            Assert.AreEqual(AcmeClient.OrderInvalid, result.Payload.Status);
+            Assert.AreEqual(0, handler.RemainingResponses);
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task StoresOnlyUnexpiredCertificates(bool expired)
+        {
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=example.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var names = new SubjectAlternativeNameBuilder();
+            names.AddDnsName("example.test");
+            request.CertificateExtensions.Add(names.Build());
+            var now = DateTimeOffset.UtcNow;
+            using var certificate = request.CreateSelfSigned(now.AddDays(-2), now.AddDays(expired ? -1 : 1));
+            using var handler = new ScriptedHandler((CertificatePath, HttpStatusCode.OK, certificate.ExportCertificatePem()));
+            using var http = new HttpClient(handler);
+            var cache = new RecordingCacheService();
+            var log = new LogService();
+            var settings = new MockSettingsService();
+            var service = new Services.CertificateService(log, settings, CreateClient(http), new InputService([]),
+                cache, new Services.CertificatePicker(log, settings));
+            var order = new Order(new Renewal(), new Target(new DnsIdentifier("example.test")) { UserCsrBytes = [1, 2, 3] })
+            {
+                Details = new AcmeOrderDetails(new AcmeOrder { Status = AcmeClient.OrderValid, Certificate = CertificatePath })
+            };
+
+            if (expired)
+            {
+                var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.RequestCertificate(null, order));
+                StringAssert.Contains(error.Message, "expired");
+            }
+            else
+            {
+                await service.RequestCertificate(null, order);
+            }
+            Assert.AreEqual(!expired, cache.CertificateStored);
+            Assert.AreEqual(0, handler.RemainingResponses);
+        }
+
+        private static AcmeClient CreateClient(HttpClient http)
+        {
+            var log = new LogService();
+            var settings = new MockSettingsService(new Settings
+            {
+                Acme = new AcmeSettings { RetryInterval = 0 }
+            });
+            var account = new PKISharp.WACS.Clients.Acme.Account(
+                new AccountDetails { Kid = "https://www.simple-acme.com/account/1", Payload = new() },
+                new AccountSigner("ES256"));
+            return new AcmeClient(http, log, log, settings, new ServiceDirectory { NewNonce = "/nonce" }, account);
+        }
+
+        private static AcmeOrderDetails PendingOrder() =>
+            new(new AcmeOrder { Status = AcmeClient.OrderPending, Finalize = FinalizePath }) { OrderUrl = OrderPath };
+
+        private sealed class RecordingCacheService : CacheService, Services.ICacheService
+        {
+            public bool CertificateStored { get; private set; }
+            public new Task StoreCsr(Order order, string csr) => Task.CompletedTask;
+            public new Task<ICertificateInfo> StorePfx(Order order, CertificateOption option)
+            {
+                CertificateStored = true;
+                return Task.FromResult(option.WithoutPrivateKey);
+            }
+        }
+
+        private sealed class ScriptedHandler(params (string Path, HttpStatusCode Status, string Body)[] responses)
+            : HttpMessageHandler
+        {
+            private readonly Queue<(string Path, HttpStatusCode Status, string Body)> _responses = new(responses);
+            public int RemainingResponses => _responses.Count;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                var path = request.RequestUri!.AbsolutePath;
+                if (path == "/nonce")
+                {
+                    var nonceResponse = new HttpResponseMessage(HttpStatusCode.NoContent);
+                    nonceResponse.Headers.Add("Replay-Nonce", "bm9uY2U");
+                    return Task.FromResult(nonceResponse);
+                }
+
+                Assert.AreEqual(HttpMethod.Post, request.Method);
+                Assert.IsTrue(_responses.TryDequeue(out var response), $"Unexpected request to {path}");
+                Assert.AreEqual(response.Path, path);
+                var mediaType = path == CertificatePath ? "application/pem-certificate-chain" :
+                    response.Status == HttpStatusCode.OK ? "application/json" : "application/problem+json";
+                var result = new HttpResponseMessage(response.Status)
+                {
+                    Content = new StringContent(response.Body, Encoding.UTF8)
+                };
+                result.Content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+                result.Headers.Add("Replay-Nonce", "bm9uY2U");
+                return Task.FromResult(result);
+            }
+        }
+    }
+}
