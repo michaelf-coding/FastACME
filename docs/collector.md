@@ -4,14 +4,14 @@
 
 Reporting is off by default. You can pair a machine, send a report on demand or run a separate reporting service. Renewal jobs keep their own schedule.
 
-Pair the **FastACME 2.5.0 review build** on `feature/collector-2.5` with [Collector 1.0](https://github.com/michaelf-coding/FastACME-Collector/tree/feature/collector-1.0). They have independent release cycles. The [published v2.5.0 release](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0) and the earlier `v2.5.0-rc.1` tag do not include reporting. Check for `wacs --collector help` before pairing.
+Reporting and remote management are on the `main` branch. Pair a client built from `main` with a collector built from the `main` branch of [FastACME-Collector](https://github.com/michaelf-coding/FastACME-Collector). The two projects have independent release cycles. The [published v2.5.0 release](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0) and the earlier `v2.5.0-rc.1` tag do not include reporting. Check for `wacs --collector help` before pairing.
 
-## Build the review client
+## Build the client
 
-Install Git and the .NET 10 SDK. Clone the review branch with its submodules.
+Install Git and the .NET 10 SDK. Clone the repository with its submodules.
 
 ```sh
-git -c core.longpaths=true clone --branch feature/collector-2.5 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 cd FastACME
 ```
 
@@ -148,7 +148,11 @@ sudo ./wacs --collector manage
 3. Answer `y` to allow renewals. Any other answer pins the key and allows nothing.
 4. Enter the number of minutes between polls, from 5 to 1440, or press Enter for 15.
 
+![The manage command asking for the management key, showing its SHA-256 fingerprint for comparison, then asking whether the collector may renew certificates and how often to poll](screenshots/collector-manage.png)
+
 The next report tells the collector what this host allows. A running service picks up the change within five minutes. Run `wacs --collector once` to send that report now. `wacs --collector status` shows the pinned fingerprint, the allowed actions, the poll interval and the sequence number of the last consumed command.
+
+![The status command showing the last acknowledgment, the next scheduled report, the pinned management key fingerprint, the allowed actions, the poll interval and the last command sequence](screenshots/collector-status.png)
 
 Run `manage` again to change the key, the allowed actions or the interval. Pairing again with `setup` turns management off, because the opt-in belongs to one collector.
 
