@@ -936,6 +936,14 @@ public sealed class ManagementTests
             "NoNewPrivileges=true" or "PrivateTmp=true" or "ProtectSystem=strict" or "ReadWritePaths=/var/lib/fastacme-reporter")));
         Assert.IsTrue(ReporterService.KnownLinuxUnit(previous, executable));
         Assert.IsTrue(ReporterService.KnownLinuxUnit(previousOpen, executable));
+        foreach (var legacy in new[] { previous, previousOpen })
+        {
+            var crossBuilt = legacy[..^1].Replace("\n", "\r\n", StringComparison.Ordinal) + "\n";
+            Assert.IsTrue(ReporterService.KnownLinuxUnit(crossBuilt, executable));
+            Assert.IsFalse(ReporterService.KnownLinuxUnit(crossBuilt.Replace("RestartSec=60", "RestartSec=5"), executable));
+        }
+        Assert.IsFalse(ReporterService.LinuxUnit(executable).Contains('\r'));
+        Assert.IsFalse(ReporterService.LinuxUnit(executable, true).Contains('\r'));
         Assert.IsTrue(ReporterService.KnownLinuxUnit(ReporterService.LinuxUnit(executable), executable));
         Assert.IsTrue(ReporterService.KnownLinuxUnit(ReporterService.LinuxUnit(executable, true), executable));
         // A unit changed by someone else is left alone.

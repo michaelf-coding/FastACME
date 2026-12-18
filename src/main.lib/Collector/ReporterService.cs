@@ -253,7 +253,7 @@ namespace PKISharp.WACS.Collector
                 SystemCallFilter=@system-service
                 CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 
-                """.TrimEnd('\n') + "\n" + Hardening;
+                """.TrimEnd('\r', '\n') + "\n" + Hardening;
             return UnitText(executable, restrictions);
         }
 
@@ -275,7 +275,8 @@ namespace PKISharp.WACS.Collector
 
             """;
 
-        private static string UnitText(string executable, string restrictions) => $"""
+        // Raw string literals inherit the checkout's line endings, even in a Linux cross-build.
+        private static string UnitText(string executable, string restrictions) => ($"""
             [Unit]
             Description=FastACME Reporter
             After=network-online.target
@@ -290,7 +291,7 @@ namespace PKISharp.WACS.Collector
             {restrictions}
             [Install]
             WantedBy=multi-user.target
-            """ + "\n";
+            """ + "\n").Replace("\r\n", "\n", StringComparison.Ordinal);
 
         /// <summary>The two unit forms of FastACME 2.6, accepted so that refresh can replace them.</summary>
         internal static string[] PreviousLinuxUnits(string executable) =>
@@ -307,9 +308,16 @@ namespace PKISharp.WACS.Collector
         ];
 
         /// <summary>True when the installed unit is one this version may replace.</summary>
-        internal static bool KnownLinuxUnit(string? current, string executable) =>
-            current == LinuxUnit(executable, false) || current == LinuxUnit(executable, true) ||
-            PreviousLinuxUnits(executable).Contains(current);
+        internal static bool KnownLinuxUnit(string? current, string executable)
+        {
+            if (current == LinuxUnit(executable, false) || current == LinuxUnit(executable, true))
+            {
+                return true;
+            }
+            // A 2.6 build from a CRLF checkout still appended one final LF.
+            return PreviousLinuxUnits(executable).Any(unit => current == unit ||
+                current == unit[..^1].Replace("\n", "\r\n", StringComparison.Ordinal) + "\n");
+        }
 
         private static void ManageLinux(string command, bool remoteActions)
         {
