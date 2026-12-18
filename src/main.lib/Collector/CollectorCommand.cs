@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -12,15 +13,18 @@ namespace PKISharp.WACS.Collector
     {
         private const string Usage = """
             wacs --collector setup|once|run|status [--data <absolute directory>]
+            wacs --collector manage [--off] [--data <absolute directory>]
             wacs --collector install|enable|disable|uninstall
             Setup sends one report and saves the pairing after acknowledgment.
             Once sends now. Run follows the saved schedule in the foreground.
+            Manage pins the collector's management key and selects what the
+            collector may do on this host. Manage --off turns that off again.
             Install or enable starts the background service. Disable stops it.
             Uninstall removes the service and retains the pairing.
             Use --data to isolate renewals and state from the machine installation.
             """;
 
-        internal static async Task<int> ExecuteAsync(string[] args)
+        internal static async Task<int> ExecuteAsync(string[] args, ManagedActionHandler? actions = null)
         {
             try
             {
@@ -34,9 +38,11 @@ namespace PKISharp.WACS.Collector
                     return 0;
                 }
                 var command = args[1].ToLowerInvariant();
+                var rest = args[2..].ToList();
+                var off = command == "manage" && rest.Remove("--off");
                 string? dataRoot = null;
-                if (args is [_, _, "--data", var path] && Path.IsPathFullyQualified(path)
-                    && command is "setup" or "once" or "run" or "status")
+                if (rest is ["--data", var path] && Path.IsPathFullyQualified(path)
+                    && command is "setup" or "once" or "run" or "status" or "manage")
                 {
                     dataRoot = Path.GetFullPath(path);
                     if (!Directory.Exists(dataRoot))
@@ -44,8 +50,8 @@ namespace PKISharp.WACS.Collector
                         return Error("Create the isolated data directory before use.");
                     }
                 }
-                else if (args.Length != 2 || command is not ("setup" or "once" or "run" or "status"
-                    or "install" or "enable" or "disable" or "uninstall" or "service"))
+                else if (rest.Count != 0 || command is not ("setup" or "once" or "run" or "status" or "manage"
+                    or "install" or "enable" or "disable" or "uninstall" or "service" or ActionProcess.Command))
                 {
                     return Error(Usage);
                 }
@@ -53,10 +59,21 @@ namespace PKISharp.WACS.Collector
                 {
                     return Error("Machine reporting requires an elevated administrator or root.");
                 }
+                if (command == ActionProcess.Command)
+                {
+                    // Started by the reporter for one verified command. Keep standard
+                    // output for the outcome and send everything else to the logs.
+                    var result = Console.Out;
+                    Console.SetOut(TextWriter.Null);
+                    return await ActionProcess.ServeAsync(actions, Console.In, result);
+                }
 
                 var store = new ReporterStore(dataRoot);
+                var log = new ReporterLog(store.Root, TimeProvider.System, echo: command == "run");
+                // Remote actions use the machine installation. An isolated data directory has none.
                 var reporter = new Reporter(store, () => CertificateSnapshot.Read(dataRoot, command == "setup" && !store.Configured),
-                    CollectorTransport.SendBurstAsync, TimeProvider.System);
+                    CollectorTransport.SendBurstAsync, TimeProvider.System, CollectorTransport.ExchangeAsync,
+                    dataRoot == null ? ActionProcess.RunAsync : null, log);
 
                 if (command is "disable" or "uninstall")
                 {
@@ -70,6 +87,7 @@ namespace PKISharp.WACS.Collector
                         using var state = store.Read();
                         Console.WriteLine($"Last acknowledgment {state.LastSuccess:u}");
                         Console.WriteLine($"Next scheduled attempt {state.NextAttempt:u}");
+                        Console.WriteLine(Describe(state.Management));
                     }
                     else
                     {
@@ -81,12 +99,16 @@ namespace PKISharp.WACS.Collector
                 {
                     return Error("No pairing configured. Run wacs --collector setup.");
                 }
+                if (command == "manage")
+                {
+                    var code = Manage(store, off, TimeProvider.System, Console.In, Console.Out);
+                    // The Linux service unit depends on whether remote actions are allowed.
+                    return code == 0 && dataRoot == null ? ReporterService.Manage("refresh", RemoteActions(store)) : code;
+                }
                 if (command is "install" or "enable")
                 {
                     // Validate access before registering an automatic service.
-                    using (store.Acquire())
-                    using (store.Read()) { }
-                    return ReporterService.Manage(command);
+                    return ReporterService.Manage(command, RemoteActions(store));
                 }
                 if (command == "service")
                 {
@@ -118,7 +140,7 @@ namespace PKISharp.WACS.Collector
                     {
                         if ((await reporter.CheckAsync(true, stop.Token)).Sent != true)
                         {
-                            return Error("Report failed. The next scheduled attempt is in one hour.");
+                            return Error("Report failed. See reporter.log beside the reporter state. The next scheduled attempt follows within one hour.");
                         }
                         Console.WriteLine("OK");
                         return 0;
@@ -140,6 +162,107 @@ namespace PKISharp.WACS.Collector
                 return Error("Collector command failed. Check reporter state, permissions and service configuration.");
             }
         }
+
+        // True when the saved opt-in lets the reporter run renewals.
+        private static bool RemoteActions(ReporterStore store)
+        {
+            using var lease = store.Acquire();
+            using var state = store.Read();
+            return state.Management is { Enabled: true, Capabilities.Length: > 0 };
+        }
+
+        private static string Describe(ManagementState? management)
+        {
+            if (management is not { Enabled: true })
+            {
+                return "Remote management off.";
+            }
+            var text = new StringBuilder("Remote management on.").AppendLine()
+                .AppendLine($"Management key SHA-256 {ManagementKey.Fingerprint(management.Key!)}")
+                .AppendLine($"Allowed actions: {(management.Capabilities.Length == 0 ? "none" : string.Join(", ", management.Capabilities))}")
+                .AppendLine($"Poll interval {management.PollInterval.TotalMinutes:0} minutes")
+                .Append($"Last command sequence {management.LastSequence}");
+            if (management.FallingBack)
+            {
+                text.AppendLine().Append("The collector does not answer version 2 messages. Commands are not received. " +
+                    $"Next version 2 attempt after {management.RetryAt:u}");
+            }
+            return text.ToString();
+        }
+
+        /// <summary>
+        /// Local opt-in. Nothing the collector sends can change what is stored here.
+        /// </summary>
+        internal static int Manage(ReporterStore store, bool off, TimeProvider clock, TextReader input, TextWriter output)
+        {
+            using var lease = store.Acquire();
+            using var state = store.Read();
+            var current = state.Management ?? new ManagementState();
+            if (off)
+            {
+                // Keep the sequence so that pinning the same key again cannot replay a command.
+                store.Save(state with { Management = current with { Key = null, Capabilities = [] } });
+                output.WriteLine("Remote management is off. The management key was discarded.");
+                return 0;
+            }
+
+            output.WriteLine("Remote management lets the holder of the collector's management key");
+            output.WriteLine("start the actions you allow below on this host. Reporting works without it.");
+            output.Write("Management key: ");
+            string key;
+            try
+            {
+                key = ManagementKey.Parse((input.ReadLine() ?? "").Trim());
+            }
+            catch (ArgumentException)
+            {
+                return Error("Invalid management key. Remote management unchanged.");
+            }
+            var fingerprint = ManagementKey.Fingerprint(key);
+            output.WriteLine($"SHA-256 fingerprint: {fingerprint}");
+            output.Write("Does this match the fingerprint that the collector shows? [y/N] ");
+            if (!Confirmed(input))
+            {
+                return Error("Remote management unchanged.");
+            }
+            output.Write("Allow the collector to renew certificates on this host? [y/N] ");
+            string[] capabilities = Confirmed(input) ? [ManagementState.Renew] : [];
+            output.Write($"Minutes between polls, {ManagementState.MinPollMinutes} to {ManagementState.MaxPollMinutes} [{current.PollMinutes}]: ");
+            var interval = current.PollMinutes;
+            var answer = input.ReadLine()?.Trim() ?? "";
+            if (answer.Length != 0 && (!int.TryParse(answer, NumberStyles.None, CultureInfo.InvariantCulture, out interval)
+                || interval is < ManagementState.MinPollMinutes or > ManagementState.MaxPollMinutes))
+            {
+                return Error("Invalid poll interval. Remote management unchanged.");
+            }
+
+            // The sequence counter belongs to one management key.
+            var sameKey = current.SequenceKey == fingerprint;
+            store.Save(state with
+            {
+                // The first managed request is a full report. It tells the collector what is allowed.
+                NextAttempt = clock.GetUtcNow(),
+                Management = current with
+                {
+                    Key = key,
+                    Capabilities = capabilities,
+                    PollMinutes = interval,
+                    SequenceKey = fingerprint,
+                    LastSequence = sameKey ? current.LastSequence : 0,
+                    Results = sameKey ? current.Results : [],
+                    NextPoll = clock.GetUtcNow(),
+                    SilentExchanges = 0,
+                    RetryAt = default
+                }
+            });
+            output.WriteLine(capabilities.Length == 0
+                ? "Remote management is on. No action is allowed. Commands will be rejected."
+                : "Remote management is on. Allowed actions: " + string.Join(", ", capabilities) + ".");
+            output.WriteLine("A running reporter applies the change within five minutes.");
+            return 0;
+        }
+
+        private static bool Confirmed(TextReader input) => input.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes";
 
         private static async Task<int> SetupAsync(Reporter reporter, bool machine, CancellationToken cancellationToken)
         {

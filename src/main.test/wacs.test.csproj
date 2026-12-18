@@ -29,6 +29,8 @@
   
   <ItemGroup>
     <EmbeddedResource Include="Tests\CsrPluginTests\working.pfx" />
+    <!-- Copy of docs/protocol-vectors.json in FastACME-Collector. -->
+    <EmbeddedResource Include="Tests\CollectorTests\protocol-vectors.json" LogicalName="protocol-vectors.json" />
   </ItemGroup>
   
   <ItemGroup>

@@ -1,0 +1,32 @@
+using Autofac;
+using PKISharp.WACS.Collector;
+using PKISharp.WACS.Configuration;
+using PKISharp.WACS.Services;
+using System;
+using System.Threading.Tasks;
+
+namespace PKISharp.WACS.Host
+{
+    /// <summary>
+    /// Runs one renewal for the collector reporter's action process. The process
+    /// is started for a single verified command and exits when the renewal ends.
+    /// </summary>
+    internal static class ManagedRenewal
+    {
+        // Longer than a typical scheduled run, shorter than the reporter's limit for the action.
+        private static readonly TimeSpan LockWait = TimeSpan.FromMinutes(15);
+
+        internal static async Task<ManagedOutcome> RunAsync(ManagedActionRequest request)
+        {
+            // The --renew switch selects the unattended behavior of the scheduled
+            // run: a step that needs input fails instead of waiting for a person.
+            using var container = Autofac.Container(["--renew"], false, false);
+            if (!container.Resolve<ISettings>().Valid || !container.Resolve<ArgumentsParser>().Validate())
+            {
+                return new(CommandResult.Failed, "unavailable");
+            }
+            await container.Resolve<DomainParseService>().Initialize();
+            return await container.Resolve<RenewalManager>().RenewManaged(request.RenewalId, request.Force, LockWait);
+        }
+    }
+}

@@ -251,6 +251,7 @@ namespace PKISharp.WACS
         private async Task Run(IEnumerable<Renewal> selectedRenewals, RunLevel flags)
         {
             WarnAboutRenewalArguments();
+            using var guard = await AcquireRenewalLock(TimeSpan.FromMinutes(5));
             foreach (var renewal in selectedRenewals)
             {
                 await ProcessRenewal(renewal, flags);
@@ -475,6 +476,9 @@ namespace PKISharp.WACS
         /// </summary>
         internal async Task CheckRenewals(RunLevel runLevel)
         {
+            // Take the lock before the renewals are read, so that this run
+            // sees the result of a renewal that another process just finished.
+            using var guard = await AcquireRenewalLock(TimeSpan.FromHours(2));
             IEnumerable<Renewal> renewals;
             if (args.HasFilter)
             {
@@ -514,6 +518,75 @@ namespace PKISharp.WACS
                         continue;
                     }
                 }
+            }
+        }
+
+        /// <summary>
+        /// Wait for other processes that work on renewals in the same configuration
+        /// directory. A run is never blocked forever: when the lock cannot be used or
+        /// stays held, the run continues the way it did before the lock existed.
+        /// </summary>
+        private async Task<RenewalLock?> AcquireRenewalLock(TimeSpan wait)
+        {
+            try
+            {
+                var guard = await RenewalLock.AcquireAsync(settings.Client.ConfigurationPath, wait,
+                    () => log.Warning("Another process is working on renewals, waiting for it to finish..."));
+                if (guard == null)
+                {
+                    log.Warning("Another process is still working on renewals. Continuing without waiting any longer.");
+                }
+                return guard;
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                log.Verbose("Renewal lock not available: {message}", ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Renew one renewal for a command that the collector reporter has verified.
+        /// Same code path as the scheduled run, for a single renewal that is looked
+        /// up by its exact ID. Renews only when due unless forced.
+        /// </summary>
+        internal async Task<Collector.ManagedOutcome> RenewManaged(string renewalId, bool force, TimeSpan wait)
+        {
+            RenewalLock? guard;
+            try
+            {
+                guard = await RenewalLock.AcquireAsync(settings.Client.ConfigurationPath, wait);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                log.Error("Renewal lock not available: {message}", ex.Message);
+                return new(Collector.CommandResult.Failed, "unavailable");
+            }
+            if (guard == null)
+            {
+                log.Error("Another process is still working on renewals. The collector command was not run.");
+                return new(Collector.CommandResult.Failed, "busy");
+            }
+            using (guard)
+            {
+                var matches = (await renewalStore.List()).Where(r => string.Equals(r.Id, renewalId, StringComparison.Ordinal)).ToList();
+                if (matches.Count != 1)
+                {
+                    log.Error("The collector command names a renewal that does not exist on this host.");
+                    return new(Collector.CommandResult.Rejected, "unknown-renewal");
+                }
+                var runLevel = RunLevel.Unattended | RunLevel.NoTaskScheduler;
+                if (force)
+                {
+                    runLevel |= RunLevel.Force | RunLevel.NoCache;
+                }
+                log.Information(LogType.All, "Collector command: {mode} {renewal}", force ? "force renew" : "renew if due", matches[0].LastFriendlyName);
+                return await ProcessRenewal(matches[0], runLevel) switch
+                {
+                    true => new(Collector.CommandResult.Applied, "renewed"),
+                    false => new(Collector.CommandResult.Failed, "renewal-failed"),
+                    null => new(Collector.CommandResult.Applied, "not-due")
+                };
             }
         }
 

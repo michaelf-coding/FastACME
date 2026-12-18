@@ -24,7 +24,7 @@ namespace PKISharp.WACS.Host
             // Reports run independently of renewals, their mutex and their logs.
             if (args.Contains("--collector", StringComparer.OrdinalIgnoreCase))
             {
-                Environment.ExitCode = await CollectorCommand.ExecuteAsync(args).ConfigureAwait(false);
+                Environment.ExitCode = await CollectorCommand.ExecuteAsync(args, ManagedRenewal.RunAsync).ConfigureAwait(false);
                 return;
             }
 

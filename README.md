@@ -112,7 +112,7 @@ Read [the migration checklist](DNS-01.md#moving-an-existing-renewal) before poin
 | [First run on Windows](docs/getting-started.md) | Building, the menus, provider plugins and preparing a staging order |
 | [DNS-01 operations](DNS-01.md) | Provider requirements, resolver policy, stored credentials and migration |
 | [Renewals](docs/renewals.md) | Inspecting, scheduling, switching over and rolling back |
-| [Certificate reporting](docs/collector.md) | Review build, isolated test, enrollment, service management and privacy |
+| [Certificate reporting](docs/collector.md) | Review build, isolated test, enrollment, service management, remote renewal and privacy |
 | [Troubleshooting](docs/troubleshooting.md) | Startup, permissions and DNS validation |
 | [Release verification](docs/release-checks.md) | Downloads, checksums, reproducing the build and the acceptance checks for 2.5.0 |
 

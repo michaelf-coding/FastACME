@@ -1,6 +1,7 @@
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -9,18 +10,33 @@ namespace PKISharp.WACS.Collector
     internal delegate Task<bool> SendReport(CollectorTarget target, byte[] key, string? token,
         string version, IReadOnlyList<CertificateStatus> snapshot, CancellationToken cancellationToken);
 
+    internal delegate Task<CollectorReply?> ExchangeReport(CollectorTarget target, byte[] key,
+        string version, ManagedRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Runs one verified command through the local renewal code and returns its outcome.</summary>
+    internal delegate Task<ManagedOutcome> RunAction(ManagedCommand command, CancellationToken cancellationToken);
+
     internal sealed class Reporter(ReporterStore store, Func<IReadOnlyList<CertificateStatus>> snapshot,
-        SendReport send, TimeProvider clock)
+        SendReport send, TimeProvider clock, ExchangeReport? exchange = null, RunAction? run = null,
+        ReporterLog? log = null)
     {
+        private static readonly TimeSpan ForcedRenewalInterval = TimeSpan.FromHours(24);
+        private const int MaxForcedEntries = 4096;
+        // A report, the commands in its reply and the report that carries their results.
+        private const int MaxRounds = 4;
+
         internal async Task<bool> EnrollAsync(CollectorTarget target, string token, CancellationToken cancellationToken)
         {
             using var lease = store.Acquire();
+            // A new pairing starts without remote management. The opt-in belongs to one collector.
             using var candidate = new ReporterState(target, CollectorTransport.GenerateKey(), default, default);
             if (!await TryReportAsync(candidate, token, cancellationToken))
             {
+                log?.Write("pairing failed protocol=1 reason=no-acknowledgement");
                 return false;
             }
             SaveResult(candidate, true);
+            log?.Write("pairing saved protocol=1");
             return true;
         }
 
@@ -51,12 +67,277 @@ namespace PKISharp.WACS.Collector
         {
             using var lease = store.Acquire();
             using var state = store.Read();
+            if (state.Management is { Enabled: true } && exchange != null)
+            {
+                return await CheckManagedAsync(state, force, cancellationToken);
+            }
             if (!force && clock.GetUtcNow() < state.NextAttempt)
             {
                 return (null, state.NextAttempt);
             }
             var sent = await TryReportAsync(state, null, cancellationToken);
+            log?.Write($"report sent protocol=1 result={(sent ? "acknowledged" : "no-acknowledgement")}");
             return (sent, SaveResult(state, sent));
+        }
+
+        private ReporterState Persist(ReporterState state)
+        {
+            store.Save(state);
+            return state;
+        }
+
+        private static DateTimeOffset NextWake(ReporterState state) =>
+            state.Management is { Enabled: true, FallingBack: false, Capabilities.Length: > 0 } management &&
+            management.NextPoll < state.NextAttempt ? management.NextPoll : state.NextAttempt;
+
+        /// <summary>
+        /// Version 2 schedule: a full report every 24 hours and after each handled command,
+        /// a poll at the configured interval in between. After three exchanges without a
+        /// reply the reporter sends version 1 reports and tries version 2 again once a day.
+        /// </summary>
+        private async Task<(bool? Sent, DateTimeOffset Next)> CheckManagedAsync(ReporterState state, bool force,
+            CancellationToken cancellationToken)
+        {
+            bool? sent = null;
+            bool reportNow = force;
+            for (int round = 0; round < MaxRounds; round++)
+            {
+                var management = state.Management!;
+                var now = clock.GetUtcNow();
+                bool reportDue = reportNow || now >= state.NextAttempt;
+                bool pollDue = !management.FallingBack && management.Capabilities.Length > 0 && now >= management.NextPoll;
+                if (!reportDue && !pollDue)
+                {
+                    break;
+                }
+                reportNow = false;
+
+                if (management.FallingBack && now < management.RetryAt)
+                {
+                    bool acknowledged = await TryReportAsync(state, null, cancellationToken);
+                    log?.Write($"report sent protocol=1 fallback=true result={(acknowledged ? "acknowledged" : "no-acknowledgement")}");
+                    now = clock.GetUtcNow();
+                    state = Persist(state with
+                    {
+                        LastSuccess = acknowledged ? now : state.LastSuccess,
+                        NextAttempt = now.AddHours(acknowledged ? 24 : 1)
+                    });
+                    sent ??= acknowledged;
+                    break;
+                }
+
+                // A failed report is retried at the next poll, or after one hour without polling.
+                var retry = management.Capabilities.Length > 0 && management.PollInterval < TimeSpan.FromHours(1)
+                    ? management.PollInterval : TimeSpan.FromHours(1);
+                IReadOnlyList<CertificateStatus>? rows = null;
+                if (reportDue)
+                {
+                    try
+                    {
+                        rows = snapshot();
+                    }
+                    catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        // Snapshot errors may contain sensitive local data.
+                        log?.Write("report failed protocol=2 reason=snapshot-unavailable");
+                        state = Persist(state with { NextAttempt = now + retry });
+                        sent ??= false;
+                        reportDue = false;
+                        if (!pollDue)
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                var kind = reportDue ? ManagedRequest.Report : ManagedRequest.Poll;
+                var pending = management.Results.Take(ManagementState.MaxResults).ToList();
+                var request = new ManagedRequest(kind, management.LastSequence, management.Capabilities, pending, rows);
+                CollectorReply? reply;
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    reply = await exchange!(state.Target, state.PrivateKey, VersionService.DisplayVersion,
+                        request, cancellationToken);
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    reply = null;
+                }
+                now = clock.GetUtcNow();
+                log?.Write($"{kind} sent protocol=2 results={pending.Count} reply={(reply == null ? "none" : "ok")}" +
+                    (reply is { Commands.Count: > 0 } ? $" commands={reply.Commands.Count}" : ""));
+
+                if (reply == null)
+                {
+                    management = management with
+                    {
+                        SilentExchanges = Math.Min(management.SilentExchanges + 1, ManagementState.FallbackAfter),
+                        NextPoll = now + management.PollInterval
+                    };
+                    if (management.FallingBack)
+                    {
+                        // Version 1 carries no commands. Try version 2 again with a later daily report.
+                        log?.Write("no version 2 reply, sending version 1 reports");
+                        state = Persist(state with { Management = management with { RetryAt = now.AddHours(20) } });
+                        if (reportDue)
+                        {
+                            reportNow = true;
+                            continue;
+                        }
+                        break;
+                    }
+                    state = Persist(state with
+                    {
+                        Management = management,
+                        NextAttempt = reportDue ? now + retry : state.NextAttempt
+                    });
+                    if (reportDue)
+                    {
+                        sent ??= false;
+                    }
+                    break;
+                }
+
+                // A reply confirms the request, including the results that it carried.
+                var delivered = pending.Select(r => r.Sequence).ToHashSet();
+                state = state with
+                {
+                    Management = management with
+                    {
+                        SilentExchanges = 0,
+                        NextPoll = now + management.PollInterval,
+                        Results = [.. management.Results.Where(r => !delivered.Contains(r.Sequence))]
+                    }
+                };
+                if (reportDue)
+                {
+                    state = state with { LastSuccess = now, NextAttempt = now.AddHours(24) };
+                    sent ??= true;
+                }
+                state = Persist(state);
+
+                int handled;
+                (state, handled) = await HandleCommandsAsync(state, reply.Commands, cancellationToken);
+                if (handled == 0)
+                {
+                    break;
+                }
+                reportNow = true;
+            }
+            return (sent, NextWake(state));
+        }
+
+        /// <summary>
+        /// Check and handle the commands of one reply in ascending sequence order.
+        /// Returns the number of commands that produced a result.
+        /// </summary>
+        private async Task<(ReporterState State, int Handled)> HandleCommandsAsync(ReporterState state,
+            IReadOnlyList<SignedCommand> commands, CancellationToken cancellationToken)
+        {
+            var ordered = new List<(ulong Sequence, SignedCommand Command)>();
+            foreach (var command in commands)
+            {
+                var first = CommandVerifier.Verify(command, state.Management, state.Target.ClientId, clock.GetUtcNow());
+                if (first.Verdict == CommandVerdict.Ignored)
+                {
+                    log?.Write($"command discarded reason={first.Reason}");
+                    continue;
+                }
+                ordered.Add((first.Sequence, command));
+            }
+
+            int handled = 0;
+            foreach (var (_, signed) in ordered.OrderBy(c => c.Sequence))
+            {
+                // Check again: an earlier command of this reply has advanced the sequence and the clock.
+                var management = state.Management!;
+                var decision = CommandVerifier.Verify(signed, management, state.Target.ClientId, clock.GetUtcNow());
+                switch (decision.Verdict)
+                {
+                    case CommandVerdict.Ignored:
+                        log?.Write($"command discarded reason={decision.Reason}");
+                        break;
+                    case CommandVerdict.Rejected:
+                        state = Persist(state with
+                        {
+                            Management = (management with { LastSequence = decision.Sequence })
+                                .WithResult(Result(decision.Sequence, CommandResult.Rejected, decision.Reason))
+                        });
+                        log?.Write($"command sequence={decision.Sequence} status=rejected reason={decision.Reason}");
+                        handled++;
+                        break;
+                    case CommandVerdict.Accepted:
+                        state = await ExecuteAsync(state, decision.Command!, cancellationToken);
+                        handled++;
+                        break;
+                }
+            }
+            return (state, handled);
+        }
+
+        private static CommandResult Result(ulong sequence, string status, string reason) =>
+            new(sequence, status, reason, ManagedOutcome.Describe(reason));
+
+        private async Task<ReporterState> ExecuteAsync(ReporterState state, ManagedCommand command,
+            CancellationToken cancellationToken)
+        {
+            var management = state.Management! with { LastSequence = command.Sequence };
+            var now = clock.GetUtcNow();
+            var forced = management.ForcedRenewals;
+            if (command.Force)
+            {
+                // The host limits forced renewals, whatever number of commands arrives.
+                forced = forced.Where(f => (now - f.Value).Duration() < ForcedRenewalInterval)
+                    .ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
+                if (forced.ContainsKey(command.RenewalId) || forced.Count >= MaxForcedEntries)
+                {
+                    log?.Write($"command sequence={command.Sequence} status=rejected reason=rate-limited");
+                    return Persist(state with
+                    {
+                        Management = (management with { ForcedRenewals = forced })
+                            .WithResult(Result(command.Sequence, CommandResult.Rejected, "rate-limited"))
+                    });
+                }
+                forced[command.RenewalId] = now;
+            }
+
+            // Record the sequence before the action starts, so that it can never run twice.
+            // The provisional result stands if this process stops before the action ends.
+            state = Persist(state with
+            {
+                Management = (management with { ForcedRenewals = forced })
+                    .WithResult(Result(command.Sequence, CommandResult.Failed, "interrupted"))
+            });
+            log?.Write($"command sequence={command.Sequence} action={command.Action} " +
+                $"renewal={ReporterLog.Clean(command.RenewalId)} force={command.Force} started");
+
+            ManagedOutcome outcome;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                outcome = run == null
+                    ? new(CommandResult.Failed, "unavailable")
+                    : (await run(command, cancellationToken)).Checked();
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Errors from the renewal code may contain sensitive local data.
+                outcome = new(CommandResult.Failed, "renewal-failed");
+            }
+            log?.Write($"command sequence={command.Sequence} status={outcome.Status} reason={outcome.Reason}");
+            management = state.Management!;
+            if (command.Force && !outcome.Started)
+            {
+                // Nothing ran, so the attempt does not count against the limit.
+                forced = new(management.ForcedRenewals, StringComparer.Ordinal);
+                forced.Remove(command.RenewalId);
+                management = management with { ForcedRenewals = forced };
+            }
+            return Persist(state with
+            {
+                Management = management.WithResult(Result(command.Sequence, outcome.Status, outcome.Reason))
+            });
         }
 
         internal async Task RunAsync(CancellationToken cancellationToken)
@@ -74,8 +355,8 @@ namespace PKISharp.WACS.Collector
                     Console.Error.WriteLine("Reporter state unavailable. Retrying in one minute.");
                     delay = TimeSpan.FromMinutes(1);
                 }
-                // Periodically account for clock changes and manual reports.
-                await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(delay.TotalSeconds, 1, 3600)),
+                // Periodically account for clock changes, manual reports and a changed opt-in.
+                await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(delay.TotalSeconds, 1, 300)),
                     clock, cancellationToken);
             }
         }
