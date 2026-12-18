@@ -750,7 +750,9 @@ public sealed class ManagementTests
     {
         var restricted = ReporterService.LinuxUnit("/opt/fastacme/wacs");
         var open = ReporterService.LinuxUnit("/opt/fastacme/wacs", remoteActions: true);
-        Assert.AreEqual("""
+        // The unit is installed on Linux only. Elsewhere the directory is printed with the local separator.
+        var directory = Path.GetDirectoryName("/opt/fastacme/wacs");
+        Assert.AreEqual($"""
             [Unit]
             Description=FastACME Reporter
             After=network-online.target
@@ -758,7 +760,7 @@ public sealed class ManagementTests
 
             [Service]
             Type=simple
-            WorkingDirectory=/opt/fastacme
+            WorkingDirectory={directory}
             ExecStart=/opt/fastacme/wacs --collector run
             Restart=on-failure
             RestartSec=60
