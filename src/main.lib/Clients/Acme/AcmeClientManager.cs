@@ -350,10 +350,15 @@ namespace PKISharp.WACS.Clients.Acme
                 log.Error("Please review terms of service at {tosPath} and add {accepttos} to your command line if you agree.", tosPath, "--accepttos");
                 return false;
             }
+            return await PresentTermsOfService(inputService, tosPath, Environment.IsPrivilegedProcess);
+        }
+
+        internal static async Task<bool> PresentTermsOfService(IInputService inputService, string tosPath, bool isPrivileged)
+        {
             inputService.CreateSpace();
             inputService.Show("Terms of service", tosPath);
             inputService.CreateSpace();
-            if (await inputService.PromptYesNo("Open in default application?", false))
+            if (!isPrivileged && await inputService.PromptYesNo("Open in default application?", false))
             {
                 using var viewer = Process.Start(new ProcessStartInfo
                 {
