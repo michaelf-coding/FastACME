@@ -267,7 +267,7 @@ namespace PKISharp.WACS
             var scriptClient = execute.Resolve<ScriptClient>();
             if (!string.IsNullOrWhiteSpace(preScript))
             {
-                await scriptClient.RunScript(preScript, $"{renewal.Id}");
+                await scriptClient.RunScript(preScript, "{RenewalId}", new() { ["RenewalId"] = renewal.Id });
             }
             await orderProcessor.ExecuteOrders(runnableContexts, runLevel);
 
@@ -282,7 +282,7 @@ namespace PKISharp.WACS
             var postScript = settings.Execution.DefaultPostExecutionScript;
             if (!string.IsNullOrWhiteSpace(postScript))
             {
-                await scriptClient.RunScript(postScript, $"{renewal.Id}");
+                await scriptClient.RunScript(postScript, "{RenewalId}", new() { ["RenewalId"] = renewal.Id });
             }
 
             // Handle missing order (clear cache)

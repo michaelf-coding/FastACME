@@ -118,28 +118,15 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
             string eventType,
             IEnumerable<string>? errors)
         {
-            var parameters = await ReplaceParameters(
-                _scriptParameters,
-                renewal,
-                log,
-                eventType,
-                errors,
-                false);
-            var censoredParameters = await ReplaceParameters(
-                _scriptParameters,
-                renewal,
-                log,
-                eventType,
-                errors,
-                true);
-            return await _client.RunScript(_script, parameters, censoredParameters);
+            var replacements = Replacements(renewal, log, eventType, errors, false);
+            var censoredReplacements = Replacements(renewal, log, eventType, errors, true);
+            return await _client.RunScript(_script, _scriptParameters, replacements, censoredReplacements, _secretServiceManager);
         }
 
         /// <summary>
-        /// Replace parameters with actual values
+        /// Values of the tokens that the parameters may contain
         /// </summary>
-        private async Task<string> ReplaceParameters(
-            string input,
+        private Dictionary<string, string?> Replacements(
             Renewal? renewal,
             IEnumerable<MemoryEntry>? log,
             string eventType,
@@ -180,7 +167,7 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
                 replacements["Log"] = "";
             }
 
-            return await ScriptClient.ReplaceTokens(input, replacements, _secretServiceManager, censor);
+            return replacements;
         }
     }
 }

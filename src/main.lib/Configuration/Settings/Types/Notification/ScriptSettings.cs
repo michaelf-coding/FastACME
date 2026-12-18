@@ -14,6 +14,8 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Notification
         /// Parameters for the notification script. May include tokens 
         /// like {EventType}, {RenewalId}, {FriendlyName}, {Errors}, 
         /// {Log} (base64-encoded), and {vault://json/key} for secrets.
+        /// Each value is also available to the script as an environment
+        /// variable, e.g. FASTACME_ERRORS.
         /// </summary>
         string? Parameters { get; }
 
@@ -45,7 +47,9 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Notification
             Description = "Parameters for the notification script. May include tokens like " +
             "<code>{EventType}</code> (created, success, success-with-errors, failure, cancel, test), " +
             "<code>{RenewalId}</code>, <code>{FriendlyName}</code>, <code>{Errors}</code>, " +
-            "<code>{Log}</code> (base64-encoded), and <code>{vault://json/key}</code> for secrets.")]
+            "<code>{Log}</code> (base64-encoded), and <code>{vault://json/key}</code> for secrets. " +
+            "Each value is also available to the script as an environment variable named <code>FASTACME_</code> " +
+            "followed by the token name in capitals, e.g. <code>FASTACME_ERRORS</code>.")]
         public string? Parameters { get; set; }
 
         [SettingsValue(

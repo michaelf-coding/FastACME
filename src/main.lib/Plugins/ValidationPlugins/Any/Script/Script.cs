@@ -101,9 +101,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
                     args = options.CreateScriptArguments;
                 }
                 var escapeToken = script.EndsWith(".ps1");
-                var actualArguments = await ProcessArguments(identifier, domain, value, args, escapeToken, false);
-                var censoredArguments = await ProcessArguments(identifier, domain, value, args, escapeToken, true);
-                var result = await client.RunScript(script, actualArguments, censoredArguments);
+                var result = await RunScript(script, identifier, domain, value, args, escapeToken);
                 return result.Success;
             }
             else
@@ -133,9 +131,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
                     args = options.DeleteScriptArguments;
                 }
                 var escapeToken = script.EndsWith(".ps1");
-                var actualArguments = await ProcessArguments(identifier, domain, value, args, escapeToken, false);
-                var censoredArguments = await ProcessArguments(identifier, domain, value, args, escapeToken, true);
-                var result = await client.RunScript(script, actualArguments, censoredArguments);
+                var result = await RunScript(script, identifier, domain, value, args, escapeToken);
                 if (!result.Success)
                 {
                     var leftover = options.ChallengeType == Constants.Http01ChallengeType ? "file" : "record";
@@ -149,16 +145,16 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         }
 
         /// <summary>
-        /// Run argument replacements
+        /// Run the script with the values of the challenge
         /// </summary>
+        /// <param name="script"></param>
         /// <param name="identifier"></param>
-        /// <param name="recordName"></param>
+        /// <param name="path"></param>
         /// <param name="token"></param>
         /// <param name="args"></param>
         /// <param name="escapeToken"></param>
-        /// <param name="censor"></param>
         /// <returns></returns>
-        private async Task<string> ProcessArguments(string identifier, string path, string token, string args, bool escapeToken, bool censor)
+        private async Task<ScriptResult> RunScript(string script, string identifier, string path, string token, string args, bool escapeToken)
         {
             // Some tokens start with - which confuses Powershell. We did not want to 
             // make a breaking change for .bat or .exe files, so instead escape the 
@@ -169,12 +165,18 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
                 args = args.Replace("{Token}", "\"{Token}\"");
             }
 
-            // Replace tokens in the script
+            // Values of the tokens in the script
+            var replacements = Replacements(identifier, path, token, false);
+            var censoredReplacements = Replacements(identifier, path, token, true);
+            return await client.RunScript(script, args, replacements, censoredReplacements, secretServiceManager);
+        }
+
+        private Dictionary<string, string?> Replacements(string identifier, string path, string token, bool censor)
+        {
             var replacements = options.ChallengeType == Constants.Http01ChallengeType
                 ? _scriptHttp?.ReplaceTokens(identifier, path, censor, token)
                 : _scriptDns?.ReplaceTokens(identifier, path, censor, token);
-
-            return await ScriptClient.ReplaceTokens(args, replacements ?? [], secretServiceManager, censor);
+            return replacements ?? [];
         }
 
         /// <summary>

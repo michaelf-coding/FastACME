@@ -34,7 +34,9 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Secrets
             "<tr><td>{key}</td><td>The identifier of the secret being requested, e.g. the \"mytoken\" part of <pre>vault://script/mytoken</pre></td></tr>" +
             "<tr><td>{operation}</td><td>Currently hard coded to \"get\", may get \"delete\" and \"set\" at some point in the future.</td></tr>" +
             "<tr><td>{vault://vault/key}</td><td>Pass a secret from one of the other vaults to the script. Note that you cannot self-reference.</td></tr>" +
-            "</table></div></div>")]
+            "</table></div></div>" +
+            "The values of <code>{key}</code> and <code>{operation}</code> are also available to the script " +
+            "as the environment variables <code>FASTACME_KEY</code> and <code>FASTACME_OPERATION</code>.")]
         public string? GetArguments { get; set; }
     }
 }
