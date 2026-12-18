@@ -4,17 +4,17 @@
     "net10.0": {
       "Abstractions.Integrations.Domeneshop": {
         "type": "Direct",
-        "requested": "[1.0.5, )",
-        "resolved": "1.0.5",
-        "contentHash": "OH1b9ENrhEknKbg+AcBW6vlIbCRxk/9erNjc/fYY+t1VKHyjT7KJo+IksGTJrs+8/nTuyiq6iUWcrjIKuvfegQ==",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "khHUyrWqmeggtbx3t/P5Cfw35qoilQJkOwNzaaA6LV3EQvNzA/mIc872w/IoV8oRiO0P6G4+LW2WvufN9Y/v/Q==",
         "dependencies": {
-          "Abstractions.Integrations.Domeneshop.Models": "1.0.5"
+          "Abstractions.Integrations.Domeneshop.Models": "2.0.0"
         }
       },
       "Abstractions.Integrations.Domeneshop.Models": {
         "type": "Transitive",
-        "resolved": "1.0.5",
-        "contentHash": "4S9l/zjMN9vx2zNuX/G64zlPpAGtalSmEOiXCKyJgZKs7IVxS9MQIuIi9fKL3I0DyfC/jnGYlCCThJxNFZjoIw=="
+        "resolved": "2.0.0",
+        "contentHash": "AU4OzOkUDEPf5pOlZ/C0+9orlqU2jCMlwOm5VRNUnqibA1jLkO11FVtqihaIgRIobVayrOF7OUc+ba4HrmbFNg=="
       },
       "Autofac": {
         "type": "Transitive",
