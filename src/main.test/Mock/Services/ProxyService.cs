@@ -13,6 +13,7 @@ namespace PKISharp.WACS.UnitTests.Mock.Services
         public void Disable() => throw new System.NotImplementedException();
         public Task<HttpClient> GetHttpClient(bool checkSsl = true) => Task.FromResult(new HttpClient());
         public Task<HttpClient> GetSensitiveHttpClient() => Task.FromResult(new HttpClient());
+        public Task<HttpClient> GetHttpsOnlyHttpClient(bool checkSsl = true) => ((IProxyService)this).GetHttpClient(checkSsl);
         public Task<HttpMessageHandler> GetHttpMessageHandler() => throw new System.NotImplementedException();
         public Task<IWebProxy?> GetWebProxy() => throw new System.NotImplementedException();
     }

@@ -10,6 +10,7 @@ First check the executable path, build, account, configuration directory and CA 
 | --- | --- |
 | Missing project or filename too long | Use a short checkout path. Run `git -c core.longpaths=true submodule update --init --recursive` in the repository root. Build with the .NET 10 SDK. |
 | Test endpoint error | Check `Acme.DefaultBaseUriTest`. With `--test` and no explicit server, a missing or invalid test endpoint stops startup. An explicit `--baseuri` takes precedence. Verify the destination before continuing. |
+| ACME endpoint without HTTPS is refused | Use an `https://` endpoint. An `http://` endpoint on a host other than the local machine needs `Acme.AllowInsecureBaseUri`. |
 | Edits to the build template have no effect | Check whether the client already copied settings to `%ProgramData%\FastACME\settings.json`. Review the active file before editing any values. |
 | Network check fails | Verify name resolution, the configured directory, proxy and outbound policy for the executable you built. Confirm that HTTPS succeeds under the intended renewal identity. Keep certificate verification enabled. |
 | Public suffix list refresh fails | Check connectivity to the configured suffix list source and whether the packaged data file is present. Check the detected zone carefully before making a DNS change. |
