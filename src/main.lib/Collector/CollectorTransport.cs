@@ -310,8 +310,7 @@ public static class CollectorTransport
             request.Certificates?.Select(c => new ManagedCertificate(c.Website, c.ExpiresAt, c.CertificateType,
                 c.ChallengeType, Limit(c.RenewalId, CommandVerifier.MaxRenewalId))).ToList());
 
-    private static string? Limit(string? text, int limit) =>
-        string.IsNullOrWhiteSpace(text) || text.Length > limit || text.Any(char.IsControl) ? null : text;
+    private static string? Limit(string? text, int limit) => ProtocolText.IsValid(text, limit) ? text : null;
 
     private static async Task SendAsync(Socket socket, byte[] header, byte[] message, byte[] admission,
         CancellationToken cancellationToken)

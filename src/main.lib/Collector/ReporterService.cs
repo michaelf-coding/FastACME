@@ -28,11 +28,7 @@ namespace PKISharp.WACS.Collector
             }
             if (OperatingSystem.IsWindows())
             {
-                // The Windows service is the same with and without remote actions.
-                if (command != "refresh")
-                {
-                    ManageWindows(command);
-                }
+                ManageWindows(command, remoteActions);
             }
             else if (OperatingSystem.IsLinux())
             {
@@ -124,7 +120,38 @@ namespace PKISharp.WACS.Collector
         }
 
         [SupportedOSPlatform("windows")]
-        private static void ManageWindows(string command)
+        /// <summary>
+        /// Privileges of the Windows service. Reporting needs none beyond traversal. Renewals
+        /// keep the privileges that certificate store, IIS and file installation steps use.
+        /// </summary>
+        internal static string[] WindowsPrivileges(bool remoteActions) => remoteActions
+            ? ["SeChangeNotifyPrivilege", "SeImpersonatePrivilege", "SeBackupPrivilege", "SeRestorePrivilege",
+               "SeSecurityPrivilege", "SeTakeOwnershipPrivilege"]
+            : ["SeChangeNotifyPrivilege"];
+
+        /// <summary>
+        /// Give the service its own SID and the privilege list for the opt-in. Returns true
+        /// when the configuration changed.
+        /// </summary>
+        [SupportedOSPlatform("windows")]
+        private static bool RestrictWindowsService(string sc, bool remoteActions)
+        {
+            var privileges = WindowsPrivileges(remoteActions);
+            using var registration = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Name);
+            if (registration?.GetValue("ServiceSidType") is 1 &&
+                registration.GetValue("RequiredPrivileges") is string[] current &&
+                current.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(privileges.Order(StringComparer.OrdinalIgnoreCase),
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            Require(sc, "sidtype", Name, "unrestricted");
+            Require(sc, "privs", Name, string.Join('/', privileges));
+            return true;
+        }
+
+        [SupportedOSPlatform("windows")]
+        private static void ManageWindows(string command, bool remoteActions)
         {
             using var registration = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Name);
             using var service = new ServiceController(Name);
@@ -143,6 +170,19 @@ namespace PKISharp.WACS.Collector
             {
                 throw new InvalidOperationException();
             }
+            if (command == "refresh")
+            {
+                // Apply a changed opt-in to an installed service. Leave a stopped service stopped.
+                if (registration != null && RestrictWindowsService(sc, remoteActions) &&
+                    service.Status != ServiceControllerStatus.Stopped)
+                {
+                    service.Stop(stopDependentServices: false);
+                    service.WaitForStatus(ServiceControllerStatus.Stopped, timeout);
+                    service.Start();
+                    service.WaitForStatus(ServiceControllerStatus.Running, timeout);
+                }
+                return;
+            }
             if (command is "install" or "enable")
             {
                 if (registration == null)
@@ -154,6 +194,13 @@ namespace PKISharp.WACS.Collector
                 {
                     Require(sc, "config", Name, "start=", "auto");
                 }
+                bool changed = RestrictWindowsService(sc, remoteActions);
+                if (changed && service.Status != ServiceControllerStatus.Stopped)
+                {
+                    service.Stop(stopDependentServices: false);
+                    service.WaitForStatus(ServiceControllerStatus.Stopped, timeout);
+                }
+                service.Refresh();
                 if (service.Status == ServiceControllerStatus.Stopped)
                 {
                     service.Start();
@@ -185,7 +232,7 @@ namespace PKISharp.WACS.Collector
         /// The reporting-only unit can write nothing but its own state. A reporter that
         /// may run renewals needs the access of the scheduled renewal job: certificate
         /// stores, web server configuration and installation scripts. That variant
-        /// therefore drops the file system and privilege restrictions.
+        /// therefore keeps only the restrictions that do not affect renewal plugins.
         /// </summary>
         internal static string LinuxUnit(string executable, bool remoteActions = false)
         {
@@ -193,31 +240,76 @@ namespace PKISharp.WACS.Collector
             {
                 throw new ArgumentException(nameof(executable));
             }
-            var restrictions = remoteActions ? "" : """
+            var restrictions = remoteActions ? Hardening : """
+                UMask=0077
+                NoNewPrivileges=true
+                PrivateTmp=true
+                ProtectSystem=strict
+                ReadWritePaths=/var/lib/fastacme-reporter
+                ProtectHome=true
+                PrivateDevices=true
+                ProtectProc=invisible
+                ProcSubset=pid
+                SystemCallFilter=@system-service
+                CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+
+                """.TrimEnd('\n') + "\n" + Hardening;
+            return UnitText(executable, restrictions);
+        }
+
+        // Restrictions that installation scripts and renewal plugins do not depend on.
+        // MemoryDenyWriteExecute is never set: the .NET runtime cannot start with it.
+        private const string Hardening = """
+            ProtectKernelTunables=true
+            ProtectKernelModules=true
+            ProtectKernelLogs=true
+            ProtectControlGroups=true
+            ProtectClock=true
+            ProtectHostname=true
+            RestrictRealtime=true
+            RestrictSUIDSGID=true
+            LockPersonality=true
+            RestrictNamespaces=true
+            SystemCallArchitectures=native
+            RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+            """;
+
+        private static string UnitText(string executable, string restrictions) => $"""
+            [Unit]
+            Description=FastACME Reporter
+            After=network-online.target
+            Wants=network-online.target
+
+            [Service]
+            Type=simple
+            WorkingDirectory={Path.GetDirectoryName(executable)}
+            ExecStart={executable} --collector run
+            Restart=on-failure
+            RestartSec=60
+            {restrictions}
+            [Install]
+            WantedBy=multi-user.target
+            """ + "\n";
+
+        /// <summary>The two unit forms of FastACME 2.6, accepted so that refresh can replace them.</summary>
+        internal static string[] PreviousLinuxUnits(string executable) =>
+        [
+            UnitText(executable, """
                 UMask=0077
                 NoNewPrivileges=true
                 PrivateTmp=true
                 ProtectSystem=strict
                 ReadWritePaths=/var/lib/fastacme-reporter
 
-                """;
-            return $"""
-                [Unit]
-                Description=FastACME Reporter
-                After=network-online.target
-                Wants=network-online.target
+                """),
+            UnitText(executable, "")
+        ];
 
-                [Service]
-                Type=simple
-                WorkingDirectory={Path.GetDirectoryName(executable)}
-                ExecStart={executable} --collector run
-                Restart=on-failure
-                RestartSec=60
-                {restrictions}
-                [Install]
-                WantedBy=multi-user.target
-                """ + "\n";
-        }
+        /// <summary>True when the installed unit is one this version may replace.</summary>
+        internal static bool KnownLinuxUnit(string? current, string executable) =>
+            current == LinuxUnit(executable, false) || current == LinuxUnit(executable, true) ||
+            PreviousLinuxUnits(executable).Contains(current);
 
         private static void ManageLinux(string command, bool remoteActions)
         {
@@ -241,7 +333,7 @@ namespace PKISharp.WACS.Collector
             var unit = LinuxUnit(Environment.ProcessPath!, remoteActions);
             var current = installed ? File.ReadAllText(UnitPath) : null;
             if (installed && (File.GetAttributes(UnitPath).HasFlag(FileAttributes.ReparsePoint) ||
-                !IsRootOwned(UnitPath) || (current != unit && current != LinuxUnit(Environment.ProcessPath!, !remoteActions))))
+                !IsRootOwned(UnitPath) || !KnownLinuxUnit(current, Environment.ProcessPath!)))
             {
                 throw new InvalidOperationException();
             }

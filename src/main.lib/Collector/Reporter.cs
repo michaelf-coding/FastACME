@@ -22,6 +22,10 @@ namespace PKISharp.WACS.Collector
     {
         private static readonly TimeSpan ForcedRenewalInterval = TimeSpan.FromHours(24);
         private const int MaxForcedEntries = 4096;
+        // Every remote renewal attempt, forced or not: one per 10 minutes and 6 per 24 hours per renewal.
+        private static readonly TimeSpan AttemptSpacing = TimeSpan.FromMinutes(10);
+        private static readonly TimeSpan AttemptWindow = TimeSpan.FromHours(24);
+        private const int MaxAttemptsPerWindow = 6;
         // A report, the commands in its reply and the report that carries their results.
         private const int MaxRounds = 4;
 
@@ -298,21 +302,34 @@ namespace PKISharp.WACS.Collector
         {
             var management = state.Management! with { LastSequence = command.Sequence };
             var now = clock.GetUtcNow();
+            // The host limits renewal attempts, whatever number of commands arrives.
+            var attempts = management.RenewalAttempts
+                .Select(a => (a.Key, Times: a.Value.Where(t => (now - t).Duration() < AttemptWindow).ToArray()))
+                .Where(a => a.Times.Length > 0)
+                .ToDictionary(a => a.Key, a => a.Times, StringComparer.Ordinal);
+            var previous = attempts.GetValueOrDefault(command.RenewalId) ?? [];
+            bool limited = previous.Length >= MaxAttemptsPerWindow ||
+                previous.Any(t => (now - t).Duration() < AttemptSpacing) ||
+                (previous.Length == 0 && attempts.Count >= MaxForcedEntries);
             var forced = management.ForcedRenewals;
             if (command.Force)
             {
-                // The host limits forced renewals, whatever number of commands arrives.
                 forced = forced.Where(f => (now - f.Value).Duration() < ForcedRenewalInterval)
                     .ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
-                if (forced.ContainsKey(command.RenewalId) || forced.Count >= MaxForcedEntries)
+                limited |= forced.ContainsKey(command.RenewalId) || forced.Count >= MaxForcedEntries;
+            }
+            if (limited)
+            {
+                log?.Write($"command sequence={command.Sequence} status=rejected reason=rate-limited");
+                return Persist(state with
                 {
-                    log?.Write($"command sequence={command.Sequence} status=rejected reason=rate-limited");
-                    return Persist(state with
-                    {
-                        Management = (management with { ForcedRenewals = forced })
-                            .WithResult(Result(command.Sequence, CommandResult.Rejected, "rate-limited"))
-                    });
-                }
+                    Management = (management with { ForcedRenewals = forced, RenewalAttempts = attempts })
+                        .WithResult(Result(command.Sequence, CommandResult.Rejected, "rate-limited"))
+                });
+            }
+            attempts[command.RenewalId] = [.. previous, now];
+            if (command.Force)
+            {
                 forced[command.RenewalId] = now;
             }
 
@@ -320,7 +337,7 @@ namespace PKISharp.WACS.Collector
             // The provisional result stands if this process stops before the action ends.
             state = Persist(state with
             {
-                Management = (management with { ForcedRenewals = forced })
+                Management = (management with { ForcedRenewals = forced, RenewalAttempts = attempts })
                     .WithResult(Result(command.Sequence, CommandResult.Failed, "interrupted"))
             });
             log?.Write($"command sequence={command.Sequence} action={command.Action} " +
@@ -341,12 +358,26 @@ namespace PKISharp.WACS.Collector
             }
             log?.Write($"command sequence={command.Sequence} status={outcome.Status} reason={outcome.Reason}");
             management = state.Management!;
-            if (command.Force && !outcome.Started)
+            if (!outcome.Started)
             {
-                // Nothing ran, so the attempt does not count against the limit.
-                forced = new(management.ForcedRenewals, StringComparer.Ordinal);
-                forced.Remove(command.RenewalId);
-                management = management with { ForcedRenewals = forced };
+                // Nothing ran, so the attempt does not count against the limits.
+                attempts = new(management.RenewalAttempts, StringComparer.Ordinal);
+                var remaining = (attempts.GetValueOrDefault(command.RenewalId) ?? []).Where(t => t != now).ToArray();
+                if (remaining.Length == 0)
+                {
+                    attempts.Remove(command.RenewalId);
+                }
+                else
+                {
+                    attempts[command.RenewalId] = remaining;
+                }
+                management = management with { RenewalAttempts = attempts };
+                if (command.Force)
+                {
+                    forced = new(management.ForcedRenewals, StringComparer.Ordinal);
+                    forced.Remove(command.RenewalId);
+                    management = management with { ForcedRenewals = forced };
+                }
             }
             return Persist(state with
             {

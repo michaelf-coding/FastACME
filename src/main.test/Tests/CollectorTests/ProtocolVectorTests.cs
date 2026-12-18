@@ -193,6 +193,43 @@ public sealed class ProtocolVectorTests
     }
 
     [TestMethod]
+    public void TextAndWebsiteRulesMatchTheCollector()
+    {
+        foreach (var text in Strings("textAccept"))
+        {
+            Assert.IsTrue(ProtocolText.IsValid(text, 100), text);
+        }
+        foreach (var text in Strings("textReject"))
+        {
+            Assert.IsFalse(ProtocolText.IsValid(text, 100), text);
+        }
+        foreach (var website in Strings("websiteAccept"))
+        {
+            Assert.IsTrue(ProtocolText.IsWebsite(website), website);
+        }
+        foreach (var website in Strings("websiteReject"))
+        {
+            Assert.IsFalse(ProtocolText.IsWebsite(website), website);
+        }
+    }
+
+    [TestMethod]
+    public void CommandTimesMatchTheCollector()
+    {
+        foreach (var entry in Vectors.GetProperty("commandTimes").EnumerateArray())
+        {
+            var now = entry.GetProperty("now").GetDateTimeOffset();
+            var issued = entry.GetProperty("issuedAt").GetDateTimeOffset();
+            var expires = entry.GetProperty("expiresAt").GetDateTimeOffset();
+            bool accepted = CommandVerifier.ValidTimes(issued, expires, now) && now - expires <= CommandVerifier.ClockSkew;
+            Assert.AreEqual(entry.GetProperty("valid").GetBoolean(), accepted, entry.ToString());
+        }
+    }
+
+    private static string[] Strings(string name) =>
+        [.. Vectors.GetProperty(name).EnumerateArray().Select(e => e.GetString()!)];
+
+    [TestMethod]
     public void VersionOneBodyNeverCarriesManagementFields()
     {
         // The renewal ID is known locally, and a version 1 report still has exactly the published form.
