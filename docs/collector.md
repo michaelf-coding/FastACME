@@ -236,15 +236,31 @@ Cancelling a queued command on the collector stops its delivery only. A command 
 
 The reporter records reports, polls and commands in `%ProgramData%\FastACME-Reporter\reporter.log` on Windows or `/var/lib/fastacme-reporter/reporter.log` on Linux. Lines carry times, sequence numbers, renewal IDs and result codes. They never carry keys or renewal output. The file is limited to 1 MiB and one older copy.
 
+A collector that refuses a request from this host answers with an encrypted reason code. The log shows it as `result=rejected reason=CODE` for an ordinary report and `reply=rejected reason=CODE` for a managed request. Collectors that do not send reason codes leave `no-acknowledgement` or `reply=none`.
+
+| Code | Meaning |
+| --- | --- |
+| `clock` | The host clock differs from the collector clock by more than five minutes. |
+| `stale` | The report is not newer than the last one the collector accepted. The host clock moved backward. |
+| `duplicate` | The collector saw the same report before. |
+| `signature` | The signing key does not match the one paired with this client ID. Pair the host again. |
+| `invalid` | The collector could not read the report. Check that both programs are current. |
+| `expired` | The pairing key expired before the first report. Get a fresh key. |
+| `no-report` | A poll arrived before the first full report. The next report resolves it. |
+
 ### Older collectors
 
 A collector without management support does not answer the newer request format. After three exchanges without an answer, the reporter sends ordinary reports again, so the dashboard stays current, and tries the newer format once a day. `status` shows that state. No command can arrive during that time.
+
+### Collector key changes
+
+When the collector operator rotates the collector's reporting key, the collector keeps accepting the previous key for a while and tells each host the new key in its encrypted answer. The reporter pins the new key and uses it from the next request. `reporter.log` records `reporting key updated` with the SHA-256 fingerprint of the new key. Compare it with the fingerprint from the collector's `status` command if you want to confirm the change. No new pairing is needed, unless the operator has already retired the previous key.
 
 ## What the collector receives
 
 The client reads renewal history for the configured default ACME endpoint and matches successful orders against cached PFX files. It reports DNS names and IP addresses, UTC expiry, public key type and the configured challenge method. A certificate can contribute several rows. Challenge details can be `unknown` and reflect current configuration. The snapshot cannot confirm which certificate a live site serves.
 
-Reports include a client ID, timestamp, nonce and FastACME version. The client signs and encrypts the report. Network observers can still see addresses, timing, packet sizes and the client ID. Certificate private keys, cache passwords, DNS credentials and renewal files stay local.
+Reports include a client ID, timestamp, nonce and FastACME version. The client signs and encrypts the report. Each transfer ID also carries the time of sending, so a collector that supports it refuses recorded datagrams that are replayed later. Once such a collector has accepted a report with a send time from a host, it expects one in every later report from that host. A host that returns to a client without this feature must be paired again. Network observers can still see addresses, timing, packet sizes and the client ID. Certificate private keys, cache passwords, DNS credentials and renewal files stay local.
 
 Each accepted report replaces the previous snapshot for that client, including an empty report. The limits are 4,096 rows and 1 MiB of report JSON. An unreadable renewal or missing current certificate can block the whole report.
 
@@ -257,7 +273,7 @@ Machine state includes the signing key, derived shared secret, collector endpoin
 
 ## If reporting stops
 
-- **No acknowledgment.** Check the active UDP listener, firewall, time synchronization and key lifetime. Plaintext replies are ignored. If the collector paired a client but the reply was lost, revoke that unused identity and obtain a fresh key. Failed setup preserves any previous local pairing.
+- **No acknowledgment.** Read the last lines of `reporter.log`. A [reason code](#reporter-log) names the cause. Otherwise, check the active UDP listener, firewall, time synchronization and key lifetime. Plaintext replies are ignored. If the collector paired a client but the reply was lost, revoke that unused identity and obtain a fresh key. Failed setup preserves any previous local pairing.
 - **Old timestamp.** Check `status` and run `once` to test an existing pairing. Confirm the service account can read the intended settings, renewal directory and cache. First setup allows a missing endpoint directory. Later attempts require it to exist.
 - **A command stays queued.** The host fetches commands when it polls. Check the poll interval and the allowed actions in `status`, confirm that the service runs, and read `reporter.log`. A line with `reply=none` means the collector did not answer. A line with `command discarded` means the command did not verify against the pinned key, was not addressed to this host or was already consumed.
 - **Service command failed.** Check elevation, ownership, write permissions and the executable path. Management refuses a conflicting service registration or modified unit. Retry after any active report completes.

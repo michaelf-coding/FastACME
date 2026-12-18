@@ -203,6 +203,31 @@ public sealed class ManagedTransportTests
     }
 
     [TestMethod]
+    public async Task RejectedReplyEndsTheExchangeWithItsReason()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var watch = Stopwatch.StartNew();
+        var exchange = ExchangeAsync(Poll(), timeout.Token);
+        var request = await ReceiveAsync(timeout.Token);
+        using (request.Cipher)
+        {
+            Assert.AreEqual(DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                BinaryPrimitives.ReadInt64BigEndian(request.Header.AsSpan(20, 8)), 2.0);
+            var fragments = ReportReply.Seal(request.Cipher, request.Header, request.ReplyKey, Secret,
+                "{\"status\":\"rejected\",\"commands\":[],\"reason\":\"no-report\"}"u8.ToArray());
+            await SendAsync(fragments, request.Remote, timeout.Token);
+            var reply = await exchange;
+            Assert.IsNotNull(reply);
+            Assert.IsTrue(reply.Rejected);
+            Assert.AreEqual("no-report", reply.Reason);
+            Assert.AreEqual(0, reply.Commands.Count);
+        }
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(4), "A refusal must end the exchange.");
+        await Task.Delay(500, timeout.Token);
+        Assert.AreEqual(0, _listener.Available, "No second attempt after a refusal.");
+    }
+
+    [TestMethod]
     public async Task LargeRequestAndReplyAreReassembledFromFragments()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
