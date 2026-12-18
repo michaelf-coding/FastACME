@@ -21,6 +21,10 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests;
 [TestClass]
 public sealed class AccountTermsTests
 {
+    private const string ViewerPrompt = "Open in default application?";
+    private const string ConsentPrompt = "Do you agree with the terms?";
+    private static int InteractiveQuestionCount => Environment.IsPrivilegedProcess ? 1 : 2;
+
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
     private readonly Authority _authority = new();
     private readonly Input _input = new();
@@ -58,6 +62,26 @@ public sealed class AccountTermsTests
     }
 
     [TestMethod]
+    [DataRow(true, true)]
+    [DataRow(true, false)]
+    [DataRow(true, null)]
+    [DataRow(false, true)]
+    [DataRow(false, false)]
+    [DataRow(false, null)]
+    public async Task OnlyUnprivilegedUsersAreOfferedAViewer(bool isPrivileged, bool? answer)
+    {
+        var path = Path.Combine(_root.FullName, "terms-of-service.txt");
+        _input.Agree = answer;
+
+        var accepted = await AcmeClientManager.PresentTermsOfService(_input, path, isPrivileged);
+
+        Assert.AreEqual(path, _input.TermsPath);
+        string[] expectedQuestions = isPrivileged ? [ConsentPrompt] : [ViewerPrompt, ConsentPrompt];
+        CollectionAssert.AreEqual(expectedQuestions, _input.Questions);
+        Assert.AreEqual(answer == true, accepted);
+    }
+
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public async Task SigningFallbackPreservesTheDecision(bool offersTerms)
@@ -69,7 +93,7 @@ public sealed class AccountTermsTests
         await Register(RunLevel.Interactive);
 
         Assert.AreEqual(offersTerms ? 1 : 0, _authority.Downloads);
-        Assert.AreEqual(offersTerms ? 2 : 0, _input.Questions);
+        Assert.HasCount(offersTerms ? InteractiveQuestionCount : 0, _input.Questions);
         CollectionAssert.AreEqual(new[] { offersTerms, offersTerms }, _authority.Agreements);
     }
 
@@ -82,7 +106,7 @@ public sealed class AccountTermsTests
         await Register(RunLevel.Unattended, acceptTos: true);
 
         Assert.AreEqual(offersTerms ? 1 : 0, _authority.Downloads);
-        Assert.AreEqual(0, _input.Questions);
+        Assert.IsEmpty(_input.Questions);
         CollectionAssert.AreEqual(new[] { offersTerms }, _authority.Agreements);
     }
 
@@ -95,7 +119,7 @@ public sealed class AccountTermsTests
         _input.Agree = answer;
         await AssertRegistrationStopped(mode);
 
-        Assert.AreEqual(mode == RunLevel.Interactive ? 2 : 0, _input.Questions);
+        Assert.HasCount(mode == RunLevel.Interactive ? InteractiveQuestionCount : 0, _input.Questions);
     }
 
     [TestMethod]
@@ -173,18 +197,28 @@ public sealed class AccountTermsTests
     {
         _input.FailPrompt = true;
         await AssertRegistrationStopped(RunLevel.Interactive);
-        Assert.AreEqual(2, _input.Questions);
+        Assert.HasCount(InteractiveQuestionCount, _input.Questions);
     }
 
     private sealed class Input() : Mock.Services.InputService([]), IInputService
     {
-        public int Questions { get; private set; }
+        public List<string> Questions { get; } = [];
+        public string? TermsPath { get; private set; }
         public bool? Agree { get; set; }
         public bool FailPrompt { get; set; }
 
+        public new void Show(string? label, string? value = null, int level = 0)
+        {
+            if (label == "Terms of service")
+            {
+                TermsPath = value;
+            }
+        }
+
         public new Task<bool> PromptYesNo(string message, bool defaultOption)
         {
-            if (++Questions == 1)
+            Questions.Add(message);
+            if (message != ConsentPrompt)
             {
                 return Task.FromResult(false); // Never launch a viewer in tests.
             }
