@@ -6,7 +6,7 @@
 
 **Issue and renew TLS certificates on Windows and Linux.**
 
-[Download FastACME](https://github.com/michaelf-coding/FastACME/releases/latest) · [Verify a download](docs/release-checks.md#verify-a-download) · [Quick start](#quick-start) · [DNS providers](#dns-01-providers) · [FastACME Collector](https://github.com/michaelf-coding/FastACME-Collector)
+[Download FastACME](https://github.com/michaelf-coding/FastACME/releases) · [Verify a download](docs/release-checks.md#verify-a-download) · [Quick start](#quick-start) · [Upgrade](docs/getting-started.md#upgrade-an-existing-installation) · [DNS providers](#dns-01-providers) · [FastACME Collector](https://github.com/michaelf-coding/FastACME-Collector)
 
 </div>
 
@@ -22,7 +22,9 @@ Each host can run independently. For a shared view of expiry dates, [report to y
 
 ## Quick start
 
-1. [Download a self-contained ZIP](https://github.com/michaelf-coding/FastACME/releases/latest) and `SHA256SUMS.txt`. Choose Windows (`win-x64`, `win-x86`, `win-arm64`) or Linux (`linux-x64`, `linux-arm64`). The **pluggable** build loads external plugins. The smaller **trimmed** build includes only built-in plugins.
+This guide targets [FastACME 2.7.0](docs/release-notes/2.7.0.md). If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. For an existing installation, start with the [upgrade checklist](docs/getting-started.md#upgrade-an-existing-installation).
+
+1. [Download a self-contained ZIP](https://github.com/michaelf-coding/FastACME/releases) and `SHA256SUMS.txt`. Choose Windows (`win-x64`, `win-x86`, `win-arm64`) or Linux (`linux-x64`, `linux-arm64`). The **pluggable** build loads external plugins. The smaller **trimmed** build includes only built-in plugins.
 2. [Verify each download](docs/release-checks.md#verify-a-download) before extracting it. For releases with per-file attestations, verify the archive and checksum file against the release tag. Always compare the archive's SHA-256 digest with its entry in `SHA256SUMS.txt`. FastACME 2.6.0 provides checksums only.
 3. Extract the ZIP into a new directory on a test machine. If FastACME already manages certificates there, [check the active settings](docs/getting-started.md#inspect-the-menu) first. A new directory can still use the machine's existing configuration.
 
@@ -35,6 +37,8 @@ Run the command for your platform from the extracted directory.
 ```
 
 **Linux**
+
+On minimal systems, install the [native ICU and OpenSSL libraries](docs/getting-started.md#linux-prerequisites) before running the client.
 
 ```sh
 chmod +x ./wacs
@@ -103,7 +107,7 @@ For the `wacs` commands below, use `.\wacs.exe` in elevated PowerShell or `sudo 
 
 **Optional remote renewal.** Run `wacs --collector manage` on the paired host, verify the management key fingerprint and allow `renew`. The collector can then request an existing renewal by ID. The host fetches signed commands in replies to its own requests and runs the renewal with the locally configured plugins, credentials and scripts. Use `wacs --collector manage --off` to return to reporting only.
 
-Read [how remote renewal works](docs/collector.md#let-the-collector-renew-certificates) before enabling it, including the changes to Linux service permissions.
+On Linux with systemd, FastACME 2.7.0 adds `fastacme-action.path` and `fastacme-action.service` when you allow remote renewal through the reporter service. The reporter hands each signed request to the separate renewal service. See [service setup](docs/collector.md#the-reporter-service-with-management-on) or [upgrade a paired host](docs/collector.md#upgrade-a-paired-host).
 
 <table>
   <tr>
@@ -122,11 +126,11 @@ Read [how remote renewal works](docs/collector.md#let-the-collector-renew-certif
 
 ## Documentation
 
-- [Build on Windows](docs/getting-started.md#build-the-client) or [Linux](docs/getting-started.md#build-on-linux) with Git, the pinned submodules and the .NET 10 SDK.
+- [Build on Windows](docs/getting-started.md#build-the-client) or [Linux](docs/getting-started.md#build-on-linux) with Git, the pinned submodules and the [SDK specified in global.json](global.json).
 - [Release verification](docs/release-checks.md) covers downloads, checksums and reproducing the build.
 - [DNS-01 operations](DNS-01.md) and [renewals](docs/renewals.md) cover configuration, migration and rollback.
 - [Certificate reporting](docs/collector.md) includes a first test with an empty report, service setup and remote renewal.
-- [Troubleshooting](docs/troubleshooting.md) covers startup, permissions and DNS validation.
+- [Troubleshooting](docs/troubleshooting.md) covers startup, permissions, DNS validation and [script parameters](docs/troubleshooting.md#scripts).
 
 ## Project
 
