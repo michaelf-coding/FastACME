@@ -100,10 +100,113 @@ Run these commands from the same installation with administrative privileges. Us
 | `wacs --collector install` or `enable` | Install if needed, enable automatic startup and start the service. |
 | `wacs --collector disable` | Stop the service and turn off automatic startup. |
 | `wacs --collector uninstall` | Stop and remove the service. Keep the local pairing. |
+| `wacs --collector manage` | Pin the collector's management key and choose what the collector may do on this host. See [remote management](#let-the-collector-renew-certificates). |
+| `wacs --collector manage --off` | Turn remote management off and discard the management key. |
 
 Only a running service or foreground process follows the schedule. Acknowledgment schedules the next report 24 hours later. Each send allows up to four attempts over ten seconds, starting near 0, 2.5, 5 and 7.5 seconds. An unsuccessful report from a paired client schedules another attempt in one hour. Restarting preserves the deadline.
 
 Uninstall before moving the executable. To retire a client, also use the collector's `status` command to identify it, then `revoke ID` to remove its authorization and snapshot. Protect or securely remove the local reporter state separately.
+
+## Let the collector renew certificates
+
+Remote management is optional and off by default. Without it, FastACME sends reports and accepts nothing in return. With it, the collector can ask this host to renew a certificate that the host already manages. The collector never connects to the host. A command waits on the collector and travels in the reply to the host's next request.
+
+Management needs a collector that supports it. The [collector's management guide](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/management.md) explains how to create the management key and queue commands.
+
+### What you allow
+
+You decide on the host, for each capability separately. This version offers one capability.
+
+| Capability | What the holder of the management key can do | What stays impossible |
+| --- | --- | --- |
+| `renew` | Start the renewal of a certificate this host already renews, with the plugins, scripts and credentials you configured for it. A forced renewal runs even when the certificate is not due, at most once per certificate in 24 hours. | Create or change a renewal, choose hosts, change validation or installation, pass a path, a script, an argument or a credential, or read anything from the host. |
+
+In the worst case, someone who holds the management key and its passphrase renews each of your certificates once a day. That uses certificate authority rate limits and repeats the installation steps of each renewal, such as a service reload. It does not expose a private key and does not run anything you have not configured.
+
+A command is a signed message that names one renewal by its ID and nothing else. The host accepts it only if all of these hold:
+
+1. The signature verifies against the management key you pinned. The collector's network service cannot sign commands.
+2. The command has the known format and is addressed to this host.
+3. Its sequence number is higher than that of every command this host has consumed, so a command runs at most once.
+4. It has not expired. The host allows a clock difference of five minutes.
+5. You enabled the capability for its action.
+
+The host discards a command that fails rule 1, 2 or 3 and reports nothing. It reports a command that fails rule 4 or 5 as rejected. The complete wire format is in the [protocol document](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/protocol.md). The protocol has not been independently audited.
+
+### Turn it on
+
+On the collector, create the management key. It prints a key string that starts with `fam1.` and a SHA-256 fingerprint. Transfer the key string to the host. It is a public key, so it needs no secrecy, but compare the fingerprint over a channel you trust.
+
+On the host, run the command from the paired installation with administrative privileges.
+
+```sh
+sudo ./wacs --collector manage
+```
+
+1. Paste the management key string.
+2. Compare the fingerprint that FastACME prints with the fingerprint the collector shows. Answer `y` only if they are identical.
+3. Answer `y` to allow renewals. Any other answer pins the key and allows nothing.
+4. Enter the number of minutes between polls, from 5 to 1440, or press Enter for 15.
+
+The next report tells the collector what this host allows. A running service picks up the change within five minutes. Run `wacs --collector once` to send that report now. `wacs --collector status` shows the pinned fingerprint, the allowed actions, the poll interval and the sequence number of the last consumed command.
+
+Run `manage` again to change the key, the allowed actions or the interval. Pairing again with `setup` turns management off, because the opt-in belongs to one collector.
+
+### Turn it off
+
+```sh
+sudo ./wacs --collector manage --off
+```
+
+The host discards the management key, ignores every command and sends ordinary reports again. It keeps the last sequence number, so pinning the same key later cannot replay an old command.
+
+### How a command runs
+
+With management on, the reporter sends its daily report as before and polls at the interval you chose. A command therefore starts within one poll interval after it was queued.
+
+For a renewal, the reporter starts a separate short-lived FastACME process that runs the same code as the scheduled renewal task for that one renewal. The reporter itself never loads renewal plugins or their credentials. A command and a scheduled or interactive renewal never run at the same time. Each waits for the other through the lock file `renewals.lock` in the configuration folder. A command waits up to 15 minutes for a running renewal and is stopped after 45 minutes.
+
+The collector receives a status and a short fixed text for each command. Details stay in the FastACME log on the host.
+
+| Result | Meaning |
+| --- | --- |
+| `applied` (`renewed`) | The certificate was renewed. |
+| `applied` (`not-due`) | The renewal is not due. Nothing changed. Use a forced renewal to renew anyway. |
+| `failed` (`renewal-failed`) | The renewal ran and failed. Read the FastACME log on the host. |
+| `failed` (`busy`) | Another renewal held the lock for more than 15 minutes. Queue the command again. |
+| `failed` (`timeout`) | The renewal was stopped after 45 minutes. |
+| `failed` (`interrupted`) | The reporter stopped while the renewal ran. Check the certificate on the host. The command is not repeated. |
+| `failed` (`unavailable`) | This installation cannot start renewals for the reporter. See below. |
+| `rejected` (`capability`) | You have not allowed this action on the host. |
+| `rejected` (`expired`) | The command reached the host after its expiry time. |
+| `rejected` (`unknown-renewal`) | The host has no renewal with that ID. |
+| `rejected` (`rate-limited`) | A forced renewal of this certificate already ran in the last 24 hours. |
+
+Commands run only from the standalone `wacs` executable in machine mode. A test directory selected with `--data` receives commands and answers them with `unavailable`.
+
+### The reporter service with management on
+
+The Windows service already runs as LocalSystem, which can renew certificates. Nothing changes there.
+
+On Linux, the reporter unit normally runs in a restricted sandbox that can write only its own state. A renewal has to write certificates, update stores and run your installation steps, so it cannot run inside that sandbox. While renewals are allowed, the unit is installed without these five lines:
+
+```ini
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/fastacme-reporter
+```
+
+`manage` and `manage --off` rewrite an installed unit and restart the service, so the unit always matches your choice. The restricted unit returns as soon as renewals are no longer allowed.
+
+### Reporter log
+
+The reporter appends one line per report, poll and command to `reporter.log` beside its state: `%ProgramData%\FastACME-Reporter\reporter.log` on Windows and `/var/lib/fastacme-reporter/reporter.log` on Linux. Lines carry times, sequence numbers, renewal IDs and result codes. They never carry keys or renewal output. The file is limited to 1 MiB and one older copy.
+
+### Older collectors
+
+A collector without management support does not answer the newer request format. After three exchanges without an answer, the reporter sends ordinary reports again, so the dashboard stays current, and tries the newer format once a day. `status` shows that state. No command can arrive during that time.
 
 ## What the collector receives
 
@@ -113,7 +216,9 @@ Reports include a client ID, timestamp, nonce and FastACME version. The client s
 
 Each accepted report replaces the previous snapshot for that client, including an empty report. The limits are 4,096 rows and 1 MiB of report JSON. An unreadable renewal or missing current certificate can block the whole report.
 
-Machine state includes the signing key, derived shared secret, collector endpoint and schedule. The original enrollment token is discarded.
+With remote management on, each row also carries the ID of its renewal, and each request carries the allowed actions, the sequence number of the last consumed command and the results of recent commands. Requests then also arrive at every poll.
+
+Machine state includes the signing key, derived shared secret, collector endpoint and schedule. The original enrollment token is discarded. With remote management on, it also includes the pinned management key, your choices, the last sequence number and results that the collector has not confirmed yet.
 
 - Windows uses machine-scoped DPAPI and restricts `%ProgramData%\FastACME-Reporter\state.json` to Administrators and SYSTEM.
 - Linux stores unencrypted state in `/var/lib/fastacme-reporter/state.json`. The root-owned directory requires mode `0700` and the file requires `0600`.
@@ -122,4 +227,5 @@ Machine state includes the signing key, derived shared secret, collector endpoin
 
 - **No acknowledgment.** Check the active UDP listener, firewall, time synchronization and key lifetime. Plaintext replies are ignored. If the collector paired a client but the reply was lost, revoke that unused identity and obtain a fresh key. Failed setup preserves any previous local pairing.
 - **Old timestamp.** Check `status` and run `once` to test an existing pairing. Confirm the service account can read the intended settings, renewal directory and cache. First setup allows a missing endpoint directory. Later attempts require it to exist.
+- **A command stays queued.** The host fetches commands when it polls. Check the poll interval and the allowed actions in `status`, confirm that the service runs, and read `reporter.log`. A line with `reply=none` means the collector did not answer. A line with `command discarded` means the command did not verify against the pinned key, was not addressed to this host or was already consumed.
 - **Service command failed.** Check elevation, ownership, write permissions and the executable path. Management refuses a conflicting service registration or modified unit. Retry after any active report completes.

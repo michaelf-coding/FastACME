@@ -12,6 +12,10 @@ namespace PKISharp.WACS.Collector
     internal sealed record ReporterState(CollectorTarget Target, byte[] PrivateKey,
         DateTimeOffset LastSuccess, DateTimeOffset NextAttempt) : IDisposable
     {
+        // Absent in state written before remote management existed. Absent means off.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ManagementState? Management { get; init; }
+
         public void Dispose() => CryptographicOperations.ZeroMemory(PrivateKey);
     }
 

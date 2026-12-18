@@ -1,8 +1,10 @@
 using FastACME.Reporting;
 using System;
+using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -13,7 +15,12 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Collector;
 
-public sealed record CertificateStatus(string Website, DateTimeOffset ExpiresAt, string CertificateType, string ChallengeType);
+public sealed record CertificateStatus(string Website, DateTimeOffset ExpiresAt, string CertificateType, string ChallengeType)
+{
+    // Local renewal that produced the certificate. Version 1 reports never carry it.
+    [JsonIgnore]
+    public string? RenewalId { get; init; }
+}
 public sealed record CollectorTarget(string Address, int Port, string Pin, string ClientId, string PreSharedKey = "")
 {
     public override string ToString() => "[collector]";
@@ -25,6 +32,91 @@ internal sealed record StatusReport(string ClientId, DateTimeOffset ReportedAt, 
 [JsonSerializable(typeof(StatusReport))]
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 internal partial class StatusJson : JsonSerializerContext { }
+
+// Version 2 request body. The wire format is specified in docs/protocol.md of FastACME-Collector.
+internal sealed record ManagedCertificate(string Website, DateTimeOffset ExpiresAt, string CertificateType,
+    string ChallengeType, string? RenewalId);
+
+internal sealed record ReportedResult(ulong Sequence, string Status, string? Reason, string? Message);
+
+internal sealed record ManagedReport(int Protocol, string Kind, string ClientId, DateTimeOffset ReportedAt,
+    string Nonce, string FastAcmeVersion, string ReplyKey, ulong LastSequence, IReadOnlyList<string> Capabilities,
+    IReadOnlyList<ReportedResult>? CommandResults, IReadOnlyList<ManagedCertificate>? Certificates);
+
+[JsonSerializable(typeof(ManagedReport))]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+internal partial class ManagedJson : JsonSerializerContext { }
+
+/// <summary>What a managed reporter sends besides its identity: a full report or a poll.</summary>
+internal sealed record ManagedRequest(string Kind, ulong LastSequence, IReadOnlyList<string> Capabilities,
+    IReadOnlyList<CommandResult> Results, IReadOnlyList<CertificateStatus>? Certificates)
+{
+    internal const string Report = "report", Poll = "poll";
+}
+
+/// <summary>A command as received. Nothing in it is trusted until the signature is verified.</summary>
+internal sealed record SignedCommand(byte[] Payload, byte[] Signature);
+
+/// <summary>An authenticated version 2 reply.</summary>
+internal sealed record CollectorReply(IReadOnlyList<SignedCommand> Commands)
+{
+    internal const int MaxCommands = 64, MaxPayload = 32_768;
+
+    // Unknown properties are ignored so that later protocol revisions can add fields.
+    // Any other deviation makes the whole reply invalid.
+    internal static CollectorReply? Parse(ReadOnlySpan<byte> body)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(body, new JsonReaderOptions { MaxDepth = 4 });
+            using var document = JsonDocument.ParseValue(ref reader);
+            if (reader.Read() || document.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
+            string? status = null;
+            var commands = new List<SignedCommand>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (!seen.Add(property.Name)) return null;
+                switch (property.Name)
+                {
+                    case "status" when property.Value.ValueKind == JsonValueKind.String:
+                        status = property.Value.GetString();
+                        break;
+                    case "commands" when property.Value.ValueKind == JsonValueKind.Array:
+                        foreach (var item in property.Value.EnumerateArray())
+                        {
+                            if (commands.Count == MaxCommands || item.ValueKind != JsonValueKind.Object ||
+                                !item.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.String ||
+                                !item.TryGetProperty("signature", out var signature) || signature.ValueKind != JsonValueKind.String ||
+                                Decode(payload.GetString()!, MaxPayload) is not { Length: > 0 } data ||
+                                Decode(signature.GetString()!, 64) is not { Length: 64 } mark)
+                                return null;
+                            commands.Add(new(data, mark));
+                        }
+                        break;
+                    case "status" or "commands":
+                        return null;
+                }
+            }
+            return status == "ok" ? new(commands) : null;
+        }
+        catch (JsonException) { return null; }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private static byte[]? Decode(string text, int limit)
+    {
+        if (text.Length > Base64Url.GetEncodedLength(limit) || !Base64Url.IsValid(text)) return null;
+        try
+        {
+            var bytes = Base64Url.DecodeFromChars(text);
+            return bytes.Length <= limit && Base64Url.EncodeToString(bytes) == text ? bytes : null;
+        }
+        catch (FormatException) { return null; }
+    }
+}
 
 public static class CollectorTransport
 {
@@ -145,6 +237,173 @@ public static class CollectorTransport
             return false;
         }
         finally { CryptographicOperations.ZeroMemory(secret); }
+    }
+
+    /// <summary>
+    /// Version 2 exchange: send a signed report or poll and wait for the authenticated
+    /// reply. Two attempts of five seconds each. Every attempt is a new request with its
+    /// own timestamp, nonce, transfer ID, ephemeral key and reply key. Returns null when
+    /// no complete, authentic reply arrives.
+    /// </summary>
+    internal static async Task<CollectorReply?> ExchangeAsync(CollectorTarget target, byte[] privateKey,
+        string fastAcmeVersion, ManagedRequest request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (request.Certificates is { Count: > 4096 } || string.IsNullOrWhiteSpace(fastAcmeVersion) ||
+            fastAcmeVersion.Length > 48 || request.Results.Count > ManagementState.MaxResults ||
+            (request.Kind == ManagedRequest.Report) != (request.Certificates != null))
+            return null;
+        var endpoint = new IPEndPoint(ParseAddress(target.Address, target.Port), target.Port);
+        using var peer = ECDiffieHellman.Create();
+        LoadPin(peer, target.Pin);
+        var id = Decode(target.ClientId, 16);
+        using var signer = ECDsa.Create();
+        signer.ImportPkcs8PrivateKey(privateKey, out var read);
+        if (read != privateKey.Length || signer.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
+            return null;
+        var secret = Decode(target.PreSharedKey, 32);
+        try
+        {
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < 2; i++)
+            {
+                var begin = TimeSpan.FromSeconds(i * 5);
+                var wait = begin - watch.Elapsed;
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+                var budget = begin + TimeSpan.FromSeconds(5) - watch.Elapsed;
+                if (budget <= TimeSpan.Zero) continue;
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                attempt.CancelAfter(budget);
+                try
+                {
+                    using var replyKey = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+                    byte[] body = JsonSerializer.SerializeToUtf8Bytes(
+                        Body(target.ClientId, fastAcmeVersion, ReportCipher.Point(replyKey), request),
+                        ManagedJson.Default.ManagedReport);
+                    if (body.Length > ReportFrame.MaxBody) return null;
+                    byte[] signature = signer.SignData(body, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+                    byte[] clear = [.. signer.ExportSubjectPublicKeyInfo(), .. signature, .. body];
+                    byte[] header = ReportFrame.HeaderFor(id, body.Length + ReportFrame.Overhead, 2);
+                    using var ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+                    using var cipher = ReportCipher.Create(ephemeral, peer, true, secret, id, header);
+                    byte[] message = [.. ReportCipher.Point(ephemeral), .. cipher.Seal(clear, header)];
+                    var reply = await ExchangeAsync(endpoint, header, message, secret, cipher, replyKey, attempt.Token)
+                        .ConfigureAwait(false);
+                    if (reply != null) return reply;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+                catch (SocketException) { /* Retry only within the bounded send window. */ }
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            return null;
+        }
+        finally { CryptographicOperations.ZeroMemory(secret); }
+    }
+
+    // A renewal ID outside the limits of the protocol is left out. Its row cannot be addressed by a command.
+    private static ManagedReport Body(string clientId, string fastAcmeVersion, byte[] replyKey, ManagedRequest request) =>
+        new(2, request.Kind, clientId, DateTimeOffset.UtcNow,
+            Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)), fastAcmeVersion,
+            Base64Url.EncodeToString(replyKey), request.LastSequence, request.Capabilities,
+            request.Results.Count == 0 ? null : [.. request.Results.Select(r => new ReportedResult(r.Sequence, r.Status,
+                Limit(r.Reason, CommandResult.MaxReason), Limit(r.Message, CommandResult.MaxMessage)))],
+            request.Certificates?.Select(c => new ManagedCertificate(c.Website, c.ExpiresAt, c.CertificateType,
+                c.ChallengeType, Limit(c.RenewalId, CommandVerifier.MaxRenewalId))).ToList());
+
+    private static string? Limit(string? text, int limit) =>
+        string.IsNullOrWhiteSpace(text) || text.Length > limit || text.Any(char.IsControl) ? null : text;
+
+    private static async Task SendAsync(Socket socket, byte[] header, byte[] message, byte[] admission,
+        CancellationToken cancellationToken)
+    {
+        for (int offset = 0; offset < message.Length; offset += ReportFrame.Chunk)
+        {
+            int index = offset / ReportFrame.Chunk;
+            var packet = ReportFrame.Pack(header, index,
+                message.AsSpan(offset, Math.Min(ReportFrame.Chunk, message.Length - offset)), admission);
+            // Pace large snapshots instead of overflowing a small receive buffer.
+            if (index > 0 && index % 12 == 0)
+                await Task.Delay(3, cancellationToken).ConfigureAwait(false);
+            await socket.SendAsync(packet, SocketFlags.None, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // Returns the fragment index of an authentic reply datagram for this header, otherwise -1.
+    // The header fixes the envelope length, so position and size of every fragment are known.
+    private static int ReplyFragment(ReadOnlySpan<byte> datagram, ReadOnlySpan<byte> header, byte[] admission)
+    {
+        if (datagram.Length <= ReportFrame.Prefix + ReportFrame.Mac ||
+            datagram.Length > ReportFrame.Prefix + ReportFrame.Chunk + ReportFrame.Mac ||
+            !datagram[..ReportFrame.Header].SequenceEqual(header))
+            return -1;
+        int length = BinaryPrimitives.ReadInt32BigEndian(header[36..]);
+        int index = BinaryPrimitives.ReadUInt16BigEndian(datagram[ReportFrame.Header..]);
+        int size = datagram.Length - ReportFrame.Prefix - ReportFrame.Mac;
+        long offset = (long)index * ReportFrame.Chunk;
+        if (offset >= length || size != Math.Min(ReportFrame.Chunk, length - offset))
+            return -1;
+        Span<byte> mac = stackalloc byte[ReportFrame.Mac];
+        HMACSHA256.HashData(admission, datagram[..^ReportFrame.Mac], mac);
+        return CryptographicOperations.FixedTimeEquals(mac, datagram[^ReportFrame.Mac..]) ? index : -1;
+    }
+
+    // Send one request and reassemble its reply. The first authentic fragment fixes the
+    // reply header. Datagrams that do not belong to it are ignored. Returns only by
+    // cancellation when no valid reply arrives, so a partial reply is the same as no reply.
+    private static async Task<CollectorReply?> ExchangeAsync(IPEndPoint endpoint, byte[] header, byte[] message,
+        byte[] secret, ReportCipher cipher, ECDiffieHellman replyKey, CancellationToken cancellationToken)
+    {
+        using var socket = new Socket(endpoint.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+        socket.ReceiveBufferSize = 256 * 1024;
+        await socket.ConnectAsync(endpoint, cancellationToken).ConfigureAwait(false);
+        byte[] admission = ReportFrame.AdmissionKey(secret, 2);
+        try { await SendAsync(socket, header, message, admission, cancellationToken).ConfigureAwait(false); }
+        finally { CryptographicOperations.ZeroMemory(admission); }
+
+        admission = ReportFrame.ReplyAdmissionKey(secret);
+        try
+        {
+            // One additional byte lets platforms that truncate UDP reject oversized frames too.
+            var buffer = new byte[ReportFrame.Prefix + ReportFrame.Chunk + ReportFrame.Mac + 1];
+            byte[]? replyHeader = null, envelope = null;
+            bool[]? received = null;
+            int count = 0;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int size;
+                try { size = await socket.ReceiveAsync(buffer, SocketFlags.None, cancellationToken).ConfigureAwait(false); }
+                catch (SocketException e) when (e.SocketErrorCode == SocketError.MessageSize) { continue; }
+                var datagram = buffer.AsMemory(0, size);
+                if (replyHeader == null)
+                {
+                    // Same marker, client ID and transfer ID as the request. Only the length differs.
+                    if (size < ReportFrame.Header || !datagram.Span[..36].SequenceEqual(header.AsSpan(0, 36))) continue;
+                    int length = BinaryPrimitives.ReadInt32BigEndian(datagram.Span[36..]);
+                    if (length <= 65 + 16 || length > ReportFrame.MaxReply) continue;
+                    var candidate = datagram.Span[..ReportFrame.Header].ToArray();
+                    if (ReplyFragment(datagram.Span, candidate, admission) < 0) continue;
+                    replyHeader = candidate;
+                    envelope = new byte[length];
+                    received = new bool[(length + ReportFrame.Chunk - 1) / ReportFrame.Chunk];
+                    count = 0;
+                }
+                int index = ReplyFragment(datagram.Span, replyHeader, admission);
+                if (index < 0 || received![index]) continue;
+                datagram.Span[ReportFrame.Prefix..^ReportFrame.Mac].CopyTo(envelope.AsSpan(index * ReportFrame.Chunk));
+                received[index] = true;
+                if (++count < received.Length) continue;
+                try
+                {
+                    byte[] clear = ReportReply.Open(cipher, replyKey, replyHeader, envelope);
+                    if (CollectorReply.Parse(clear) is { } reply) return reply;
+                }
+                catch (CryptographicException) { }
+                // Authentic fragments with an invalid envelope. Wait for another reply.
+                replyHeader = null;
+            }
+        }
+        finally { CryptographicOperations.ZeroMemory(admission); }
     }
 
     private static async Task<bool> ExchangeAsync(IPEndPoint endpoint, byte[] header, byte[] message, byte[] secret,

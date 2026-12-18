@@ -22,7 +22,8 @@ namespace PKISharp.WACS.UnitTests.Mock
 {
     internal class MockContainer
     {
-        public static ILifetimeScope TestScope(List<string>? inputSequence = null, string commandLine = "")
+        public static ILifetimeScope TestScope(List<string>? inputSequence = null, string commandLine = "",
+            PKISharp.WACS.Configuration.Settings.Settings? settings = null)
         {
             var log = new LogService(false);
             var assemblyService = new MockAssemblyService(log);
@@ -50,7 +51,7 @@ namespace PKISharp.WACS.UnitTests.Mock
             _ = builder.RegisterType<Services.MockRenewalStore>().As<Real.IRenewalStoreBackend>().SingleInstance();
             _ = builder.RegisterType<Real.DueDateStaticService>().SingleInstance();
             _ = builder.RegisterType<Real.DueDateRuntimeService>().SingleInstance();
-            _ = builder.RegisterType<Services.MockSettingsService>().As<Real.ISettings>().SingleInstance();
+            _ = builder.RegisterInstance(new Services.MockSettingsService(settings)).As<Real.ISettings>();
             _ = builder.RegisterType<Services.UserRoleService>().As<Real.IUserRoleService>().SingleInstance();
             _ = builder.RegisterType<Services.ProxyService>().As<Real.IProxyService>().SingleInstance();
             _ = builder.RegisterType<Real.PasswordGenerator>().SingleInstance();

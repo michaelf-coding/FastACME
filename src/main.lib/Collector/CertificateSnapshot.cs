@@ -95,7 +95,7 @@ public static class CertificateSnapshot
             {
                 foreach (var pfx in cache.Where(f => f.Name.StartsWith(prefix, StringComparison.Ordinal)))
                 {
-                    ReadCacheFile(pfx, password, remaining, results, rules, renewal.ValidationPluginOptions);
+                    ReadCacheFile(pfx, password, remaining, results, rules, renewal.ValidationPluginOptions, renewal.Id);
                     if (remaining.Count == 0)
                     {
                         break;
@@ -116,7 +116,7 @@ public static class CertificateSnapshot
     }
 
     private static void ReadCacheFile(FileInfo pfx, ReadOnlySpan<char> password, HashSet<string> remaining,
-        List<CertificateStatus> results, SnapshotRule[] rules, SnapshotValidation? local)
+        List<CertificateStatus> results, SnapshotRule[] rules, SnapshotValidation? local, string renewalId)
     {
         RequireRegularPath(pfx);
         var certificates = X509CertificateLoader.LoadPkcs12CollectionFromFile(
@@ -127,7 +127,7 @@ public static class CertificateSnapshot
             {
                 if (remaining.Remove(cert.Thumbprint))
                 {
-                    AddCertificate(results, cert, rules, local);
+                    AddCertificate(results, cert, rules, local, renewalId);
                 }
             }
         }
@@ -245,7 +245,7 @@ public static class CertificateSnapshot
     }
 
     private static void AddCertificate(List<CertificateStatus> results, X509Certificate2 cert,
-        SnapshotRule[] rules, SnapshotValidation? local)
+        SnapshotRule[] rules, SnapshotValidation? local, string renewalId)
     {
         var san = cert.Extensions.OfType<X509SubjectAlternativeNameExtension>().SingleOrDefault();
         var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -274,7 +274,10 @@ public static class CertificateSnapshot
                 throw new InvalidDataException("Invalid certificate hostname.");
             }
             var validation = rules.FirstOrDefault(r => r.Matches(website))?.ValidationPluginOptions ?? local;
-            results.Add(new CertificateStatus(website, expiry, type, validation?.Challenge() ?? "unknown"));
+            results.Add(new CertificateStatus(website, expiry, type, validation?.Challenge() ?? "unknown")
+            {
+                RenewalId = renewalId
+            });
         }
     }
 

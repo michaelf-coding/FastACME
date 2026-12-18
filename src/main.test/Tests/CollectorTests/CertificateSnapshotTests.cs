@@ -98,10 +98,10 @@ public sealed class CertificateSnapshotTests
         var snapshot = CertificateSnapshot.Read(Root);
 
         Assert.HasCount(4, snapshot);
-        Assert.Contains(new CertificateStatus("*.example.test", Expired, "RSA 2048", "dns-01"), snapshot);
-        Assert.Contains(new CertificateStatus("a.example.test", Expired, "RSA 2048", "dns-01"), snapshot);
-        Assert.Contains(new CertificateStatus("b.example.test", Future, "ECDSA P-256", "tls-alpn-01"), snapshot);
-        Assert.Contains(new CertificateStatus("192.0.2.1", Future, "ECDSA P-256", "dns-01"), snapshot);
+        Assert.Contains(new CertificateStatus("*.example.test", Expired, "RSA 2048", "dns-01") { RenewalId = "test" }, snapshot);
+        Assert.Contains(new CertificateStatus("a.example.test", Expired, "RSA 2048", "dns-01") { RenewalId = "test" }, snapshot);
+        Assert.Contains(new CertificateStatus("b.example.test", Future, "ECDSA P-256", "tls-alpn-01") { RenewalId = "test" }, snapshot);
+        Assert.Contains(new CertificateStatus("192.0.2.1", Future, "ECDSA P-256", "dns-01") { RenewalId = "test" }, snapshot);
         Assert.IsTrue(snapshot.All(x => x.ExpiresAt.Offset == TimeSpan.Zero));
         foreach (var (path, timestamp) in before)
         {
@@ -131,7 +131,8 @@ public sealed class CertificateSnapshotTests
             Acme = new AcmeSettings { DefaultBaseUri = endpoint }
         });
 
-        Assert.AreEqual(new CertificateStatus("example.test", Expired, "ECDSA P-256", "http-01"), snapshot.Single());
+        Assert.AreEqual(new CertificateStatus("example.test", Expired, "ECDSA P-256", "http-01") { RenewalId = "legacy" },
+            snapshot.Single());
         Assert.IsFalse(Directory.Exists(Path.Combine(server.FullName, "Log")));
     }
 

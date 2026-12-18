@@ -19,7 +19,8 @@ namespace PKISharp.WACS.Collector
         private const string UnitPath = "/etc/systemd/system/" + Unit;
         private const string Systemctl = "/usr/bin/systemctl";
 
-        internal static int Manage(string command)
+        /// <param name="remoteActions">The local opt-in allows the reporter to run renewals.</param>
+        internal static int Manage(string command, bool remoteActions = false)
         {
             if (command is "install" or "enable" && !TrustedExecutable())
             {
@@ -27,11 +28,19 @@ namespace PKISharp.WACS.Collector
             }
             if (OperatingSystem.IsWindows())
             {
-                ManageWindows(command);
+                // The Windows service is the same with and without remote actions.
+                if (command != "refresh")
+                {
+                    ManageWindows(command);
+                }
             }
             else if (OperatingSystem.IsLinux())
             {
-                ManageLinux(command);
+                ManageLinux(command, remoteActions);
+            }
+            else if (command == "refresh")
+            {
+                return 0;
             }
             else
             {
@@ -172,12 +181,26 @@ namespace PKISharp.WACS.Collector
         private static bool ValidLinuxPath(string path) => path.StartsWith("/", StringComparison.Ordinal)
             && path.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '.' or '-' or '_');
 
-        internal static string LinuxUnit(string executable)
+        /// <summary>
+        /// The reporting-only unit can write nothing but its own state. A reporter that
+        /// may run renewals needs the access of the scheduled renewal job: certificate
+        /// stores, web server configuration and installation scripts. That variant
+        /// therefore drops the file system and privilege restrictions.
+        /// </summary>
+        internal static string LinuxUnit(string executable, bool remoteActions = false)
         {
             if (!ValidLinuxPath(executable))
             {
                 throw new ArgumentException(nameof(executable));
             }
+            var restrictions = remoteActions ? "" : """
+                UMask=0077
+                NoNewPrivileges=true
+                PrivateTmp=true
+                ProtectSystem=strict
+                ReadWritePaths=/var/lib/fastacme-reporter
+
+                """;
             return $"""
                 [Unit]
                 Description=FastACME Reporter
@@ -190,18 +213,13 @@ namespace PKISharp.WACS.Collector
                 ExecStart={executable} --collector run
                 Restart=on-failure
                 RestartSec=60
-                UMask=0077
-                NoNewPrivileges=true
-                PrivateTmp=true
-                ProtectSystem=strict
-                ReadWritePaths=/var/lib/fastacme-reporter
-
+                {restrictions}
                 [Install]
                 WantedBy=multi-user.target
                 """ + "\n";
         }
 
-        private static void ManageLinux(string command)
+        private static void ManageLinux(string command, bool remoteActions)
         {
             var installed = File.Exists(UnitPath);
             if (command == "status")
@@ -216,11 +234,26 @@ namespace PKISharp.WACS.Collector
                 Console.WriteLine($"Reporter service enabled={enabled}, active={active}.");
                 return;
             }
-            var unit = LinuxUnit(Environment.ProcessPath!);
+            var unit = LinuxUnit(Environment.ProcessPath!, remoteActions);
+            var current = installed ? File.ReadAllText(UnitPath) : null;
             if (installed && (File.GetAttributes(UnitPath).HasFlag(FileAttributes.ReparsePoint) ||
-                !IsRootOwned(UnitPath) || File.ReadAllText(UnitPath) != unit))
+                !IsRootOwned(UnitPath) || (current != unit && current != LinuxUnit(Environment.ProcessPath!, !remoteActions))))
             {
                 throw new InvalidOperationException();
+            }
+            if (command == "refresh")
+            {
+                // Apply a changed opt-in to an installed service. Leave a stopped service stopped.
+                if (installed && current != unit)
+                {
+                    File.WriteAllText(UnitPath, unit);
+                    Require(Systemctl, "daemon-reload");
+                    Require(Systemctl, "try-restart", Unit);
+                    Console.WriteLine(remoteActions
+                        ? "Reporter service updated. It now runs with the access of the scheduled renewal job."
+                        : "Reporter service updated. It can write only its own state again.");
+                }
+                return;
             }
             if (command is "install" or "enable")
             {
@@ -229,8 +262,16 @@ namespace PKISharp.WACS.Collector
                     using var output = new StreamWriter(new FileStream(UnitPath, FileMode.CreateNew, FileAccess.Write));
                     output.Write(unit);
                 }
+                else if (current != unit)
+                {
+                    File.WriteAllText(UnitPath, unit);
+                }
                 Require(Systemctl, "daemon-reload");
                 Require(Systemctl, "enable", "--now", Unit);
+                if (installed && current != unit)
+                {
+                    Require(Systemctl, "try-restart", Unit);
+                }
                 Console.WriteLine("Reporter service enabled and running.");
                 return;
             }
