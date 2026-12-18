@@ -10,6 +10,11 @@ namespace PKISharp.WACS.Services
 {
     public partial class ProxyService(ILogService log, ISettings settings, SecretServiceManager secretService) : IProxyService
     {
+        /// <summary>
+        /// Largest response body that clients created here will buffer
+        /// </summary>
+        internal const int MaxResponseContentBufferSize = 16 * 1024 * 1024;
+
         private IWebProxy? _proxy;
         private bool _enabled = true;
         public SslProtocols SslProtocols { get; set; } = SslProtocols.None;
@@ -101,7 +106,10 @@ namespace PKISharp.WACS.Services
             {
                 httpClientHandler = new HttpsOnlyHandler(httpClientHandler);
             }
-            var httpClient = new HttpClient(httpClientHandler);
+            var httpClient = new HttpClient(httpClientHandler)
+            {
+                MaxResponseContentBufferSize = MaxResponseContentBufferSize
+            };
             httpClient.DefaultRequestHeaders.Add("User-Agent", $"{VersionService.DefaultClientName}/{VersionService.SoftwareVersion} (+{VersionService.RepositoryUrl})");
             return httpClient;
         }

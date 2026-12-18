@@ -4,7 +4,9 @@ using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services.Serialization;
+using PKISharp.WACS.Services;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -20,10 +22,93 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
     {
         protected IIISClient _iisClient = iisClient;
 
+        /// <summary>
+        /// Files written by this instance
+        /// </summary>
+        private readonly HashSet<string> _writtenFiles = new(PathComparer);
+
+        /// <summary>
+        /// Folders created by this instance
+        /// </summary>
+        private readonly HashSet<string> _createdFolders = new(PathComparer);
+
+        /// <summary>
+        /// Test applied to links below the root folder. Replaceable for unit tests.
+        /// </summary>
+        internal Func<FileSystemInfo, bool> LinkTrusted { get; init; } = entry => PathTrust.IsTrusted(entry);
+
+        private static StringComparer PathComparer =>
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+        private static StringComparison PathComparison =>
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        /// <summary>
+        /// Full path of the configured root folder
+        /// </summary>
+        private string RootPath()
+        {
+            if (string.IsNullOrEmpty(_path))
+            {
+                throw new InvalidOperationException("No path specified");
+            }
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(Environment.ExpandEnvironmentVariables(_path)));
+        }
+
+        /// <summary>
+        /// Full path of a file or folder below the root folder
+        /// </summary>
+        private string FullPathBelowRoot(string root, string path)
+        {
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, PathComparison))
+            {
+                throw new InvalidOperationException($"The path {path} is not located below {root}");
+            }
+            return full;
+        }
+
+        /// <summary>
+        /// Refuse links between the root folder and the target that do not
+        /// pass the trust test, and create missing folders one at a time
+        /// </summary>
+        private void PrepareFolders(string root, string target)
+        {
+            var relative = Path.GetRelativePath(root, target);
+            var parts = relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+            var current = root;
+            for (var i = 0; i < parts.Length - 1; i++)
+            {
+                current = Path.Combine(current, parts[i]);
+                var folder = new DirectoryInfo(current);
+                if (folder.Exists || folder.LinkTarget != null)
+                {
+                    if ((folder.Attributes.HasFlag(FileAttributes.ReparsePoint) || folder.LinkTarget != null) && !LinkTrusted(folder))
+                    {
+                        throw new InvalidOperationException($"The link {folder.FullName} is not accepted for validation files");
+                    }
+                    continue;
+                }
+                if (File.Exists(current))
+                {
+                    throw new InvalidOperationException($"The path {current} is not a folder");
+                }
+                log.Verbose("Creating folder {path}", current);
+                folder.Create();
+                _createdFolders.Add(current);
+            }
+        }
+
         protected override Task DeleteFile(string path)
         {
-            var fi = new FileInfo(path);
-            if (fi.Exists)
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (!_writtenFiles.Contains(full))
+            {
+                log.Verbose("Not deleting {path} because it was not written by this validation", path);
+                return Task.CompletedTask;
+            }
+            var fi = new FileInfo(full);
+            if (fi.Exists || fi.LinkTarget != null)
             {
                 log.Verbose("Deleting file {path}", path);
                 fi.Delete();
@@ -32,14 +117,31 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
             {
                 log.Warning("File {path} already deleted", path);
             }
+            _writtenFiles.Remove(full);
             return Task.CompletedTask;
         }
 
         protected override Task DeleteFolder(string path)
         {
-            var di = new DirectoryInfo(path);
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (!_createdFolders.Contains(full))
+            {
+                log.Verbose("Not deleting {path} because it was not created by this validation", path);
+                return Task.CompletedTask;
+            }
+            var di = new DirectoryInfo(full);
+            if (di.LinkTarget != null || (di.Exists && di.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+            {
+                log.Verbose("Not deleting {path} because it is a link", path);
+                return Task.CompletedTask;
+            }
             if (di.Exists)
             {
+                if (di.EnumerateFileSystemInfos().Any())
+                {
+                    log.Verbose("Not deleting {path} because it is not empty", path);
+                    return Task.CompletedTask;
+                }
                 log.Verbose("Deleting folder {path}", path);
                 di.Delete();
             }
@@ -47,6 +149,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
             {
                 log.Warning("Folder {path} already deleted", path);
             }
+            _createdFolders.Remove(full);
             return Task.CompletedTask;
         }
 
@@ -58,13 +161,17 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
 
         protected override async Task WriteFile(string path, string content)
         {
-            var fi = new FileInfo(path);
-            if (fi.Directory != null && !fi.Directory.Exists)
+            var root = RootPath();
+            var full = FullPathBelowRoot(root, path);
+            PrepareFolders(root, full);
+            var fi = new FileInfo(full);
+            if (fi.LinkTarget != null || (fi.Exists && fi.Attributes.HasFlag(FileAttributes.ReparsePoint)))
             {
-                fi.Directory.Create();
+                throw new InvalidOperationException($"The file {full} is a link");
             }
-            log.Verbose("Writing file to {path}", path);
+            log.Verbose("Writing file to {path}", full);
             await fi.SafeWrite(content);
+            _writtenFiles.Add(full);
         }
 
         /// <summary>
