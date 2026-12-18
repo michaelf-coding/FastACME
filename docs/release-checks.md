@@ -21,13 +21,13 @@ The [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6
 
 ## Verify a download
 
-For 2.6.1 and newer releases, first verify the provenance of the checksum list with GitHub CLI and confirm that the source tag matches the release.
+For 2.6.1 and newer releases, first verify the build provenance of each downloaded file with GitHub CLI and confirm that the source tag in the output matches the release. Every release file, including `SHA256SUMS.txt`, has its own attestation.
 
 ```sh
-gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME
+gh attestation verify FastACME.v2.6.1.linux-x64.pluggable.zip -R michaelf-coding/FastACME
 ```
 
-Stop if verification fails. The attestation covers the checksum file. Verify the selected archive against it separately.
+Stop if verification fails.
 
 The archives are not code-signed. Compare each download with `SHA256SUMS.txt` before extracting it.
 

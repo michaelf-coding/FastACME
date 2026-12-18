@@ -12,7 +12,7 @@
 
 ## Reporting a vulnerability
 
-Use the [private reporting channel](https://github.com/michaelf-coding/FastACME/security/advisories/new) if it is enabled. Otherwise, open an issue requesting a private contact method and omit technical details until a channel is established.
+Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/michaelf-coding/FastACME/security/advisories/new). Do not open a public issue, pull request or discussion for a suspected vulnerability.
 
 Include the version, commit, platform, plugin and expected behavior. Reproduce with synthetic credentials and test domains where possible. Omit passwords, private keys, registration files, challenge tokens and unredacted logs.
 
