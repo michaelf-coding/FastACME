@@ -135,7 +135,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             var apiToken = await _secretServiceManager.EvaluateSecret(_options.ApiToken)
                 ?? throw new InvalidOperationException("API Token cannot be null");
 
-            var httpClient = await _proxyService.GetHttpClient();
+            var httpClient = await _proxyService.GetSensitiveHttpClient();
 
             _client = new HetznerCloudDnsClient(apiToken, _logService, httpClient);
 

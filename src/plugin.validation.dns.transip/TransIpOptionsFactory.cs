@@ -65,7 +65,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             }
             try
             {
-                var httpClient = await proxy.GetHttpClient();
+                var httpClient = await proxy.GetSensitiveHttpClient();
                 _ = new AuthenticationService("check", privateKey, httpClient);
                 return true;
             }

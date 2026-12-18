@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -49,7 +50,7 @@ namespace PKISharp.WACS.Clients.Acme
         /// <returns></returns>
         private async Task<AcmeProtocolClient> CreateAnonymousClient()
         {
-            var httpClient = await proxy.GetHttpClient(settings.Acme.ValidateServerCertificate);
+            var httpClient = await GetAcmeHttpClient();
             httpClient.BaseAddress = settings.BaseUri;
             log.Verbose("Constructing ACME protocol client...");
             var client = new AcmeProtocolClient(httpClient, acmeLogger, usePostAsGet: settings.Acme.PostAsGet);
@@ -113,10 +114,19 @@ namespace PKISharp.WACS.Clients.Acme
             }
 
             // Create authorized account
-            var httpClient = await proxy.GetHttpClient(settings.Acme.ValidateServerCertificate);
+            var httpClient = await GetAcmeHttpClient();
             var ret = new AcmeClient(httpClient, log, acmeLogger, settings, _anonymousClient.Directory, account);
             return ret;
         }
+
+        /// <summary>
+        /// HTTP client for the ACME server. When the base URI uses https,
+        /// every request made by the client must use https as well.
+        /// </summary>
+        private Task<HttpClient> GetAcmeHttpClient() =>
+            settings.BaseUri.Scheme == Uri.UriSchemeHttps ?
+                proxy.GetHttpsOnlyHttpClient(settings.Acme.ValidateServerCertificate) :
+                proxy.GetHttpClient(settings.Acme.ValidateServerCertificate);
 
         /// <summary>
         /// Guess where we might find the service directory, based on the base URI 
@@ -150,7 +160,7 @@ namespace PKISharp.WACS.Clients.Acme
         /// <returns></returns>
         private async Task<ServiceDirectory> EnsureServiceDirectory(AcmeProtocolClient client)
         {
-            ServiceDirectory? directory;
+            ServiceDirectory? directory = null;
             foreach (var urlToTry in GetDirectorUrls())
             {
                 try
@@ -159,14 +169,62 @@ namespace PKISharp.WACS.Clients.Acme
                     directory = await client.Backoff(async () => await client.GetDirectoryAsync(urlToTry), log);
                     if (directory != null)
                     {
-                        return directory;
+                        break;
                     }
                 }
                 catch
                 {
                 }
             }
-            throw new Exception("Unable to get service directory");
+            if (directory == null)
+            {
+                throw new Exception("Unable to get service directory");
+            }
+            var invalidUrl = FindInsecureDirectoryUrl(directory, settings.BaseUri);
+            if (invalidUrl != null)
+            {
+                throw new Exception($"The service directory of {settings.BaseUri} contains {invalidUrl}, which is not an absolute https address");
+            }
+            return directory;
+        }
+
+        /// <summary>
+        /// For a server with an https base URI, every endpoint in the directory
+        /// must be an absolute https URL and the terms of service may not
+        /// use plain http. Returns the first URL that does not comply.
+        /// </summary>
+        internal static string? FindInsecureDirectoryUrl(ServiceDirectory directory, Uri baseUri)
+        {
+            if (baseUri.Scheme != Uri.UriSchemeHttps)
+            {
+                return null;
+            }
+            string?[] endpoints = [
+                directory.NewNonce,
+                directory.NewAccount,
+                directory.NewOrder,
+                directory.NewAuthz,
+                directory.RevokeCert,
+                directory.KeyChange,
+                directory.RenewalInfo
+            ];
+            foreach (var endpoint in endpoints)
+            {
+                if (string.IsNullOrWhiteSpace(endpoint))
+                {
+                    continue;
+                }
+                if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+                {
+                    return endpoint;
+                }
+            }
+            var terms = directory.Meta?.TermsOfService;
+            if (terms != null && Uri.TryCreate(terms, UriKind.Absolute, out var termsUri) && termsUri.Scheme == Uri.UriSchemeHttp)
+            {
+                return terms;
+            }
+            return null;
         }
 
         /// <summary>

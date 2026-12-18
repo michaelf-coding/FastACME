@@ -29,6 +29,12 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
 
         private readonly bool _useHttps = options.UseHttps == true;
 
+        /// <summary>
+        /// A security token may only be sent over HTTP when explicitly allowed
+        /// </summary>
+        internal static bool TransportAccepted(string? securityToken, bool? useHttps, bool allowInsecure) =>
+            string.IsNullOrEmpty(securityToken) || useHttps == true || allowInsecure;
+
         public override ParallelOperations Parallelism => ParallelOperations.Prepare | ParallelOperations.Answer;
 
         public override Task<bool> PrepareChallenge(ValidationContext context, Http01ChallengeValidationDetails challenge)
@@ -44,6 +50,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
 
         public override async Task Commit()
         {
+            if (!TransportAccepted(options.SecurityToken?.Value, options.UseHttps, false))
+            {
+                log.Warning("The REST security token is sent over HTTP. Recreate this renewal with --rest-usehttps to send it over HTTPS.");
+            }
             log.Information("Sending verification files to the server(s)");
 
             using var client = await GetClient();
@@ -81,7 +91,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         private async Task<HttpClient> GetClient()
         {
             var token = await GetSecurityToken();
-            var client = await proxyService.GetHttpClient();
+            var client = await proxyService.GetSensitiveHttpClient();
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             return client;

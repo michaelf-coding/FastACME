@@ -22,6 +22,12 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         public NetworkCredentialOptions? Credential { get; set; }
 
         /// <summary>
+        /// SHA-256 fingerprint (Base64) of the host key
+        /// that the server must present
+        /// </summary>
+        public string? HostKeyFingerprint { get; set; }
+
+        /// <summary>
         /// Show settings to user
         /// </summary>
         /// <param name="input"></param>
@@ -29,6 +35,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         {
             base.Show(input);
             Credential?.Show(input);
+            if (!string.IsNullOrWhiteSpace(HostKeyFingerprint))
+            {
+                input.Show("Host key", $"SHA256:{HostKeyFingerprint}", level: 1);
+            }
         }
     }
 }

@@ -11,6 +11,7 @@ using PKISharp.WACS.Services.Encryption;
 using PKISharp.WACS.Services.Serialization;
 using PKISharp.WACS.UnitTests.Mock.Services;
 using System;
+using System.Linq;
 using System.Text.Json;
 
 namespace PKISharp.WACS.UnitTests.Tests.JsonTests
@@ -39,6 +40,10 @@ namespace PKISharp.WACS.UnitTests.Tests.JsonTests
             _ = builder.RegisterType<GodaddyJson>();
             _ = builder.RegisterType<CloudDnsJson>();
             _ = builder.RegisterType<Route53Json>();
+            foreach (var external in plugin.GetPlugins().Where(p => p.OptionsJson.Assembly != typeof(WacsJson).Assembly))
+            {
+                _ = builder.RegisterType(external.OptionsJson);
+            }
             _ = builder.RegisterType<ProtectedStringFactory>().SingleInstance();
             _ = builder.RegisterType<MockProtector>().As<IProtector>().SingleInstance();
 

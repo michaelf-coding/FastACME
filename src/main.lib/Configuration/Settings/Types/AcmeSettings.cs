@@ -67,6 +67,12 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         /// Validate the server certificate
         /// </summary>
         bool ValidateServerCertificate { get; }
+
+        /// <summary>
+        /// Allow an ACME endpoint that does not use HTTPS
+        /// on a host other than the local machine
+        /// </summary>
+        bool AllowInsecureBaseUri { get; }
     }
 
     internal class InheritAcmeSettings(params IEnumerable<AcmeSettings?> chain) : InheritSettings<AcmeSettings>(chain), IAcmeSettings
@@ -97,6 +103,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         public int RetryCount => Get(x => x.RetryCount) ?? 4;
         public int RetryInterval => Get(x => x.RetryInterval) ?? 2;
         public bool ValidateServerCertificate => Get(x => x.ValidateServerCertificate) ?? true;
+        public bool AllowInsecureBaseUri => Get(x => x.AllowInsecureBaseUri) ?? false;
     }
 
     public class AcmeSettings
@@ -126,6 +133,12 @@ namespace PKISharp.WACS.Configuration.Settings.Types
            Description = "Set this to <code>false</code> to disable certificate validation of the ACME endpoint.",
            Warning = "Note that setting this to <code>false</code> is a security risk, it's only intended to connect to internal/private ACME servers with self-signed certificates.")]
         public bool? ValidateServerCertificate { get; set; }
+
+        [SettingsValue(
+            Default = "false",
+            Description = "Allow an ACME endpoint with an <code>http://</code> address on a host other than the local machine. By default such an endpoint stops the program at startup. A warning is logged on every run that uses this.",
+            Warning = "Only intended for private test servers. Responses from the server are not protected in transit.")]
+        public bool? AllowInsecureBaseUri { get; set; }
 
         [SettingsValue(
             Default = "15",

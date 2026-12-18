@@ -45,6 +45,8 @@ On Linux a privileged user normally uses `/usr/share/FastACME`. A cron job takes
 
 ## Inspect the menu
 
+To check the build before connecting to a CA, run `.\wacs.exe --config --notaskscheduler` on Windows or `./wacs --config --notaskscheduler` on Linux. Check `SoftwareVersion` and `Pluggable` in the local JSON output. Keep the output private. The interactive commands below check CA connectivity.
+
 **Check existing settings first.** The Windows x64 build above can reuse `%ProgramData%\FastACME\settings.json` across build directories. On first run it can copy the template from the build output to that location. If the file already exists, changing the template may have no effect. Check `Client.ConfigurationPath`, `Client.LogPath` and `Acme.DefaultBaseUriTest` in the active configuration. Use a separate test machine or VM if an existing installation manages live certificates.
 
 **Windows PowerShell**
@@ -109,8 +111,10 @@ Continue with [renewals](renewals.md) or [diagnose startup errors](troubleshooti
 
 Check the [installation and configuration folder requirements](troubleshooting.md#startup-and-permissions) before updating the scheduled task or cron job. A manually launched client may run under a different identity from the one used for automatic renewal.
 
+Review validation and notification settings before switching over. Confirm the FTPS certificate or SFTP host key with the server administrator. Check the HTTPS endpoints used by the CA and provider plugins, and verify that authenticated email delivery uses TLS.
+
 1. **Record the current setup.** Note the executable path, scheduled identity, active settings, CA, plugin versions, certificate bindings and scheduled jobs. For a move from simple-acme, also check [data paths and migration](../DNS-01.md#moving-an-existing-renewal).
 2. **Prepare a matching build.** [Verify](release-checks.md#verify-a-download) the client and its plugins and extract them together in a clean directory. On Linux, check the [native dependencies](#linux-prerequisites). Review [script parameters](troubleshooting.md#scripts) and any unattended account registration. When the CA publishes terms, use `--accepttos` only after reviewing and accepting them.
 3. **Test separately.** Exercise a [staging order](#prepare-a-staging-order) and [due renewal](renewals.md#exercise-the-scheduled-path-in-staging) under the intended identity. Check the certificate, plugin cleanup, script arguments and service reloads. A new executable directory alone does not isolate the active settings.
 4. **Pause and back up.** Pause scheduled jobs and wait for active renewals to finish. If paired, follow [upgrade a paired host](collector.md#upgrade-a-paired-host) before replacing files. Keep protected copies of the old binaries, settings, account keys, renewals, cache, provider registrations, scripts and job definitions.
-5. **Switch over and verify.** Install the new files, preserve your active settings and check the production CA and renewal list. Restore one scheduled job per renewal and the previous reporting mode. Verify the certificate served after renewal. If a check fails, [roll back](renewals.md#switch-over-or-roll-back) with the matching binaries, configuration and bindings.
+5. **Switch over and verify.** Install the new files, preserve your active settings and check the production CA and renewal list. Restore the previous reporting mode and resume the scheduled jobs with the new executable. A single job can check multiple renewals. Confirm that no old job still handles the same renewals. Verify the certificate served after renewal. If a check fails, [roll back](renewals.md#switch-over-or-roll-back) with the matching binaries, configuration and bindings.

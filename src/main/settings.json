@@ -21,6 +21,7 @@
     "DefaultBaseUriImport": "https://acme-v01.api.letsencrypt.org/",
     "PostAsGet": true,
     "ValidateServerCertificate": true,
+    "AllowInsecureBaseUri": false,
     "RetryCount": 15,
     "RetryInterval": 5,
     "PreferredIssuer": null,
@@ -56,6 +57,7 @@
   },
   "Notification": {
     "ComputerName": null,
+    "AllowInsecureAuthentication": false,
     "Email": {
       "SmtpServer": null,
       "SmtpLocalDomain": null,
@@ -91,6 +93,7 @@
   "Validation": {
     "DefaultValidation": null,
     "DefaultValidationMode": null,
+    "AllowInsecureTransport": false,
     "Parallelism": {
       "Enabled": true,
       "BatchSize": 20

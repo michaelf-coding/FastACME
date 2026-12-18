@@ -126,8 +126,21 @@ namespace PKISharp.WACS.Clients
                     }
                 }
                 await client.ConnectAsync(_server, _port, options);
-                if (!string.IsNullOrEmpty(_user))
+                var hasUser = !string.IsNullOrEmpty(_user);
+                var allowInsecure = _settings.Notification.AllowInsecureAuthentication;
+                if (!MayAuthenticate(client.IsSecure, hasUser, allowInsecure))
                 {
+                    _log.Error("The connection to SMTP server {server} is not encrypted, so the client does not log in and no e-mail is sent. " +
+                        "Enable TLS with Notification.Email.SmtpSecure, or set Notification.AllowInsecureAuthentication.", _server);
+                    await client.DisconnectAsync(true);
+                    return false;
+                }
+                if (hasUser)
+                {
+                    if (!client.IsSecure)
+                    {
+                        _log.Warning("Logging in to SMTP server {server} without encryption because Notification.AllowInsecureAuthentication is enabled.", _server);
+                    }
                     var evaluatedPassword = await _secretService.EvaluateSecret(_password);
                     await client.AuthenticateAsync(new NetworkCredential(_user, evaluatedPassword));
                 }
@@ -166,5 +179,12 @@ namespace PKISharp.WACS.Clients
             }
             return true;
         }
+
+        /// <summary>
+        /// Credentials are only sent over an encrypted connection,
+        /// unless explicitly allowed
+        /// </summary>
+        internal static bool MayAuthenticate(bool isSecure, bool hasUser, bool allowInsecure) =>
+            !hasUser || isSecure || allowInsecure;
     }
 }

@@ -27,7 +27,7 @@ namespace PKISharp.WACS.Clients.Acme
             ]);
             try
             {
-                var httpClient = await proxy.GetHttpClient();
+                var httpClient = await proxy.GetSensitiveHttpClient();
                 var response = await httpClient.PostAsync("https://api.zerossl.com/acme/eab-credentials-email", formContent);
                 if (response.IsSuccessStatusCode)
                 {
@@ -71,7 +71,7 @@ namespace PKISharp.WACS.Clients.Acme
         {
             try
             {
-                var httpClient = await proxy.GetHttpClient();
+                var httpClient = await proxy.GetSensitiveHttpClient();
                 var response = await httpClient.PostAsync($"https://api.zerossl.com/acme/eab-credentials?access_key={accessKey}", new StringContent(""));
                 if (response.IsSuccessStatusCode)
                 {
