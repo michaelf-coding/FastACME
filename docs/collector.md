@@ -4,11 +4,13 @@
 
 Reporting is off by default. You can pair a machine, send a report on demand or run a separate reporting service. Renewal jobs keep their own schedule.
 
-Reporting and remote management are on the `main` branch. Pair a client built from `main` with a collector built from the `main` branch of [FastACME-Collector](https://github.com/michaelf-coding/FastACME-Collector). The two projects have independent release cycles. The [published v2.5.0 release](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0) and the earlier `v2.5.0-rc.1` tag do not include reporting. Check for `wacs --collector help` before pairing.
+Reporting and remote management are part of [FastACME 2.6.0](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.0) and later. Pair the client with a collector built from the `main` branch of [FastACME-Collector](https://github.com/michaelf-coding/FastACME-Collector). The two projects have independent release cycles. FastACME 2.5.0 and earlier do not include reporting. Check for `wacs --collector help` before pairing.
 
-## Build the client
+## Get the client
 
-Install Git and the .NET 10 SDK. Clone the repository with its submodules.
+Download a client archive for your platform from the [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.0) and verify it as described in [release verification](release-checks.md#verify-a-download). Extract it into its own directory.
+
+To build from source instead, install Git and the .NET 10 SDK. Clone the repository with its submodules.
 
 ```sh
 git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
@@ -22,7 +24,7 @@ dotnet publish src/main/wacs.csproj -c Release -r win-x64 --self-contained true
 dotnet publish src/main/wacs.csproj -c Release -r linux-x64 --self-contained true
 ```
 
-Keep the contents of the relevant `src/main/bin/Release/net10.0/<runtime>/publish/` directory together. Protect the executable, adjacent files and parent directories against changes by untrusted users. Back up existing settings before replacing files.
+Keep the contents of the relevant `src/main/bin/Release/net10.0/<runtime>/publish/` directory together. In either case, protect the executable, adjacent files and parent directories against changes by untrusted users. Back up existing settings before replacing files.
 
 ## Before pairing
 

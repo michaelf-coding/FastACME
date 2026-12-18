@@ -1,20 +1,20 @@
-# FastACME 2.5.0 verification
+# FastACME 2.6.0 verification
 
 [FastACME](../README.md) / Release verification
 
-FastACME 2.5.0 is published as prebuilt archives for Windows and Linux and as source. The command remains `wacs`. The executable's numeric file version is 2.5.0.0.
+FastACME 2.6.0 is published as prebuilt archives for Windows and Linux and as source. The command remains `wacs`. The executable's numeric file version is 2.6.0.0.
 
 ## Downloads
 
-The [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0) lists these archives. Each client archive contains a self-contained executable, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
+The [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.0) lists these archives. Each client archive contains a self-contained executable, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
 
 | Archive | Contents |
 | --- | --- |
-| `FastACME.v2.5.0.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
-| `FastACME.v2.5.0.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
-| `plugin.<type>.<name>.v2.5.0.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
-| `gnutls.v2.5.0.x64.zip` | Native GnuTLS libraries for FTPS with the FTP validation plugin on 64-bit Windows. |
-| `FastACME.2.5.0.nupkg` | The client as a .NET tool package. |
+| `FastACME.v2.6.0.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
+| `FastACME.v2.6.0.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
+| `plugin.<type>.<name>.v2.6.0.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
+| `gnutls.v2.6.0.x64.zip` | Native GnuTLS libraries for FTPS with the FTP validation plugin on 64-bit Windows. |
+| `FastACME.2.6.0.nupkg` | The client as a .NET tool package. |
 | `SHA256SUMS.txt` | SHA-256 checksums of every other file in the release. |
 
 `<platform>` is one of `win-x64`, `win-x86`, `win-arm64`, `linux-x64` and `linux-arm64`.
@@ -32,7 +32,7 @@ sha256sum --check --ignore-missing SHA256SUMS.txt
 On Windows, compare the output of this command with the line for the same file in `SHA256SUMS.txt`.
 
 ```powershell
-(Get-FileHash .\FastACME.v2.5.0.win-x64.pluggable.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+(Get-FileHash .\FastACME.v2.6.0.win-x64.pluggable.zip -Algorithm SHA256).Hash.ToLowerInvariant()
 ```
 
 The [release workflow](../.github/workflows/release.yml) builds the archives on GitHub-hosted runners from the tagged commit and verifies the checksums before publishing.
@@ -42,7 +42,7 @@ The [release workflow](../.github/workflows/release.yml) builds the archives on 
 Use a short directory on Windows with Git and a .NET SDK that supports .NET 10. Clone the tag with its pinned submodules. An automatically generated source archive can omit submodule contents.
 
 ```powershell
-git -c core.longpaths=true clone --branch v2.5.0 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+git -c core.longpaths=true clone --branch v2.6.0 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 Set-Location FastACME
 git rev-parse HEAD
 git -c core.longpaths=true submodule status
@@ -72,6 +72,8 @@ Run these checks in your own environment before production use. Use synthetic id
 | Shared TXT values | Start with a sentinel value and a known TTL. Test a wildcard and a base name concurrently. Add a separate value between creation and cleanup. | All independent values and the TTL survive. Only owned values are removed. Check the [provider-specific exceptions](../DNS-01.md#provider-requirements). |
 | Resolver | Exercise a valid alias, a cycle, a delegated subdomain, split TXT strings and an unavailable authoritative server. | Resolution terminates predictably and matches complete record values. Missing evidence stops submission by default. |
 | Lifecycle | Complete a test order, check the installed certificate and run a due renewal under the scheduled identity. | The intended binding serves the replacement certificate, temporary records are accounted for and exactly one scheduled job owns the renewal. |
+| Reporting | Pair a test client with a disposable collector key and an empty `--data` directory, then run `once`. Repeat in machine mode with test renewals. | `OK` on each send. The collector lists the client and its snapshot matches the test renewals. No private key, password or DNS credential appears in the report or `reporter.log`. |
+| Remote renewal | On a test machine, pin a management key and allow `renew`. Queue a renewal for a test renewal, a forced renewal twice within 24 hours and a command after turning management off. | The first renewal runs once through the scheduled path. The second forced renewal is rejected with `rate-limited`. No command runs while management is off. |
 
 ## Limits
 
