@@ -21,13 +21,7 @@ It reads hostnames from IIS, from a list you enter or from an existing certifica
 </div>
 
 > [!NOTE]
-> **[FastACME 2.5.0](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0)** is the first stable release. Download it for Windows or Linux from the release page, or build it from source. Run a staging order with a separate configuration before you move existing renewals to FastACME.
-
-## Optional certificate reporting
-
-The **2.5.0 review build** can send certificate names, expiry dates, key types and configured challenge methods to your own [FastACME-Collector](https://github.com/michaelf-coding/FastACME-Collector). Reporting is off by default and runs independently of renewal jobs.
-
-Use `feature/collector-2.5` here and [Collector 1.0](https://github.com/michaelf-coding/FastACME-Collector/tree/feature/collector-1.0) on the server. The published `v2.5.0` tag and release downloads do not include reporting. **Pairing sends a report immediately.** Follow the [reporting guide](docs/collector.md) to try an empty report and configure the optional Windows or Linux service.
+> **[FastACME 2.5.0](https://github.com/michaelf-coding/FastACME/releases/tag/v2.5.0)** is the first stable release. Download it for Windows or Linux from the release page, or build it from source. Run a staging order with a separate configuration before you move existing renewals to FastACME. Certificate reporting and remote renewal are available on `main` and are not part of the 2.5.0 downloads.
 
 ## Highlights
 
@@ -37,6 +31,7 @@ Use `feature/collector-2.5` here and [Collector 1.0](https://github.com/michaelf
 | **DNS problems surface before submission** | FastACME detects CNAME loops and stops by default if the expected TXT value never appears on the name servers. |
 | **Cleanup is explicit** | GoDaddy v3 removes only the record it created. The legacy GoDaddy API path removes its value only when no other value shares the name, and otherwise asks the operator to clean up. |
 | **Credential exposure is limited** | The acme-dns plugin requires HTTPS. HTTP diagnostics omit URL paths, queries and bodies. Secret command options are masked in client logs. |
+| **Status reports stay under your control** | Reports go only to a collector you run. Remote renewal needs a separate opt-in on each host and cannot create renewals, change validation or read files. |
 
 ## Quick start on Windows
 
@@ -84,9 +79,38 @@ To build the client on Linux, follow [Build on Linux](docs/getting-started.md#bu
       <p align="center"><b>Pick a validation method.</b> DNS providers appear once their plugins are <a href="docs/getting-started.md#add-a-dns-provider-plugin">built and placed next to the executable</a>.</p>
     </td>
   </tr>
+  <tr>
+    <td colspan="2">
+      <img src="docs/screenshots/acme-dns-https.png" alt="acme-dns server prompt rejecting an http address with the message that acme-dns requires an absolute HTTPS URI without a query or fragment, then asking again">
+      <p align="center"><b>Keep acme-dns credentials on HTTPS.</b> The client refuses a plain HTTP endpoint and asks again.</p>
+    </td>
+  </tr>
 </table>
 
-The images show output of the 2.5.0 release candidate on Linux, rendered in a terminal frame. On Windows the menus also list IIS sources and a scheduled task in place of the cron job.
+The images show output of a build from `main` on Linux, rendered in a terminal frame. On Windows the menus also list IIS sources and a scheduled task in place of the cron job.
+
+## Report to your own collector
+
+FastACME can send a daily status report to a [FastACME-Collector](https://github.com/michaelf-coding/FastACME-Collector) that you run. A report lists certificate names, expiry dates, key types and the configured challenge methods. It is signed and encrypted. Private keys, cache passwords, DNS credentials and renewal files stay on the host. Reporting is off by default and runs separately from renewal jobs.
+
+A host can also allow the collector to renew its certificates. You pin the collector's management key on the host, compare its fingerprint and choose what the collector may do. The only action in this version renews a certificate that the host already manages, with the plugins, scripts and credentials configured there. The collector never connects to the host. Each command is signed, travels in the reply to a request the host sends and runs at most once.
+
+<table>
+  <tr>
+    <td>
+      <img src="docs/screenshots/collector-manage.png" alt="The collector manage command asking for the management key, showing its SHA-256 fingerprint for comparison, then asking whether the collector may renew certificates and how often to poll">
+      <p align="center"><b>Allow remote renewal.</b> <code>wacs --collector manage</code> pins the management key after you confirm its fingerprint.</p>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img src="docs/screenshots/collector-status.png" alt="The collector status command showing the last acknowledgment, the next scheduled report, the pinned management key fingerprint, the allowed actions, the poll interval and the last command sequence">
+      <p align="center"><b>Check the reporter.</b> <code>wacs --collector status</code> shows the last acknowledgment, the next report and what the collector may do.</p>
+    </td>
+  </tr>
+</table>
+
+Build FastACME from `main` and pair it with a collector built from the `main` branch of FastACME-Collector. **Pairing sends a report immediately.** The [reporting guide](docs/collector.md) covers a first test with an empty report, the optional Windows or Linux service and [remote renewal](docs/collector.md#let-the-collector-renew-certificates).
 
 ## DNS-01 providers
 
@@ -112,7 +136,7 @@ Read [the migration checklist](DNS-01.md#moving-an-existing-renewal) before poin
 | [First run on Windows](docs/getting-started.md) | Building, the menus, provider plugins and preparing a staging order |
 | [DNS-01 operations](DNS-01.md) | Provider requirements, resolver policy, stored credentials and migration |
 | [Renewals](docs/renewals.md) | Inspecting, scheduling, switching over and rolling back |
-| [Certificate reporting](docs/collector.md) | Review build, isolated test, enrollment, service management, remote renewal and privacy |
+| [Certificate reporting](docs/collector.md) | Building the client, a first test report, pairing, the reporter service, remote renewal and privacy |
 | [Troubleshooting](docs/troubleshooting.md) | Startup, permissions and DNS validation |
 | [Release verification](docs/release-checks.md) | Downloads, checksums, reproducing the build and the acceptance checks for 2.5.0 |
 
