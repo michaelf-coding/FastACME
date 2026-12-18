@@ -32,7 +32,8 @@ public sealed class AccountTermsTests
         _root.Delete(true);
     }
 
-    private async Task Register(RunLevel mode, bool acceptTos = false, bool createFolder = true)
+    private async Task Register(RunLevel mode, bool acceptTos = false, bool createFolder = true,
+        Action<string>? prepare = null)
     {
         var settings = new Settings { Client = new ClientSettings { ConfigurationPath = _root.FullName } };
         var command = "--emailaddress test@example.org" + (acceptTos ? " --accepttos" : "");
@@ -43,6 +44,7 @@ public sealed class AccountTermsTests
         {
             Directory.CreateDirectory(config.Client.ConfigurationPath);
         }
+        prepare?.Invoke(config.Client.ConfigurationPath);
         var manager = scope.Resolve<AcmeClientManager>(
             new TypedParameter(typeof(IInputService), _input),
             new TypedParameter(typeof(IProxyService), new Proxy(_authority)));
@@ -119,6 +121,51 @@ public sealed class AccountTermsTests
     {
         await AssertRegistrationStopped(RunLevel.Unattended, acceptTos: true, createFolder: false);
         Assert.AreEqual(1, _authority.Downloads);
+    }
+
+    [TestMethod]
+    public async Task OversizedDocumentStopsRegistration()
+    {
+        _authority.Terms = () => new()
+        {
+            Content = new ByteArrayContent(new byte[AcmeClientManager.MaxTermsOfServiceSize + 1])
+        };
+
+        await AssertRegistrationStopped(RunLevel.Unattended, acceptTos: true);
+
+        Assert.AreEqual(1, _authority.Downloads);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ExistingEntryIsReplacedByRegularFile(bool link)
+    {
+        var other = Path.Combine(_root.FullName, "other.txt");
+        File.WriteAllText(other, "Other");
+        var stored = "";
+
+        await Register(RunLevel.Unattended, acceptTos: true, prepare: folder =>
+        {
+            stored = Path.Combine(folder, "terms-of-service.txt");
+            if (!link)
+            {
+                File.WriteAllText(stored, "Previous");
+                return;
+            }
+            try
+            {
+                File.CreateSymbolicLink(stored, other);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Assert.Inconclusive("This account cannot create symbolic links.");
+            }
+        });
+
+        Assert.IsNull(new FileInfo(stored).LinkTarget);
+        Assert.AreEqual("Terms", File.ReadAllText(stored));
+        Assert.AreEqual("Other", File.ReadAllText(other));
     }
 
     [TestMethod]
