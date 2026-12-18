@@ -4,63 +4,51 @@
 
 # FastACME
 
-**Issue and renew TLS certificates from the terminal.**
+**Issue and renew TLS certificates on Windows and Linux.**
 
-FastACME is an ACME client for Let's Encrypt and other RFC 8555 certificate authorities.<br>
-It reads hostnames from IIS, from a list you enter or from an existing certificate signing request. The command is `wacs`.
+[Download FastACME](https://github.com/michaelf-coding/FastACME/releases/latest) · [Verify a download](docs/release-checks.md#verify-a-download) · [Quick start](#quick-start) · [DNS providers](#dns-01-providers) · [FastACME Collector](https://github.com/michaelf-coding/FastACME-Collector)
 
-[![Release 2.6.1](https://img.shields.io/badge/release-2.6.1-22c55e)](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.1)
-[![.NET 10](https://img.shields.io/badge/.NET-10-512bd4)](https://dotnet.microsoft.com/download/dotnet/10.0)
-[![Platforms: Windows and Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-0ea5e9)](docs/getting-started.md)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-22c55e)](LICENSE)
+</div>
 
-[Get started](docs/getting-started.md) · [DNS providers](DNS-01.md) · [Renewals](docs/renewals.md) · [Collector](docs/collector.md) · [Troubleshooting](docs/troubleshooting.md)
+FastACME is a command-line client for Let's Encrypt and other ACME certificate authorities. Run `wacs` to select names from IIS bindings on Windows, enter a list of hostnames or use an existing certificate signing request (CSR). Choose how to prove domain ownership and where to install the certificate. FastACME saves those choices for scheduled renewals.
+
+Each host can run independently. For a shared view of expiry dates, [report to your own collector](#report-to-your-own-collector). You decide separately on each host whether to allow renewal requests.
+
+<div align="center">
 
 <img src="docs/screenshots/main-menu.png" width="620" alt="FastACME main menu in test mode with options for creating a certificate, running and managing renewals, more options and quit">
 
 </div>
 
-> [!NOTE]
-> **[FastACME 2.6.1](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.1)** adds optional [certificate reporting and remote renewal](#report-to-your-own-collector). Download it for Windows or Linux from the release page, or build it from source. Run a staging order with a separate configuration before you move existing renewals to FastACME.
+## Quick start
 
-## Highlights
+1. [Download a self-contained ZIP](https://github.com/michaelf-coding/FastACME/releases/latest) and `SHA256SUMS.txt`. Choose Windows (`win-x64`, `win-x86`, `win-arm64`) or Linux (`linux-x64`, `linux-arm64`). The **pluggable** build loads external plugins. The smaller **trimmed** build includes only built-in plugins.
+2. [Verify each download](docs/release-checks.md#verify-a-download) before extracting it. For releases with per-file attestations, verify the archive and checksum file against the release tag. Always compare the archive's SHA-256 digest with its entry in `SHA256SUMS.txt`. FastACME 2.6.0 provides checksums only.
+3. Extract the ZIP into a new directory on a test machine. If FastACME already manages certificates there, [check the active settings](docs/getting-started.md#inspect-the-menu) first. A new directory can still use the machine's existing configuration.
 
-| Area | What FastACME does |
-| --- | --- |
-| **Shared TXT records stay intact** | The Route 53 and Google Cloud DNS plugins preserve other values and existing TTLs when they update a challenge record. |
-| **DNS problems surface before submission** | FastACME detects CNAME loops and stops by default if the expected TXT value never appears on the name servers. |
-| **Cleanup is explicit** | GoDaddy v3 removes only the record it created. The legacy GoDaddy API path removes its value only when no other value shares the name, and otherwise asks the operator to clean up. |
-| **Credential exposure is limited** | The acme-dns plugin requires HTTPS. HTTP diagnostics omit URL paths, queries and bodies. Secret command options are masked in client logs. |
-| **Status reports stay under your control** | Reports go only to a collector you run. Remote renewal needs a separate opt-in on each host and cannot create renewals, change validation or read files. |
+Run the command for your platform from the extracted directory.
 
-## Quick start on Windows
-
-Download `FastACME.v2.6.1.win-x64.pluggable.zip` and `SHA256SUMS.txt` from the [release page](https://github.com/michaelf-coding/FastACME/releases/tag/v2.6.1). On a clean test machine, run these commands in PowerShell from the download folder. If FastACME is already installed, [check the active settings](docs/getting-started.md#inspect-the-menu) first.
+**Windows PowerShell**
 
 ```powershell
-(Get-FileHash .\FastACME.v2.6.1.win-x64.pluggable.zip -Algorithm SHA256).Hash
-Expand-Archive .\FastACME.v2.6.1.win-x64.pluggable.zip -DestinationPath .\FastACME
-Set-Location .\FastACME
 .\wacs.exe --test --notaskscheduler
 ```
 
-Compare the hash with the matching line in `SHA256SUMS.txt`. To confirm that the archive was built by this repository's release workflow, run `gh attestation verify FastACME.v2.6.1.win-x64.pluggable.zip -R michaelf-coding/FastACME` ([release verification](docs/release-checks.md#verify-a-download)). The [download list](docs/release-checks.md#downloads) describes the other archives.
+**Linux**
 
-To build from source instead, install Git and the .NET 10 SDK and run these commands.
-
-```powershell
-git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
-Set-Location FastACME
-dotnet build src/main/wacs.csproj -c Release -r win-x64
-Set-Location src/main/bin/Release/net10.0/win-x64
-.\wacs.exe --test --notaskscheduler
+```sh
+chmod +x ./wacs
+./wacs --test --notaskscheduler
 ```
 
-Choose **M** to explore the certificate options. Press **C** at the source prompt to cancel, then **Q** to quit. Test mode selects the configured staging CA. It can still change DNS and install certificates if you complete an order.
+Confirm that the startup address points to the staging CA. Choose **M** for full options. To explore without placing an order, press **C** at the source prompt, then **Q** at the main menu.
 
-To build the client on Linux, follow [Build on Linux](docs/getting-started.md#build-on-linux).
+> [!IMPORTANT]
+> `--test` selects the configured test CA. `--notaskscheduler` skips automatic scheduling. Completing a [staging order](docs/getting-started.md#prepare-a-staging-order) can still change DNS records, install a certificate and run installation scripts.
 
-## A look at the client
+## Issue and renew a certificate
+
+Choose HTTP-01, DNS-01 or TLS-ALPN-01 for validation. For a wildcard such as `*.example.org`, use DNS-01. Test the installation on a non-production name before scheduling renewal.
 
 <table>
   <tr>
@@ -76,7 +64,7 @@ To build the client on Linux, follow [Build on Linux](docs/getting-started.md#bu
   <tr>
     <td colspan="2">
       <img src="docs/screenshots/validation-methods.png" alt="Validation method list with HTTP, DNS, TLS-ALPN and script options, including GoDaddy, Google Cloud DNS, Route 53 and acme-dns">
-      <p align="center"><b>Pick a validation method.</b> DNS providers appear once their plugins are <a href="docs/getting-started.md#add-a-dns-provider-plugin">built and placed next to the executable</a>.</p>
+      <p align="center"><b>Pick a validation method.</b> DNS providers appear once their plugins are <a href="docs/getting-started.md#add-a-dns-provider-plugin">installed next to the executable</a>.</p>
     </td>
   </tr>
   <tr>
@@ -87,13 +75,35 @@ To build the client on Linux, follow [Build on Linux](docs/getting-started.md#bu
   </tr>
 </table>
 
-The images show FastACME 2.6.1 output on Linux, rendered in a terminal frame. On Windows the menus also list IIS sources and a scheduled task in place of the cron job.
+The screenshots show the Linux menus. Windows also offers IIS sources and uses Task Scheduler in place of cron.
+
+Use **A** to inspect saved renewals and **R** to run those due. Before switching to production, [test the scheduled job](docs/renewals.md#exercise-the-scheduled-path-in-staging) under the account that will run it and check the certificate your service presents. If you are migrating from simple-acme, [review the data paths and existing schedules](DNS-01.md#moving-an-existing-renewal) first.
+
+## DNS-01 providers
+
+By default, FastACME checks that the expected TXT value is visible before submitting the challenge. It detects CNAME loops and stops if the value never appears. For external providers, [install the matching plugin](docs/getting-started.md#add-a-dns-provider-plugin) from the same release beside the pluggable client.
+
+| Provider | Packaging | Handling of challenge records |
+| --- | --- | --- |
+| acme-dns | Built in | Requires HTTPS. Keep the registration file private. |
+| Custom script | Built in | Your script creates and removes the TXT value. |
+| Amazon Route 53, Google Cloud DNS | Separate plugins | Preserve existing TXT values and TTLs. Remove only the challenge values they added. |
+| GoDaddy v3 | GoDaddy plugin | Checks the record ID and value again before deleting the record. |
+| GoDaddy legacy | GoDaddy plugin | Requires manual cleanup when another TXT value shares the name. |
+
+See [provider permissions and resolver settings](DNS-01.md#provider-requirements). Additional plugins include Azure DNS and Cloudflare.
 
 ## Report to your own collector
 
-FastACME can send a daily status report to a [FastACME-Collector](https://github.com/michaelf-coding/FastACME-Collector) that you run. A report lists certificate names, expiry dates, key types and the configured challenge methods. It is signed and encrypted. Private keys, cache passwords, DNS credentials and renewal files stay on the host. Reporting is off by default and runs separately from renewal jobs.
+[FastACME Collector](https://github.com/michaelf-coding/FastACME-Collector) shows the latest certificate inventory from each paired host. Reporting is available in FastACME 2.6 and later. It is off by default and runs separately from scheduled renewals.
 
-A host can also allow the collector to renew its certificates. You pin the collector's management key on the host, compare its fingerprint and choose what the collector may do. The only action in this version renews a certificate that the host already manages, with the plugins, scripts and credentials configured there. The collector never connects to the host. Each command is signed, travels in the reply to a request the host sends and runs at most once.
+For the `wacs` commands below, use `.\wacs.exe` in elevated PowerShell or `sudo ./wacs` on Linux from the client directory.
+
+**Reporting only.** [Pair the host](docs/collector.md#pair-a-machine) with `wacs --collector setup`. **Setup sends a signed, encrypted report immediately.** It includes names, expiry dates, key types and challenge methods. Certificate private keys and DNS credentials stay on the host. Enable the reporter service or run `wacs --collector run` for daily updates. Use `wacs --collector status` to check the last acknowledgment.
+
+**Optional remote renewal.** Run `wacs --collector manage` on the paired host, verify the management key fingerprint and allow `renew`. The collector can then request an existing renewal by ID. The host fetches signed commands in replies to its own requests and runs the renewal with the locally configured plugins, credentials and scripts. Use `wacs --collector manage --off` to return to reporting only.
+
+Read [how remote renewal works](docs/collector.md#let-the-collector-renew-certificates) before enabling it, including the changes to Linux service permissions.
 
 <table>
   <tr>
@@ -110,35 +120,13 @@ A host can also allow the collector to renew its certificates. You pin the colle
   </tr>
 </table>
 
-Reporting needs FastACME 2.6.1 or later and a collector built from the `main` branch of FastACME-Collector. **Pairing sends a report immediately.** The [reporting guide](docs/collector.md) covers a first test with an empty report, the optional Windows or Linux service and [remote renewal](docs/collector.md#let-the-collector-renew-certificates).
-
-## DNS-01 providers
-
-| Provider | Included in the default build | Cleanup |
-| --- | --- | --- |
-| acme-dns | Yes | Nothing to remove. The registration file is a credential. |
-| Amazon Route 53 | Plugin | Removes only the values it added. |
-| Google Cloud DNS | Plugin | Removes only the values it added. |
-| GoDaddy v3 (personal access token) | Plugin | Removes the record it created after rechecking its ID and value. |
-| GoDaddy legacy (API key and secret) | Plugin | Automatic when the challenge value is the only TXT value at the name. Manual otherwise. |
-| Your own script | Yes | Defined by the script. |
-
-[Provider requirements and upgrade notes](DNS-01.md) list the permissions each provider needs and the resolver policy. The repository also carries the other provider plugins inherited from simple-acme, such as Azure DNS and Cloudflare. They are unchanged in this release.
-
-## Work with an existing installation
-
-Read [the migration checklist](DNS-01.md#moving-an-existing-renewal) before pointing FastACME at existing renewals. The default client name changes where data is stored. Check the scheduled identity, credential protection and active jobs before switching over.
-
 ## Documentation
 
-| Guide | Covers |
-| --- | --- |
-| [First run on Windows](docs/getting-started.md) | Building, the menus, provider plugins and preparing a staging order |
-| [DNS-01 operations](DNS-01.md) | Provider requirements, resolver policy, stored credentials and migration |
-| [Renewals](docs/renewals.md) | Inspecting, scheduling, switching over and rolling back |
-| [Certificate reporting](docs/collector.md) | Building the client, a first test report, pairing, the reporter service, remote renewal and privacy |
-| [Troubleshooting](docs/troubleshooting.md) | Startup, permissions and DNS validation |
-| [Release verification](docs/release-checks.md) | Downloads, checksums, reproducing the build and the acceptance checks for 2.6.1 |
+- [Build on Windows](docs/getting-started.md#build-the-client) or [Linux](docs/getting-started.md#build-on-linux) with Git, the pinned submodules and the .NET 10 SDK.
+- [Release verification](docs/release-checks.md) covers downloads, checksums and reproducing the build.
+- [DNS-01 operations](DNS-01.md) and [renewals](docs/renewals.md) cover configuration, migration and rollback.
+- [Certificate reporting](docs/collector.md) includes a first test with an empty report, service setup and remote renewal.
+- [Troubleshooting](docs/troubleshooting.md) covers startup, permissions and DNS validation.
 
 ## Project
 
