@@ -171,6 +171,7 @@ namespace PKISharp.WACS.Host
                     }
                     else if (_args.Renew)
                     {
+                        taskSchedulerService.CheckInstallLocation();
                         await renewalManager.CheckRenewals(unattendedRunLevel);
                         await CloseDefault();
                     }

@@ -1,5 +1,6 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using PKISharp.WACS.Configuration.Arguments;
+using PKISharp.WACS.Configuration.Settings.Types;
 using PKISharp.WACS.Services;
 using System;
 using System.IO;
@@ -106,9 +107,19 @@ namespace PKISharp.WACS.Configuration.Settings
                 }
                 return null;
             }
+            var warnOnly = ret.Security.FolderTrust == FolderTrustMode.Warn;
+            if (warnOnly)
+            {
+                _log.Warning("Security.FolderTrust is set to Warn. Folders and files that fail the ownership and permission check are used anyway. See {link}.", FolderHelpers.Troubleshooting);
+            }
             try
             {
-                _folderHelpers.EnsureFolderExists(ret.Client.ConfigRoot, "global configuration", true, true);
+                _folderHelpers.EnsureFolderExists(ret.Client.ConfigRoot, "global configuration", true, warnOnly);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _log.Error(ex.Message);
+                return null;
             }
             catch (Exception ex)
             {
@@ -134,7 +145,7 @@ namespace PKISharp.WACS.Configuration.Settings
             var settings = LoadServerSettings(_globalSettings);
             if (settings != null)
             {
-                _folderHelpers.EnsureFolderExists(settings.Client.ConfigRoot, "global configuration", true, true);
+                _folderHelpers.EnsureFolderExists(settings.Client.ConfigRoot, "global configuration", true, settings.Security.FolderTrust == FolderTrustMode.Warn);
             }
             else
             {
@@ -145,9 +156,10 @@ namespace PKISharp.WACS.Configuration.Settings
                 OperatingSystem.IsWindows() ?
                 StringComparison.OrdinalIgnoreCase :
                 StringComparison.Ordinal;
-            _folderHelpers.EnsureFolderExists(serverConfigPath, "server configuration", true);
-            _folderHelpers.EnsureFolderExists(settings.Client.LogPath, "log", !settings.Client.LogPath.StartsWith(serverConfigPath, pathCompareMode));
-            _folderHelpers.EnsureFolderExists(settings.Cache.CachePath, "cache", !settings.Cache.CachePath.StartsWith(serverConfigPath, pathCompareMode));
+            var warnOnly = settings.Security.FolderTrust == FolderTrustMode.Warn;
+            _folderHelpers.EnsureFolderExists(serverConfigPath, "server configuration", true, warnOnly);
+            _folderHelpers.EnsureFolderExists(settings.Client.LogPath, "log", !settings.Client.LogPath.StartsWith(serverConfigPath, pathCompareMode), warnOnly);
+            _folderHelpers.EnsureFolderExists(settings.Cache.CachePath, "cache", !settings.Cache.CachePath.StartsWith(serverConfigPath, pathCompareMode), warnOnly);
             return settings;
         }
 
@@ -166,6 +178,7 @@ namespace PKISharp.WACS.Configuration.Settings
             if (settings.Exists)
             {
                 _log.Verbose("Loading {settingsFileName} from {path}", _fileName, global.Client.ConfigurationPath);
+                _folderHelpers.EnsureTrustedFile(settings, "server settings", global.Security.FolderTrust == FolderTrustMode.Warn);
                 try
                 {
                     return global.MergeTyped(Settings.Load(settings), global.BaseUri);                
@@ -210,13 +223,13 @@ namespace PKISharp.WACS.Configuration.Settings
             var settings = new FileInfo(Path.Combine(VersionService.SettingsPath, _fileName));
             if (VersionService.DotNetTool && settings.Directory?.Exists == true)
             {
-                // Installed as a tool the settings are loaded from a shared location
-                // instead of the program folder, which has to pass the owner check.
+                // Installed as a tool the settings are loaded from the shared
+                // application data folder instead of the program folder
                 try
                 {
-                    _folderHelpers.EnsureTrustedOwner(settings.Directory, "settings");
+                    _folderHelpers.EnsureFolderExists(settings.DirectoryName!, "settings", true);
                 }
-                catch (Exception ex)
+                catch (InvalidOperationException ex)
                 {
                     _log.Error(ex.Message);
                     return null;
@@ -237,16 +250,25 @@ namespace PKISharp.WACS.Configuration.Settings
                     {
                         if (!settings.Directory!.Exists)
                         {
-                            settings.Directory.Create();
+                            PathTrust.CreateProtectedDirectory(settings.Directory.FullName);
                         }
                         settingsTemplate.CopyTo(settings.FullName);
                     }
                     catch (Exception ex)
                     {
                         _log.Warning(ex, "Unable to create {settingsFileName}, falling back to defaults. Try to run with elevated permissions to fix this issue.", _fileName);
-                        return settingsTemplate;
+                        settings = settingsTemplate;
                     }
                 }
+            }
+            try
+            {
+                _folderHelpers.EnsureTrustedFile(settings, "settings");
+            }
+            catch (InvalidOperationException ex)
+            {
+                _log.Error(ex.Message);
+                return null;
             }
             return settings;
         }

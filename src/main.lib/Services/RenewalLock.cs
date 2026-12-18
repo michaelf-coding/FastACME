@@ -33,8 +33,19 @@ namespace PKISharp.WACS.Services
             {
                 try
                 {
-                    return new RenewalLock(new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite,
-                        FileShare.None, 1, FileOptions.None));
+                    var options = new FileStreamOptions
+                    {
+                        Mode = FileMode.OpenOrCreate,
+                        Access = FileAccess.ReadWrite,
+                        Share = FileShare.None,
+                        BufferSize = 1,
+                        Options = FileOptions.None
+                    };
+                    if (!OperatingSystem.IsWindows())
+                    {
+                        options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                    }
+                    return new RenewalLock(new FileStream(path, options));
                 }
                 catch (IOException ex) when (IsSharingViolation(ex))
                 {

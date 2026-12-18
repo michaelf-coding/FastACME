@@ -385,7 +385,7 @@ namespace PKISharp.WACS.Clients.Acme
         /// Save order to disk
         /// </summary>
         /// <param name="order"></param>
-        private async Task SaveOrder(AcmeOrderDetails order, string cacheKey)
+        internal async Task SaveOrder(AcmeOrderDetails order, string cacheKey)
         {
             try
             {
@@ -399,7 +399,7 @@ namespace PKISharp.WACS.Clients.Acme
                 }
                 var content = JsonSerializer.Serialize(order, AcmeClientJson.Default.AcmeOrderDetails);
                 var path = Path.Combine(_orderPath.FullName, $"{cacheKey}.{_orderFileExtension}");
-                await FileInfoExtensions.SafeWrite(path, content);
+                await FileInfoExtensions.SafeWrite(path, content, ownerOnly: true);
             }
             catch (Exception ex)
             {

@@ -13,6 +13,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         bool RenewalDisableServerSchedule { get; }
         int? RenewalMinimumValidDays { get; }
         TimeSpan StartBoundary { get; }
+        bool AllowUnprotectedInstallPath { get; }
     }
 
     internal class InheritScheduledTaskSettings(params IEnumerable<ScheduledTaskSettings?> chain) : InheritSettings<ScheduledTaskSettings>(chain), IScheduledTaskSettings
@@ -25,6 +26,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         public bool RenewalDisableServerSchedule => Get(x => x.RenewalDisableServerSchedule) ?? false;
         public int? RenewalMinimumValidDays => Get(x => x.RenewalMinimumValidDays);
         public TimeSpan StartBoundary => Get(x => x.StartBoundary) ?? TimeSpan.Zero;
+        public bool AllowUnprotectedInstallPath => Get(x => x.AllowUnprotectedInstallPath) ?? false;
     }
 
     public class ScheduledTaskSettings
@@ -88,5 +90,12 @@ namespace PKISharp.WACS.Configuration.Settings.Types
             Description = "Configures random time to wait for starting the scheduled task. This spreads the load on the servers " +
             "and thus prevents users from getting <code>TooManyRequests</code> errors.")]
         public TimeSpan? RandomDelay { get; set; }
+
+        [SettingsValue(
+            Default = "false",
+            Description = "Create or update the scheduled task or cron job when the program folder, a folder above it or the " +
+            "executable fails the ownership and permission check. By default the task is not created and an error is logged.",
+            Warning = "When set to <code>true</code> a warning is logged each time the task is created or checked.")]
+        public bool? AllowUnprotectedInstallPath { get; set; }
     }
 }

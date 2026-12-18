@@ -10,110 +10,176 @@ namespace PKISharp.WACS.Configuration.Settings
 {
     internal class FolderHelpers(ILogService log)
     {
+        internal const string Troubleshooting = "docs/troubleshooting.md";
+
         /// <summary>
-        /// Create folder if needed
+        /// Create folder if needed, or verify the ownership and permissions of
+        /// an existing folder
         /// </summary>
         /// <param name="path"></param>
         /// <param name="label"></param>
-        /// <param name="checkAcl">Remove access for regular users from the folder</param>
-        /// <param name="checkOwner">Refuse to use an existing folder in a shared location that is controlled by another account</param>
-        /// <exception cref="Exception"></exception>
-        public void EnsureFolderExists(string path, string label, bool checkAcl, bool checkOwner = false)
+        /// <param name="checkAcl">Remove read access for regular users from the folder</param>
+        /// <param name="warnOnly">Log a warning instead of stopping when the folder fails the check</param>
+        /// <exception cref="InvalidOperationException">The folder fails the check</exception>
+        /// <exception cref="Exception">The folder cannot be created</exception>
+        public void EnsureFolderExists(string path, string label, bool checkAcl, bool warnOnly = false)
         {
-            var created = false;
             var di = new DirectoryInfo(path);
-            if (di.Exists && checkOwner && IsSharedLocation(di.FullName))
-            {
-                EnsureTrustedOwner(di, label);
-            }
             if (!di.Exists)
             {
                 try
                 {
-                    di = Directory.CreateDirectory(path);
+                    PathTrust.CreateProtectedDirectory(path);
                     log.Debug($"Created {label} folder {{path}}", path);
-                    created = true;
                 }
                 catch (Exception ex)
                 {
                     throw new Exception($"Unable to create {label} {path}", ex);
                 }
+                return;
+            }
+            log.Debug($"Use existing {label} folder {{path}}", path);
+            EnsureTrusted(di, label, checkAcl, warnOnly);
+        }
+
+        /// <summary>
+        /// Verify the ownership and permissions of an existing file, and
+        /// repair the permissions when the owner is trusted
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The file fails the check</exception>
+        public void EnsureTrustedFile(FileInfo file, string label, bool warnOnly = false) =>
+            EnsureTrusted(file, label, false, warnOnly);
+
+        private void EnsureTrusted(FileSystemInfo entry, string label, bool checkAcl, bool warnOnly)
+        {
+            var kind = entry is DirectoryInfo ? "folder" : "file";
+            if (!PathTrust.OwnerIsTrusted(entry))
+            {
+                Fail($"The {label} {kind} {entry.FullName} is owned by {DescribeOwner(entry)}. " +
+                    $"See {Troubleshooting} for the accepted owners.", warnOnly);
+                return;
+            }
+            if (entry is DirectoryInfo di && OperatingSystem.IsWindows())
+            {
+                TransferOwnership(di, label);
+            }
+            var trusted = PathTrust.IsTrusted(entry);
+            var readable = checkAcl && ReadableByAllUsers(entry);
+            if (trusted && !readable)
+            {
+                return;
+            }
+            if (!trusted)
+            {
+                log.Warning("Other accounts can change {path}, restricting its permissions", entry.FullName);
             }
             else
             {
-                log.Debug($"Use existing {label} folder {{path}}", path);
+                log.Warning("All users currently have access to {path}, restricting its permissions", entry.FullName);
             }
-            if (checkAcl)
+            Exception? error = null;
+            try
             {
-                if (OperatingSystem.IsWindows())
-                {
-                    EnsureFolderAcl(di, label, created);
-                }
-                else if (OperatingSystem.IsLinux())
-                {
-                    EnsureFolderAclLinux(di, label, created);
-                }
-
+                PathTrust.Repair(entry, checkAcl);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            if (!PathTrust.IsTrusted(entry))
+            {
+                Fail($"Unable to restrict the permissions of the {label} {kind} {entry.FullName}" +
+                    $"{(error != null ? $" ({error.Message})" : "")}. See {Troubleshooting}.", warnOnly);
+            }
+            else if (error != null)
+            {
+                log.Error(error, "Unable to remove access for all users from {path}, please take this step manually.", entry.FullName);
             }
         }
 
-        /// <summary>
-        /// Test if a path is located under the folder for application data that is
-        /// shared by all users.
-        /// </summary>
-        /// <param name="path"></param>
-        /// <returns></returns>
-        internal static bool IsSharedLocation(string path)
+        private void Fail(string message, bool warnOnly)
         {
-            var shared = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolderOption.DoNotVerify);
-            if (string.IsNullOrEmpty(shared))
+            if (warnOnly)
+            {
+                log.Warning("{message} Continuing because Security.FolderTrust is set to Warn.", message);
+                return;
+            }
+            throw new InvalidOperationException(message);
+        }
+
+        private static bool ReadableByAllUsers(FileSystemInfo entry)
+        {
+            try
+            {
+                return PathTrust.ReadableByAllUsers(entry);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return false;
             }
-            var prefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(shared)) + Path.DirectorySeparatorChar;
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            return Path.GetFullPath(path).StartsWith(prefix, comparison);
+        }
+
+        private static string DescribeOwner(FileSystemInfo entry)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    return DescribeAccount(PathTrust.WindowsOwnerLookup(entry));
+                }
+                catch
+                {
+                    return "an unknown account";
+                }
+            }
+            var uid = PathTrust.OwnerId(entry.FullName);
+            return uid == null ? "an unknown account" : $"uid {uid}";
         }
 
         /// <summary>
-        /// Require that an existing folder in a shared location is owned by the
-        /// current user or by an administrative principal.
+        /// Require that an existing folder is owned by the current user or by an
+        /// administrative principal.
         /// </summary>
         /// <param name="di"></param>
         /// <param name="label"></param>
         /// <exception cref="InvalidOperationException"></exception>
         public void EnsureTrustedOwner(DirectoryInfo di, string label)
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
-            var acl = di.GetAccessControl(AccessControlSections.Owner);
-            var owner = acl.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-            using var identity = WindowsIdentity.GetCurrent();
-            if (!IsTrustedOwner(owner, identity.User))
+            if (!PathTrust.OwnerIsTrusted(di))
             {
                 throw new InvalidOperationException(
-                    $"The {label} folder {di.FullName} is owned by {DescribeAccount(owner)}, which is not the current user, " +
-                    $"SYSTEM or the Administrators group. Review its contents and change the owner, or remove the folder, " +
-                    $"before running the program again.");
+                    $"The {label} folder {di.FullName} is owned by {DescribeOwner(di)}. " +
+                    $"See {Troubleshooting} for the accepted owners.");
             }
-
-            // A folder that an administrator created without elevation is owned by
-            // the personal account. Hand it over to the Administrators group, so
-            // that scheduled runs under another administrative account accept it.
-            if (owner == identity.User && new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            if (OperatingSystem.IsWindows())
             {
-                try
+                TransferOwnership(di, label);
+            }
+        }
+
+        /// <summary>
+        /// A folder that an administrator created without elevation is owned by
+        /// the personal account. Hand it over to the Administrators group, so
+        /// that scheduled runs under another administrative account accept it.
+        /// </summary>
+        [SupportedOSPlatform("windows")]
+        private void TransferOwnership(DirectoryInfo di, string label)
+        {
+            try
+            {
+                var acl = di.GetAccessControl(AccessControlSections.Owner);
+                var owner = acl.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+                using var identity = WindowsIdentity.GetCurrent();
+                if (owner == identity.User && new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
                 {
                     acl.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
                     di.SetAccessControl(acl);
                     log.Debug($"Changed owner of {label} folder {{path}} to the Administrators group", di.FullName);
                 }
-                catch (Exception ex)
-                {
-                    log.Debug($"Unable to change owner of {label} folder {{path}}: {{message}}", di.FullName, ex.Message);
-                }
+            }
+            catch (Exception ex)
+            {
+                log.Debug($"Unable to change owner of {label} folder {{path}}: {{message}}", di.FullName, ex.Message);
             }
         }
 
@@ -125,22 +191,8 @@ namespace PKISharp.WACS.Configuration.Settings
         /// <param name="currentUser"></param>
         /// <returns></returns>
         [SupportedOSPlatform("windows")]
-        internal static bool IsTrustedOwner(SecurityIdentifier? owner, SecurityIdentifier? currentUser)
-        {
-            if (owner == null)
-            {
-                return false;
-            }
-            return owner == currentUser ||
-                owner.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
-                owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) ||
-                owner.Value == TrustedInstallerSid;
-        }
-
-        /// <summary>
-        /// NT SERVICE\TrustedInstaller, the owner of folders created by Windows setup
-        /// </summary>
-        private const string TrustedInstallerSid = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+        internal static bool IsTrustedOwner(SecurityIdentifier? owner, SecurityIdentifier? currentUser) =>
+            PathTrust.IsTrustedSid(owner, currentUser);
 
         [SupportedOSPlatform("windows")]
         private static string DescribeAccount(SecurityIdentifier? sid)
@@ -157,122 +209,6 @@ namespace PKISharp.WACS.Configuration.Settings
             {
                 return sid.Value;
             }
-        }
-
-        [SupportedOSPlatform("linux")]
-        private void EnsureFolderAclLinux(DirectoryInfo di, string label, bool created)
-        {
-            var currentMode = File.GetUnixFileMode(di.FullName);
-            if (currentMode.HasFlag(UnixFileMode.OtherRead) ||
-                currentMode.HasFlag(UnixFileMode.OtherExecute) ||
-                currentMode.HasFlag(UnixFileMode.OtherWrite))
-            {
-                if (!created)
-                {
-                    log.Warning("All users currently have access to {path}.", di.FullName);
-                    log.Warning("We will now try to limit access to improve security...", label, di.FullName);
-                }
-                var newMode = currentMode & ~(UnixFileMode.OtherRead | UnixFileMode.OtherExecute | UnixFileMode.OtherWrite);
-                log.Warning("Change file mode in {label} to {newMode}", label, newMode);
-                File.SetUnixFileMode(di.FullName, newMode);
-            }
-        }
-
-        /// <summary>
-        /// Ensure proper access rights to a folder
-        /// </summary>
-        [SupportedOSPlatform("windows")]
-        private void EnsureFolderAcl(DirectoryInfo di, string label, bool created)
-        {
-            // Test access control rules
-            var (access, inherited) = UsersHaveAccess(di);
-            if (!access)
-            {
-                return;
-            }
-
-            if (!created)
-            {
-                log.Warning("All users currently have access to {path}.", di.FullName);
-                log.Warning("We will now try to limit access to improve security...", label, di.FullName);
-            }
-            try
-            {
-                var acl = di.GetAccessControl();
-                if (inherited)
-                {
-                    // Disable access rule inheritance
-                    acl.SetAccessRuleProtection(true, true);
-                    di.SetAccessControl(acl);
-                    acl = di.GetAccessControl();
-                }
-
-                var sid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-                var rules = acl.GetAccessRules(true, true, typeof(SecurityIdentifier));
-                foreach (FileSystemAccessRule rule in rules)
-                {
-                    if (rule.IdentityReference == sid &&
-                        rule.AccessControlType == AccessControlType.Allow)
-                    {
-                        acl.RemoveAccessRule(rule);
-                    }
-                }
-                var user = WindowsIdentity.GetCurrent().User;
-                if (user != null)
-                {
-                    // Allow user access from non-privilegdes perspective 
-                    // as well.
-                    acl.AddAccessRule(
-                        new FileSystemAccessRule(
-                            user,
-                            FileSystemRights.Read | FileSystemRights.Delete | FileSystemRights.Modify,
-                            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-                            PropagationFlags.None,
-                            AccessControlType.Allow));
-                }
-                di.SetAccessControl(acl);
-                if (!created)
-                {
-                    log.Warning($"...done. You may manually add specific trusted accounts to the ACL.");
-                }          
-            }
-            catch (Exception ex)
-            {
-                if (!created)
-                {
-                    log.Error(ex, $"...failed, please take this step manually.");
-                }
-                else
-                {
-                    log.Error(ex, $"Error setting up folder ACL, please review the ACL manually.");
-                }
-
-            }
-        }
-
-        /// <summary>
-        /// Test if users have access through inherited or direct rules
-        /// </summary>
-        /// <param name="di"></param>
-        /// <returns></returns>
-        [SupportedOSPlatform("windows")]
-        private static (bool, bool) UsersHaveAccess(DirectoryInfo di)
-        {
-            var acl = di.GetAccessControl();
-            var sid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-            var rules = acl.GetAccessRules(true, true, typeof(SecurityIdentifier));
-            var hit = false;
-            var inherited = false;
-            foreach (FileSystemAccessRule rule in rules)
-            {
-                if (rule.IdentityReference == sid &&
-                    rule.AccessControlType == AccessControlType.Allow)
-                {
-                    hit = true;
-                    inherited = inherited || rule.IsInherited;
-                }
-            }
-            return (hit, inherited);
         }
     }
 }

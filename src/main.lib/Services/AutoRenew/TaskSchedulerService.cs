@@ -21,6 +21,8 @@ namespace PKISharp.WACS.Services
         private static string WorkingDirectory => Path.GetDirectoryName(VersionService.ExePath) ?? "";
         private static string ExecutingFile => Path.GetFileName(VersionService.ExePath);
 
+        private bool _installLocationChecked;
+
         private Task? ExistingTask
         {
             get
@@ -162,6 +164,38 @@ namespace PKISharp.WACS.Services
             {
                 await SetupAutoRenew(runLevel);
             }
+            else if (existingTask != null)
+            {
+                WarnForExistingTask();
+            }
+        }
+
+        public void CheckInstallLocation()
+        {
+            if (_installLocationChecked)
+            {
+                return;
+            }
+            try
+            {
+                if (ExistingTask != null)
+                {
+                    WarnForExistingTask();
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Debug("Unable to check the scheduled task: {message}", ex.Message);
+            }
+        }
+
+        private void WarnForExistingTask()
+        {
+            if (!_installLocationChecked)
+            {
+                _installLocationChecked = true;
+                InstallLocation.WarnForExistingTask(log);
+            }
         }
 
         /// <summary>
@@ -171,6 +205,10 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         public async Net.Task SetupAutoRenew(RunLevel runLevel)
         {
+            if (!await InstallLocation.VerifyForSetup(log, settings, input, runLevel))
+            {
+                return;
+            }
             using var taskService = new TaskService();
             var existingTask = ExistingTask;
             if (existingTask != null)

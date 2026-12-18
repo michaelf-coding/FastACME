@@ -124,7 +124,15 @@ namespace PKISharp.WACS.Services
         /// </summary>
         internal int Count => _allTypes.Count;
 
-        protected List<TypeDescriptor> LoadFromDisk(string path)
+        /// <summary>
+        /// Load plugins from a folder
+        /// </summary>
+        /// <param name="path"></param>
+        /// <param name="verify">Skip assemblies when the file, its folder or a folder above it up to
+        /// <paramref name="path"/> fails the ownership and permission check</param>
+        /// <param name="warnOnly">Log a warning instead of skipping assemblies that fail the check</param>
+        /// <returns></returns>
+        protected List<TypeDescriptor> LoadFromDisk(string path, bool verify = false, bool warnOnly = false)
         {
             if (string.IsNullOrEmpty(path))
             {
@@ -148,8 +156,54 @@ namespace PKISharp.WACS.Services
             } 
             else
             {
+                if (verify)
+                {
+                    dllFiles = VerifiedFiles(pluginDirectory, dllFiles, warnOnly);
+                }
                 return LoadFromDiskReal(dllFiles);
             }
+        }
+
+        /// <summary>
+        /// Filter out assemblies that fail the ownership and permission check
+        /// </summary>
+        private List<FileInfo> VerifiedFiles(DirectoryInfo root, IEnumerable<FileInfo> dllFiles, bool warnOnly)
+        {
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var folders = new Dictionary<string, bool>(comparer);
+            var rootPath = Path.TrimEndingDirectorySeparator(root.FullName);
+            bool FolderTrusted(DirectoryInfo folder)
+            {
+                if (!folders.TryGetValue(folder.FullName, out var trusted))
+                {
+                    trusted = PathTrust.IsTrusted(folder);
+                    var parent = folder.Parent;
+                    if (trusted && parent != null && !comparer.Equals(Path.TrimEndingDirectorySeparator(folder.FullName), rootPath))
+                    {
+                        trusted = FolderTrusted(parent);
+                    }
+                    folders[folder.FullName] = trusted;
+                }
+                return trusted;
+            }
+            var ret = new List<FileInfo>();
+            foreach (var file in dllFiles)
+            {
+                if (PathTrust.IsTrusted(file) && file.Directory != null && FolderTrusted(file.Directory))
+                {
+                    ret.Add(file);
+                }
+                else if (warnOnly)
+                {
+                    _log.Warning("Plugin assembly {assembly} or its folder fails the ownership and permission check. Loading it because Security.FolderTrust is set to Warn.", file.FullName);
+                    ret.Add(file);
+                }
+                else
+                {
+                    _log.Error("Skipped plugin assembly {assembly}: the file or its folder fails the ownership and permission check. See docs/troubleshooting.md.", file.FullName);
+                }
+            }
+            return ret;
         }
 
 #if !PLUGGABLE
@@ -271,7 +325,8 @@ namespace PKISharp.WACS.Services
         /// Load types from a specific path and append them to the list of known types
         /// </summary>
         /// <param name="path"></param>
-        internal void LoadFromPath(string path) => _allTypes.AddRange(LoadFromDisk(path));
+        /// <param name="warnOnly">Log a warning instead of skipping assemblies that fail the ownership and permission check</param>
+        internal void LoadFromPath(string path, bool warnOnly = false) => _allTypes.AddRange(LoadFromDisk(path, true, warnOnly));
 
         /// <summary>
         /// Wrapper around type to convince and instruct the trimmer that the

@@ -87,6 +87,11 @@ namespace PKISharp.WACS.Extensions
                     throw new InvalidOperationException($"Write to {file.FullName} failed. Please check file integrity and delete the .new version to continue.");
                 }
                 File.Replace(newFile.FullName, file.FullName, previousFile.FullName, true);
+                if (ownerOnly && !OperatingSystem.IsWindows())
+                {
+                    // An existing file is restricted on its next write
+                    File.SetUnixFileMode(file.FullName, OwnerOnlyMode);
+                }
             }
             else
             {

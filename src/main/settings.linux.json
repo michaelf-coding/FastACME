@@ -48,7 +48,8 @@
     "RenewalPercentage": 70,
     "RenewalDaysRange": null,
     "RenewalMinimumValidDays": null,
-    "RenewalDisableServerSchedule": false
+    "RenewalDisableServerSchedule": false,
+    "AllowUnprotectedInstallPath": false
   },
   "Notification": {
     "ComputerName": null,
@@ -74,7 +75,8 @@
   "Security": {
     "EncryptConfig": false,
     "FriendlyNameDateTimeStamp": true,
-    "AllowDangerousCertificateReparse": false
+    "AllowDangerousCertificateReparse": false,
+    "FolderTrust": "Enforce"
   },
   "Script": {
     "Timeout": 600,
