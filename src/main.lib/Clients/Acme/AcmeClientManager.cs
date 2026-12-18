@@ -300,12 +300,29 @@ namespace PKISharp.WACS.Clients.Acme
         }
 
         /// <summary>
+        /// Largest terms of service document that is downloaded and stored.
+        /// </summary>
+        internal const int MaxTermsOfServiceSize = 5 * 1024 * 1024;
+
+        /// <summary>
+        /// Store the terms of service as a new regular file. An existing entry
+        /// with the same name is removed first and is never written through.
+        /// </summary>
+        internal static async Task WriteTermsOfService(string path, ReadOnlyMemory<byte> content)
+        {
+            File.Delete(path);
+            await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            await file.WriteAsync(content);
+        }
+
+        /// <summary>
         /// Download the advertised terms and require explicit acceptance.
         /// </summary>
         private async Task<bool> AcceptTos(string termsUrl, RunLevel runLevel)
         {
             // ACMESharp's terms helper also returns the body of failed HTTP responses.
             using var http = await proxy.GetHttpClient(settings.Acme.ValidateServerCertificate);
+            http.MaxResponseContentBufferSize = MaxTermsOfServiceSize;
             using var response = await http.GetAsync(termsUrl);
             if (response.StatusCode != HttpStatusCode.OK)
             {
@@ -323,7 +340,7 @@ namespace PKISharp.WACS.Clients.Acme
             var filename = content.AsSpan().StartsWith("%PDF-"u8) ? "terms-of-service.pdf" : "terms-of-service.txt";
             var tosPath = Path.Combine(settings.Client.ConfigurationPath, filename);
             log.Verbose("Writing terms of service to {path}", tosPath);
-            await File.WriteAllBytesAsync(tosPath, content);
+            await WriteTermsOfService(tosPath, content);
             if (arguments.GetArguments<AccountArguments>()?.AcceptTos ?? false)
             {
                 return true;
