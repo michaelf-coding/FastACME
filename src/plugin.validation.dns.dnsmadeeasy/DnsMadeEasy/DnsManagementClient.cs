@@ -1,7 +1,8 @@
-﻿using Newtonsoft.Json;
+﻿// Modified by the FastACME project from simple-acme.
+using Newtonsoft.Json;
 using System;
-using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -11,91 +12,18 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.DnsMadeEasy
 {
-    public class DnsManagementClient : IDisposable
+    internal sealed class DnsManagementClient : IDisposable
     {
         private readonly HttpClient _httpClient;
-        private const string _uri = "https://api.dnsmadeeasy.com/";
-
-        #region Lookup Domain Id
-        public async Task<string> LookupDomainId(string domain)
-        {
-            var buildApiUrl = $"V2.0/dns/managed/name?domainname={domain}";
-
-            var response = await _httpClient.GetAsync(buildApiUrl);
-            if (response.StatusCode == HttpStatusCode.OK)
-            {
-                string json = await response.Content.ReadAsStringAsync();
-                var request = JsonConvert.DeserializeObject<DomainResponse>(json);
-
-                if (request == null || request.Id == null)
-                    throw new ArgumentNullException($"Unexpected null response for {domain}");
-
-                if (!string.Equals(request.Name, domain, StringComparison.InvariantCultureIgnoreCase))
-                    throw new InvalidDataException($"Domain returned an unexpected result requested: {domain} != {request.Name}");
-
-                return request.Id;
-            }
-            else
-            {
-                var content = await response.Content.ReadAsStringAsync();
-                throw new Exception(content);
-            }
-        }
-
-        private class DomainResponse
-        {
-            public string? Id { get; set; }
-            public string? Name { get; set; }
-            public string? Type { get; set; }
-        }
-        #endregion
-
-        #region Lookup Domain Record Id
-        public async Task<string[]> LookupDomainRecordId(string domainId, string recordName, RecordType type)
-        {
-            string recordType = type.ToString();
-            var buildApiUrl = $"V2.0/dns/managed/{domainId}/records?recordName={recordName}&type={recordType}";
-
-            var response = await _httpClient.GetAsync(buildApiUrl);
-            if (response.StatusCode == HttpStatusCode.OK)
-            {
-                string json = await response.Content.ReadAsStringAsync();
-                var request = JsonConvert.DeserializeObject<DomainResponseCollection>(json);
-
-                if (request == null || request.Data == null || request.Data.Length == 0)
-                    return [];
-
-                List<string> recordId = [];
-                foreach (var result in request.Data)
-                {
-                    if (string.Equals(result.Name, recordName, StringComparison.InvariantCultureIgnoreCase) &&
-                        string.Equals(result.Type, recordType, StringComparison.InvariantCultureIgnoreCase) &&
-                        result.Id != null)
-                    {
-                        recordId.Add(result.Id);
-                    }
-                }
-
-                return [.. recordId];
-            }
-            else
-            {
-                var content = await response.Content.ReadAsStringAsync();
-                throw new Exception(content);
-            }
-        }
-
-        private class DomainResponseCollection
-        {
-            public DomainRequest[]? Data { get; set; }
-        }
-
-        private class DomainRequest : DomainResponse {}
-        #endregion
+        private const string Managed = "V2.0/dns/managed";
+        private sealed record Domain(long Id, string Name);
+        private sealed record Record(long Id, string Name, string Type, string Value);
+        private sealed record Page(Record[] Data, int? TotalRecords, int? TotalPages);
+        internal sealed record CreatedRecord(long DomainId, long Id, string Name, string Type, string Value);
 
         public DnsManagementClient(string apiKey, string apiSecret, HttpClient client)
         {
-            client.BaseAddress = new Uri(_uri);
+            client.BaseAddress = new Uri("https://api.dnsmadeeasy.com/");
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             var currentDate = DateTime.UtcNow.ToString("r");
             client.DefaultRequestHeaders.Add("x-dnsme-apiKey", apiKey);
@@ -111,69 +39,93 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.DnsMadeEasy
             return Convert.ToHexStringLower(hash);
         }
 
-        public async Task CreateRecord(string domain, string recordName, RecordType type, string value)
+        private static void CheckStatus(HttpResponseMessage response, HttpStatusCode expected)
         {
-            string domainId = await LookupDomainId(domain);
-
-            // Ensure any existing record are deleted.
-            string[] domainRecordIds = await LookupDomainRecordId(domainId, recordName, type);
-            if (domainRecordIds.Length > 0)
+            if (response.StatusCode != expected)
             {
-                await DeleteRecord(domainId, domainRecordIds);
-            }
-
- 
-            var putData = new { name = recordName, type = type.ToString(), value, ttl = 600, gtdLocation = "DEFAULT" };
-            var serializedObject = JsonConvert.SerializeObject(putData);
-
-            //Record successfully created
-            // Wrap our JSON inside a StringContent which then can be used by the HttpClient class
-            var httpContent = new StringContent(serializedObject, Encoding.UTF8, "application/json");
-            var buildApiUrl = $"V2.0/dns/managed/{domainId}/records/";
-
-            var response = await _httpClient.PostAsync(buildApiUrl, httpContent);
-            if (response.StatusCode == HttpStatusCode.Created)
-            {
-                var content = await response.Content.ReadAsStringAsync();
-                //_logService.Information("DnsMadeEasy Created Responded with: {0}", content);
-                //_logService.Information("Waiting for 30 seconds");
-                //await Task.Delay(30000);
-            }
-            else
-            {
-                var content = await response.Content.ReadAsStringAsync();
-                throw new Exception(content);
-            }
-        }
-        public async Task DeleteRecord(string domain, string recordName, RecordType type)
-        {
-            string domainId = await LookupDomainId(domain);
-            string[] domainRecordIds = await LookupDomainRecordId(domainId, recordName, type);
-
-            await DeleteRecord(domainId, domainRecordIds);
-        }
-        public async Task DeleteRecord(string domainId, string[] domainRecordIds)
-        {
-            foreach (var domainRecordId in domainRecordIds)
-            {
-                var buildApiUrl = $"V2.0/dns/managed/{domainId}/records/{domainRecordId}";
-
-                var response = await _httpClient.DeleteAsync(buildApiUrl);
-                if (response.StatusCode == HttpStatusCode.OK)
-                {
-                    var content = await response.Content.ReadAsStringAsync();
-                }
-                else
-                {
-                    var content = await response.Content.ReadAsStringAsync();
-                    throw new Exception(content);
-                }
+                throw new HttpRequestException($"Unexpected DNS Made Easy status {(int)response.StatusCode}", null, response.StatusCode);
             }
         }
 
-        public void Dispose()
+        private async Task<long> LookupDomainId(string domain)
         {
-            _httpClient?.Dispose();
+            using var response = await _httpClient.GetAsync($"{Managed}/name?domainname={Uri.EscapeDataString(domain)}");
+            CheckStatus(response, HttpStatusCode.OK);
+            var result = JsonConvert.DeserializeObject<Domain>(await response.Content.ReadAsStringAsync());
+            if (result is not { Id: > 0 } || !string.Equals(result.Name, domain, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("Unexpected DNS Made Easy domain response");
+            }
+            return result.Id;
         }
+
+        private async Task<Record[]> GetRecords(long domainId, string name, string type)
+        {
+            var path = $"{Managed}/{domainId}/records?recordName={Uri.EscapeDataString(name)}&type={type}";
+            using var response = await _httpClient.GetAsync(path);
+            CheckStatus(response, HttpStatusCode.OK);
+            var page = JsonConvert.DeserializeObject<Page>(await response.Content.ReadAsStringAsync());
+            // A partial list cannot establish that a value or ID was absent before the POST.
+            if (page?.Data == null || page.TotalPages is > 1 or < 0 ||
+                (page.TotalRecords is int count && count != page.Data.Length) ||
+                page.Data.Any(r => r is not { Id: > 0, Value: not null } || !MatchesName(r, name, type)))
+            {
+                throw new InvalidDataException("Incomplete or unexpected DNS Made Easy record list");
+            }
+            return page.Data;
+        }
+
+        private static bool MatchesName(Record record, string name, string type) =>
+            string.Equals(record.Name, name, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(record.Type, type, StringComparison.OrdinalIgnoreCase);
+
+        private static bool MatchesValue(Record record, string value) =>
+            record.Value == value || record.Value == $"\"{value}\"";
+
+        internal async Task<CreatedRecord?> CreateRecord(string domain, string recordName, RecordType type, string value)
+        {
+            var domainId = await LookupDomainId(domain);
+            var recordType = type.ToString();
+            var existing = await GetRecords(domainId, recordName, recordType);
+            if (existing.Any(r => MatchesValue(r, value)))
+            {
+                return null;
+            }
+
+            var record = new { name = recordName, type = recordType, value, ttl = 600, gtdLocation = "DEFAULT" };
+            using var body = new StringContent(JsonConvert.SerializeObject(record), Encoding.UTF8, "application/json");
+            using var response = await _httpClient.PostAsync($"{Managed}/{domainId}/records/", body);
+            CheckStatus(response, HttpStatusCode.Created);
+            var saved = JsonConvert.DeserializeObject<Record>(await response.Content.ReadAsStringAsync());
+            if (saved is not { Id: > 0 } || existing.Any(r => r.Id == saved.Id) ||
+                !MatchesName(saved, recordName, recordType) || !MatchesValue(saved, value))
+            {
+                throw new InvalidDataException("DNS Made Easy did not confirm the new TXT record. Check the record manually.");
+            }
+            return new(domainId, saved.Id, recordName, recordType, value);
+        }
+
+        internal async Task DeleteRecord(CreatedRecord created)
+        {
+            var records = await GetRecords(created.DomainId, created.Name, created.Type);
+            var current = records.SingleOrDefault(r => r.Id == created.Id);
+            if (current == null)
+            {
+                return;
+            }
+            if (!MatchesValue(current, created.Value))
+            {
+                throw new InvalidOperationException("DNS Made Easy record changed since publication. Skipping cleanup.");
+            }
+            using var response = await _httpClient.DeleteAsync($"{Managed}/{created.DomainId}/records/{created.Id}");
+            if (response.StatusCode == HttpStatusCode.NotFound &&
+                !(await GetRecords(created.DomainId, created.Name, created.Type)).Any(r => r.Id == created.Id))
+            {
+                return;
+            }
+            CheckStatus(response, HttpStatusCode.OK);
+        }
+
+        public void Dispose() => _httpClient.Dispose();
     }
 }

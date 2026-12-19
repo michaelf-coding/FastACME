@@ -1,6 +1,6 @@
 # DNS-01 operations and upgrade notes
 
-This document covers FastACME 2.5. Test each combination of plugin, account permissions, resolver and scheduled identity against a staging CA before using it for production renewals.
+This document covers FastACME 2.8.0. Test each combination of plugin, account permissions, resolver and scheduled identity against a staging CA before using it for production renewals.
 
 ## Moving an existing renewal
 
@@ -31,6 +31,8 @@ To continue existing renewals, stop the old scheduled job and copy the old data 
 | --- | --- | --- |
 | acme-dns | Use a direct HTTPS endpoint without a query or fragment. Supply credentials separately. Fix legacy HTTP URLs before renewal. Redirects are refused. | Verify the registration and CNAME delegation. Protect the registration file as a credential. |
 | Amazon Route 53 | Include `route53:ListResourceRecordSets` and allow the required `CREATE` and `DELETE` actions for the challenge TXT names. Review policies that allow only UPSERT. | Changes compare the current set and preserve other values and the existing TTL. Unsupported routing policies are rejected. |
+| Azure DNS | Allow zone lookup and reading, writing and deleting challenge TXT sets. | Conditional updates preserve unrelated TXT values, metadata and TTL. Cleanup removes confirmed additions only. The plugin retries conflicts against the latest set. |
+| DNS Made Easy | Allow domain lookup, record listing, creation and deletion. | The plugin adds only missing values. Before deleting a record it created, it rechecks the name, type, ID and value. Avoid editing the same ID during cleanup. |
 | Google Cloud DNS | Allow reading the current TXT set, including `dns.resourceRecordSets.get`, and managing changes in the target zone. | Changes conditionally replace the exact set, preserving unrelated values. |
 | GoDaddy v3 | Use the `--godaddytoken` option with a personal access token scoped for `domains.domain:read` and `domains.dns:update`. | The plugin rechecks the returned record ID and value before deletion. Avoid concurrent edits to that same ID between the read and delete. |
 | GoDaddy legacy | Existing API key and secret deployments can add records. | The legacy API can only delete every TXT value at a name. The plugin removes the challenge record when its own value is the only one left there. Otherwise it logs a warning and the expired value must be removed manually. Avoid concurrent edits to that name during cleanup. |

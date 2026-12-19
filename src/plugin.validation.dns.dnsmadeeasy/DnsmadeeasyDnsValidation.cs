@@ -1,10 +1,12 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
 using PKISharp.WACS.Plugins.ValidationPlugins.DnsMadeEasy;
 using PKISharp.WACS.Services;
 using System;
+using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -26,6 +28,11 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         SecretServiceManager ssm,
         IProxyService proxyService) : DnsValidation<DnsMadeEasyDnsValidation, DnsManagementClient>(dnsClient, logService, settings, proxyService)
     {
+        private readonly ConcurrentDictionary<DnsValidationRecord, DnsManagementClient.CreatedRecord> _created = new();
+
+        // An unconfirmed POST may have succeeded at the delegated name.
+        protected override bool RetryAtParent => false;
+
         protected override async Task<DnsManagementClient> CreateClient(HttpClient client)
         {
             return new(
@@ -39,32 +46,30 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             try
             {
                 // Bypass cache to avoid default headers going stale over time
-                var client = await CreateClient(await _proxy.GetSensitiveHttpClient());
-                var domain = domainParser.GetRegisterableDomain(record.Authority.Domain);
-                var recordName = RelativeRecordName(domain, record.Authority.Domain);
-                await client.CreateRecord(domain, recordName, RecordType.TXT, record.Value);
+                using var client = await CreateClient(await _proxy.GetSensitiveHttpClient());
+                var name = record.Authority.Domain.TrimEnd('.').ToLowerInvariant();
+                var domain = domainParser.GetRegisterableDomain(name);
+                var created = await client.CreateRecord(domain, RelativeRecordName(domain, name), RecordType.TXT, record.Value);
+                if (created != null)
+                {
+                    _created[record] = created;
+                }
                 return true;
             }
             catch (Exception ex)
             {
-                _log.Warning(ex, $"Unable to create record at DnsMadeEasy");
+                _log.Warning(ex, "DNS Made Easy did not confirm the TXT change. Check the delegated record before retrying.");
                 return false;
             }
         }
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            try
+            if (_created.TryRemove(record, out var created))
             {
                 // Bypass cache to avoid default headers going stale over time
-                var client = await CreateClient(await _proxy.GetSensitiveHttpClient());
-                var domain = domainParser.GetRegisterableDomain(record.Authority.Domain);
-                var recordName = RelativeRecordName(domain, record.Authority.Domain);
-                await client.DeleteRecord(domain, recordName, RecordType.TXT);
-            }
-            catch (Exception ex)
-            {
-                _log.Warning(ex, $"Unable to delete record from DnsMadeEasy");
+                using var client = await CreateClient(await _proxy.GetSensitiveHttpClient());
+                await client.DeleteRecord(created);
             }
         }
     }

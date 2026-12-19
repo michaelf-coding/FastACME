@@ -433,6 +433,7 @@
       "PKISharp.WACS.Plugins.Azure.Common": {
         "type": "Project",
         "dependencies": {
+          "Azure.Core": "[1.64.0, )",
           "Azure.Identity": "[1.21.0, )",
           "Azure.ResourceManager": "[1.14.0, )",
           "wacs.lib": "[1.0.0, )"

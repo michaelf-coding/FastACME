@@ -47,6 +47,7 @@
     <ProjectReference Include="..\main.lib\wacs.lib.csproj" />
     <ProjectReference Include="..\plugin.store.keyvault\wacs.store.keyvault.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.acme\wacs.validation.dns.acme.csproj" />
+    <ProjectReference Include="..\plugin.validation.dns.azure\wacs.validation.dns.azure.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.cloudflare\wacs.validation.dns.cloudflare.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.dnsmadeeasy\wacs.validation.dns.dnsmadeeasy.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.godaddy\wacs.validation.dns.godaddy.csproj" />

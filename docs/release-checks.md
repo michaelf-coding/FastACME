@@ -1,33 +1,32 @@
-# FastACME 2.7.1 verification
+# FastACME 2.8.0 verification
 
 [FastACME](../README.md) / Release verification
 
-These examples target FastACME 2.7.1. If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. The executable is `wacs` and the expected file version for 2.7.1 is `2.7.1.0`. Follow the [upgrade checklist](getting-started.md#upgrade-an-existing-installation) before replacing an existing client.
+These examples target FastACME 2.8.0. If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. The executable is `wacs` and the expected file version for 2.8.0 is `2.8.0.0`. Follow the [upgrade checklist](getting-started.md#upgrade-an-existing-installation) before replacing an existing client.
 
 ## Downloads
 
-Each client archive contains a self-contained executable, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
+Each client archive contains a self-contained executable with .NET 10.0.16, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
 
 | Archive | Contents |
 | --- | --- |
-| `FastACME.v2.7.1.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
-| `FastACME.v2.7.1.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
-| `plugin.<type>.<name>.v2.7.1.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
-| `gnutls.v2.7.1.x64.zip` | Legacy native libraries shipped with 2.7.1. The FTP plugin uses .NET TLS and does not need this archive. |
-| `FastACME.2.7.1.nupkg` | The client as a .NET tool package. |
+| `FastACME.v2.8.0.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
+| `FastACME.v2.8.0.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
+| `plugin.<type>.<name>.v2.8.0.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
+| `FastACME.2.8.0.nupkg` | The client as a .NET tool package. |
 | `SHA256SUMS.txt` | SHA-256 checksums of every other file in the release. |
 
 `<platform>` is one of `win-x64`, `win-x86`, `win-arm64`, `linux-x64` and `linux-arm64`. Check the [Linux prerequisites](getting-started.md#linux-prerequisites) on minimal systems.
 
 ## Verify a download
 
-Download the client, any required plugins and `SHA256SUMS.txt` from the same release into a new directory. The archives are not code-signed. For 2.7.1, verify the build attestation of **each file** with [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), then check the archive digests against the verified list. Stop before extraction if any check fails.
+Download the client, any required plugins and `SHA256SUMS.txt` from the same release into a new directory. The archives are not code-signed. For 2.8.0, verify the build attestation of **each file** with [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), then check the archive digests against the verified list. Stop before extraction if any check fails.
 
 **Linux x64**
 
 ```sh
-gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME --source-ref refs/tags/v2.7.1 &&
-  gh attestation verify FastACME.v2.7.1.linux-x64.pluggable.zip -R michaelf-coding/FastACME --source-ref refs/tags/v2.7.1 &&
+gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME --source-ref refs/tags/v2.8.0 &&
+  gh attestation verify FastACME.v2.8.0.linux-x64.pluggable.zip -R michaelf-coding/FastACME --source-ref refs/tags/v2.8.0 &&
   sha256sum --check --strict --ignore-missing SHA256SUMS.txt
 ```
 
@@ -38,9 +37,9 @@ Use the exact name of the ZIP you chose. Repeat the archive attestation check fo
 Adjust the filename in `$archives` for your build and add each plugin ZIP to the list.
 
 ```powershell
-$archives = @('FastACME.v2.7.1.win-x64.pluggable.zip')
+$archives = @('FastACME.v2.8.0.win-x64.pluggable.zip')
 foreach ($file in @('SHA256SUMS.txt') + $archives) {
-    gh attestation verify $file -R michaelf-coding/FastACME --source-ref refs/tags/v2.7.1
+    gh attestation verify $file -R michaelf-coding/FastACME --source-ref refs/tags/v2.8.0
     if (-not $? -or $LASTEXITCODE -ne 0) { throw "Attestation failed for $file" }
 }
 $checksums = Get-Content -LiteralPath 'SHA256SUMS.txt' -ErrorAction Stop
@@ -57,10 +56,10 @@ The [release workflow](../.github/workflows/release.yml) builds the archives on 
 
 ## Reproduce the build
 
-Use a short directory on Windows with Git and the .NET SDK version specified in `global.json` (10.0.404 for this release). After the tag is published, clone it with its pinned submodules. An automatically generated source archive can omit submodule contents.
+Use a short directory on Windows with Git and the .NET SDK version specified in `global.json` (10.0.405 for this release). After the tag is published, clone it with its pinned submodules. An automatically generated source archive can omit submodule contents.
 
 ```powershell
-git -c core.longpaths=true clone --branch v2.7.1 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+git -c core.longpaths=true clone --branch v2.8.0 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 Set-Location FastACME
 git rev-parse HEAD
 git -c core.longpaths=true submodule status
@@ -91,7 +90,8 @@ Run these checks in your own environment before production use. Use synthetic id
 | Resolver | Exercise a valid alias, a cycle, a delegated subdomain, split TXT strings and an unavailable authoritative server. | Resolution terminates predictably and matches complete record values. Missing evidence stops submission by default. |
 | Lifecycle | Complete a test order, check the installed certificate and run a due renewal under the scheduled identity. | The intended binding serves the replacement certificate, temporary records are accounted for and exactly one scheduled job owns the renewal. |
 | Reporting | Pair a test client with a disposable collector key and an empty `--data` directory, then run `once`. Repeat in machine mode with test renewals. | `OK` on each send. The collector lists the client and its snapshot matches the test renewals. No private key, password or DNS credential appears in the report or `reporter.log`. |
-| Installation scripts | Test the [configured parameters](troubleshooting.md#scripts) with synthetic values under the intended renewal identity. | The script receives the expected values and the client records the expected exit status. |
+| Reporting key rotation | [Rotate the key](collector.md#collector-key-changes) on a test collector and send two reports. | The host learns the new key, then uses it. The collector's `status` clears the client's `previous reporting key` marker before retirement. |
+| Installation scripts | Test the [configured parameters](troubleshooting.md#scripts) under the intended renewal identity. Repeat with a nonzero script exit followed by a successful installation step. | The second run reports failure and skips removal of the previous certificate. Verify every file and binding separately. |
 | Remote renewal | On a paired test machine, allow `renew` and queue a due renewal. Request the same ID again within 10 minutes. Test forced renewal separately with two requests more than 10 minutes apart within 24 hours. | The due renewal runs once. The repeated request and second forced attempt return `rate-limited`. Verify the installed certificate independently. |
 | Windows reporter | Test a managed renewal using IIS and certificate store installation through the Windows service. | The new certificate reaches the intended store and binding. |
 | Linux reporter | With the reporter service installed, enable `renew`, check `status`, exercise a renewal, then turn management off. | The [action path](collector.md#the-reporter-service-with-management-on) is active while renewals are allowed. A request starts the separate action service. Turning management off removes the action units and keeps reporting available. |

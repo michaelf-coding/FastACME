@@ -46,12 +46,19 @@ public sealed class RenewalLockTests
         scope.Resolve<IRenewalRevoker>(), scope.Resolve<AcmeClientManager>())
     {
         public List<Renewal> Dispatched { get; } = [];
+        public bool Redirected { get; init; }
+        public Func<Renewal, Task>? OnDispatch { get; init; }
+        internal override bool IsRedirected => Redirected;
 
         internal override async Task<bool?> ProcessRenewal(Renewal renewal, RunLevel runLevel)
         {
             Dispatched.Add(renewal);
             using var other = await RenewalLock.AcquireAsync(scope.Resolve<ISettings>().Client.ConfigurationPath, TimeSpan.Zero);
             Assert.IsNull(other, "The lock was released before dispatch.");
+            if (OnDispatch != null)
+            {
+                await OnDispatch(renewal);
+            }
             return true;
         }
     }
@@ -169,6 +176,78 @@ public sealed class RenewalLockTests
         Assert.AreNotEqual(0, scope.Resolve<ExceptionHandler>().ExitCode);
         var log = (Mock.Services.LogService)scope.Resolve<ILogService>();
         Assert.Contains("Skipping selected renewal", log.ErrorMessages.Single());
+    }
+
+    private sealed class ProgressInput() : Mock.Services.InputService(["R", "Q"]), IInputService
+    {
+        public List<string> Messages { get; } = [];
+        public new void Show(string? label, string? value = null, int level = 0)
+        {
+            if (label?.StartsWith("Renewal ", StringComparison.Ordinal) == true)
+            {
+                Messages.Add($"{label} {value}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(RunLevel.Interactive, false, 1)]
+    [DataRow(RunLevel.Interactive, true, 2)]
+    [DataRow(RunLevel.Unattended, false, 2)]
+    public async Task SingleRedirectedAndUnattendedRunsOmitProgress(RunLevel mode, bool redirected, int count)
+    {
+        using var container = TestScope([]);
+        var input = new ProgressInput();
+        using var scope = container.BeginLifetimeScope(b => b.RegisterInstance(input).As<IInputService>());
+        Directory.CreateDirectory(scope.Resolve<ISettings>().Client.ConfigurationPath);
+        await scope.Resolve<IRenewalStoreBackend>().Write(Enumerable.Range(1, count).Select(i => new Renewal { Id = i.ToString() }));
+        var manager = new RecordingManager(scope) { Redirected = redirected };
+        await manager.CheckRenewals(mode, TimeSpan.Zero);
+        Assert.HasCount(count, manager.Dispatched);
+        Assert.IsEmpty(input.Messages);
+        Assert.AreEqual(0, scope.Resolve<ExceptionHandler>().ExitCode);
+    }
+
+    [TestMethod]
+    public async Task InteractiveProgressUsesSelectionOrderAndRefreshesAfterFailedSave()
+    {
+        using var container = TestScope([]);
+        var input = new ProgressInput();
+        using var scope = container.BeginLifetimeScope(b => b.RegisterInstance(input).As<IInputService>());
+        var directory = Directory.CreateDirectory(scope.Resolve<ISettings>().Client.ConfigurationPath);
+        var backend = scope.Resolve<IRenewalStoreBackend>();
+        await backend.Write([
+            new() { Id = "1", LastFriendlyName = "B" },
+            new() { Id = "2", LastFriendlyName = "A" },
+            new() { Id = "3", LastFriendlyName = "C" },
+            new() { Id = "4", LastFriendlyName = "D" }]);
+        var manager = new RecordingManager(scope)
+        {
+            OnDispatch = async renewal =>
+            {
+                if (renewal.Id == "2")
+                {
+                    await backend.Write([new() { Id = "1", LastFriendlyName = "refreshed" }]);
+                    throw new RenewalPersistenceException("2", new IOException("Write failed"));
+                }
+            }
+        };
+
+        Task run;
+        using (var held = await RenewalLock.AcquireAsync(directory.FullName, TimeSpan.Zero))
+        {
+            Assert.IsNotNull(held);
+            run = manager.ManageRenewals(TimeSpan.FromSeconds(10));
+            Assert.IsFalse(run.IsCompleted);
+            await backend.Write([
+                new() { Id = "1", LastFriendlyName = "B" },
+                new() { Id = "2", LastFriendlyName = "updated" },
+                new() { Id = "3", LastFriendlyName = "C" }]);
+        }
+        await run;
+        CollectionAssert.AreEqual(new[] { "2", "1" }, manager.Dispatched.Select(r => r.Id).ToList());
+        CollectionAssert.AreEqual(new[] { "Renewal 1/3 updated", "Renewal 2/2 refreshed" }, input.Messages);
+        Assert.AreNotEqual(0, scope.Resolve<ExceptionHandler>().ExitCode);
     }
 
     [TestMethod]

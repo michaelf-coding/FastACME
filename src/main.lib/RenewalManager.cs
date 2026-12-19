@@ -1,4 +1,5 @@
-﻿using Autofac;
+﻿// Modified by the FastACME project from simple-acme.
+using Autofac;
 using Autofac.Core;
 using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.Clients.IIS;
@@ -53,7 +54,7 @@ namespace PKISharp.WACS
         /// Renewal management mode
         /// </summary>
         /// <returns></returns>
-        internal async Task ManageRenewals(TimeSpan? lockWait = null)
+        internal async Task ManageRenewals(TimeSpan? lockWait = null, RunLevel runLevel = RunLevel.Interactive)
         {
             IEnumerable<Renewal> originalSelection = (await renewalStore.List()).OrderBy(x => x.LastFriendlyName);
             var selectedRenewals = originalSelection;
@@ -122,7 +123,7 @@ namespace PKISharp.WACS
                 }
                 options.Add(
                     Choice.Create(
-                        async () => { quit = true; await EditRenewal(selectedRenewals.First(), lockWait); },
+                        async () => { quit = true; await EditRenewal(selectedRenewals.First(), runLevel, lockWait); },
                         "Edit renewal", Shortcuts.E.ToString(), state: editState));
                 if (selectedRenewals.Count() > 1)
                 {
@@ -182,15 +183,15 @@ namespace PKISharp.WACS
                         $"Show command line for {selectionLabel}", Shortcuts.L.ToString(),
                         state: noneState));
                 options.Add(
-                    Choice.Create(() => Run(RunLevel.Interactive),
+                    Choice.Create(() => Run(runLevel),
                         $"Run {selectionLabel}", Shortcuts.R.ToString(), state: noneState));
                 options.Add(
-                    Choice.Create(() => Run(RunLevel.Interactive | RunLevel.Force),
+                    Choice.Create(() => Run(runLevel | RunLevel.Force),
                         $"Run {selectionLabel} (force)", Shortcuts.S.ToString(), state: noneState));
                 if (settings.Cache.ReuseDays > 0)
                 {
                     options.Add(
-                        Choice.Create(() => Run(RunLevel.Interactive | RunLevel.Force | RunLevel.NoCache),
+                        Choice.Create(() => Run(runLevel | RunLevel.Force | RunLevel.NoCache),
                         $"Run {selectionLabel} (force, no cache)", Shortcuts.T.ToString(), state: noneState));
                 }
                 options.Add(
@@ -270,22 +271,30 @@ namespace PKISharp.WACS
                 renewalStore.InvalidateCache();
                 var current = await renewalStore.List();
                 originalSelection = current.OrderBy(r => r.LastFriendlyName);
-                var byId = current.ToLookup(r => r.Id, StringComparer.Ordinal);
-                var selected = new List<Renewal>();
-                foreach (var id in selectedIds)
-                {
-                    var matches = byId[id];
-                    if (matches.Count() != 1)
-                    {
-                        log.Error("Skipping selected renewal {id} because it is missing or ambiguous.", id);
-                        exceptionHandler.HandleException();
-                        continue;
-                    }
-                    selected.Add(matches.Single());
-                }
+                var selected = ResolveSelection(selectedIds, current);
                 selectedRenewals = selected;
-                await action(selected);
+                if (selected.Count > 0)
+                {
+                    await action(selected);
+                }
             }
+        }
+
+        private List<Renewal> ResolveSelection(IEnumerable<string> ids, List<Renewal> current)
+        {
+            var byId = current.ToLookup(r => r.Id, StringComparer.Ordinal);
+            var selected = new List<Renewal>();
+            foreach (var id in ids)
+            {
+                var matches = byId[id];
+                if (matches.Count() != 1)
+                {
+                    exceptionHandler.HandleException(message: $"Skipping selected renewal {id} because it is missing or ambiguous.");
+                    continue;
+                }
+                selected.Add(matches.Single());
+            }
+            return selected;
         }
 
         /// <summary>
@@ -520,7 +529,7 @@ namespace PKISharp.WACS
                 renewals = await renewalStore.FindByArguments(args.Id, args.FriendlyName);
                 if (!renewals.Any())
                 {
-                    log.Error("No renewals found that match the filter parameters --id and/or --friendlyname.");
+                    exceptionHandler.HandleException(message: "No renewals found that match the filter parameters --id and/or --friendlyname.");
                 }
             }
             else
@@ -545,18 +554,22 @@ namespace PKISharp.WACS
             }
         }
 
+        internal virtual bool IsRedirected => Console.IsInputRedirected || Console.IsOutputRedirected;
+
         // A failed write discards the snapshot. Resolve the rest of this batch from
         // disk and tell the interactive menu to discard its stale objects as well.
         private async Task<bool> ProcessBatch(IEnumerable<Renewal> renewals, RunLevel runLevel)
         {
-            Dictionary<string, Renewal>? refreshed = null;
-            foreach (var selected in renewals)
+            var refreshed = false;
+            var pending = new Queue<Renewal>(renewals);
+            var progress = runLevel.HasFlag(RunLevel.Interactive) && !IsRedirected && pending.Count > 1;
+            var index = 0;
+            while (pending.TryDequeue(out var renewal))
             {
-                var renewal = selected;
-                if (refreshed != null && !refreshed.TryGetValue(selected.Id, out renewal))
+                if (progress)
                 {
-                    exceptionHandler.HandleException(message: $"Skipping unavailable renewal {selected.Id}.");
-                    continue;
+                    index++;
+                    input.Show($"Renewal {index}/{index + pending.Count}", renewal.LastFriendlyName ?? renewal.Id);
                 }
                 try
                 {
@@ -567,14 +580,15 @@ namespace PKISharp.WACS
                 }
                 catch (RenewalPersistenceException)
                 {
-                    refreshed = (await renewalStore.List()).ToDictionary(r => r.Id, StringComparer.Ordinal);
+                    refreshed = true;
+                    pending = new Queue<Renewal>(ResolveSelection(pending.Select(r => r.Id), await renewalStore.List()));
                 }
                 catch (Exception ex)
                 {
                     exceptionHandler.HandleException(ex, "Unhandled error processing renewal");
                 }
             }
-            return refreshed != null;
+            return refreshed;
         }
 
         /// <summary>
@@ -694,7 +708,7 @@ namespace PKISharp.WACS
         /// <summary>
         /// "Edit" renewal
         /// </summary>
-        private async Task EditRenewal(Renewal renewal, TimeSpan? lockWait)
+        private async Task EditRenewal(Renewal renewal, RunLevel runLevel, TimeSpan? lockWait)
         {
             var certProfileCount = (await acmeClient.GetMetaData())?.Profiles?.Keys.Count;
             var options = new List<Choice<Steps>>
@@ -716,7 +730,7 @@ namespace PKISharp.WACS
             var chosen = await input.ChooseFromMenu("Which step do you want to edit?", options);
             if (chosen != Steps.None)
             {
-                await renewalCreator.SetupRenewal(RunLevel.Interactive | RunLevel.Advanced | RunLevel.Force | RunLevel.NoTaskScheduler, chosen, renewal, lockWait);
+                await renewalCreator.SetupRenewal(runLevel | RunLevel.Advanced | RunLevel.Force | RunLevel.NoTaskScheduler, chosen, renewal, lockWait);
             }
         }
     }

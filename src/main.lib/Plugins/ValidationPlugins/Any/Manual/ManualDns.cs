@@ -1,5 +1,9 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Authorizations;
+using PKISharp.WACS.Clients.DNS;
+using PKISharp.WACS.Context;
 using PKISharp.WACS.Services;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -11,6 +15,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         IInputService input,
         ISettings settings) : DnsValidation<Manual>(dnsClient, log, settings)
     {
+        private DnsValidationRecord? _confirmed;
+
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
             input.CreateSpace();
@@ -21,10 +27,16 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
             input.Show("Note", "Some DNS managers add quotes automatically. A single set is needed.");
             if (!await input.Wait("Please press <Enter> after you've created and verified the record"))
             {
-                _log.Warning("User aborted");
-                return false;
+                throw new OperationCanceledException("Record creation canceled.");
             }
+            _confirmed = record;
+            return true;
+        }
 
+        public override async Task<bool> PrepareChallenge(ValidationContext context, Dns01ChallengeValidationDetails challenge)
+        {
+            // Register the confirmed record for cleanup before offering retry or abort.
+            await base.PrepareChallenge(context, challenge);
             if (!_settings.Validation.Dns.PreValidation.Enabled)
             {
                 return true;
@@ -33,7 +45,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
             // Pre-pre-validate, allowing the manual user to correct mistakes
             while (true)
             {
-                if (await PreValidate(record))
+                if (await PreValidate(_confirmed!))
                 {
                     return true;
                 }
@@ -56,15 +68,17 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
             }
         }
 
-        public override Task DeleteRecord(DnsValidationRecord record)
+        public override async Task DeleteRecord(DnsValidationRecord record)
         {
             input.CreateSpace();
             input.Show("Domain", record.Context.Identifier);
             input.Show("Record", record.Authority.Domain);
             input.Show("Type", "TXT");
             input.Show("Content", $"\"{record.Value}\"");
-            input.Wait("Please press <Enter> after you've deleted the record");
-            return Task.CompletedTask;
+            if (!await input.Wait("Please press <Enter> after you've deleted the record"))
+            {
+                throw new OperationCanceledException("Record removal was not confirmed.");
+            }
         }
     }
 }

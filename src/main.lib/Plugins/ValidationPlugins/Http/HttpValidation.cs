@@ -73,6 +73,14 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         /// </summary>
         public async override Task<bool> PrepareChallenge(ValidationContext context, Http01ChallengeValidationDetails challenge)
         {
+            await PrepareFiles(context, challenge);
+            // The local result is advisory for automated validations.
+            await CheckResponse(challenge);
+            return true;
+        }
+
+        private protected async Task PrepareFiles(ValidationContext context, Http01ChallengeValidationDetails challenge)
+        {
             // Should always have a value, confirmed by RenewalExecutor
             // check only to satifiy the compiler
             if (context.TargetPart != null)
@@ -82,19 +90,22 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
             await WriteAuthorizationFile(challenge);
             await WriteWebConfig();
             await TestChallenge(challenge);
+        }
 
-            string? foundValue = null;
+        private protected async Task<bool> CheckResponse(Http01ChallengeValidationDetails challenge)
+        {
             try
             {
                 var value = await WarmupSite(challenge);
                 if (Equals(value, challenge.HttpResourceValue))
                 {
                     log.Information("Preliminary validation looks good, but the ACME server will be more thorough");
+                    return true;
                 }
                 else
                 {
                     log.Warning("Preliminary validation failed, the server answered '{value}' instead of '{expected}'. The ACME server might have a different perspective",
-                        foundValue ?? "(null)",
+                        value,
                         challenge.HttpResourceValue);
                 }
             }
@@ -106,7 +117,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
             {
                 log.Error(ex, "Preliminary validation failed");
             }
-            return true;
+            return false;
         }
 
         /// <summary>
@@ -125,7 +136,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         private async Task<string> WarmupSite(Http01ChallengeValidationDetails challenge)
         {
             using var client = await _proxy.GetHttpClient(false);
-            var response = await client.GetAsync(challenge.HttpResourceUrl);
+            using var response = await client.GetAsync(challenge.HttpResourceUrl);
+            response.EnsureSuccessStatusCode();
             return await response.Content.ReadAsStringAsync();
         }
 
@@ -293,48 +305,56 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         protected virtual void Refresh(TargetPart targetPart) { }
 
         /// <summary>
-        /// Dispose
+        /// Attempt every deletion once, including files prepared before a later failure.
         /// </summary>
         public override async Task CleanUp()
         {
-            try
+            var failures = new List<Exception>();
+            var folders = new List<string>();
+            var written = _filesWritten.ToArray();
+            _filesWritten.Clear();
+            foreach (var file in written)
             {
-                if (_path != null)
+                try
                 {
-                    var folders = new List<string>();
-                    var written = new List<string>(_filesWritten);
-                    foreach (var file in written)
+                    await DeleteFile(file);
+                    var folder = file[..file.LastIndexOf(PathSeparator)];
+                    if (!folders.Contains(folder))
                     {
-                        log.Debug("Deleting files");
-                        await DeleteFile(file);
-                        _filesWritten.Remove(file);
-                        var folder = file[..file.LastIndexOf(PathSeparator)];
-                        if (!folders.Contains(folder))
-                        {
-                            folders.Add(folder);
-                        }
+                        folders.Add(folder);
                     }
-                    if (_settings.Validation.Http.CleanupFolders)
+                }
+                catch (Exception ex)
+                {
+                    log.Warning(ex, "Error deleting validation file {path}", file);
+                    failures.Add(ex);
+                }
+            }
+            if (folders.Count > 0 && _settings.Validation.Http.CleanupFolders)
+            {
+                foreach (var folder in folders)
+                {
+                    try
                     {
-                        log.Debug("Deleting empty folders");
-                        foreach (var folder in folders)
+                        if (await DeleteFolderIfEmpty(folder))
                         {
-                            if (await DeleteFolderIfEmpty(folder))
+                            var idx = folder.LastIndexOf(PathSeparator);
+                            if (idx >= 0)
                             {
-                                var idx = folder.LastIndexOf(PathSeparator);
-                                if (idx >= 0)
-                                {
-                                    var parent = folder[..folder.LastIndexOf(PathSeparator)];
-                                    await DeleteFolderIfEmpty(parent);
-                                }
+                                await DeleteFolderIfEmpty(folder[..idx]);
                             }
                         }
                     }
+                    catch (Exception ex)
+                    {
+                        log.Warning(ex, "Error deleting empty validation folders under {path}", folder);
+                        failures.Add(ex);
+                    }
                 }
             }
-            catch (Exception ex)
+            if (failures.Count > 0)
             {
-                log.Warning(ex, "Error occurred while deleting folder structure");
+                throw new AggregateException("HTTP cleanup was incomplete. Check the affected files and folders.", failures);
             }
         }
     }

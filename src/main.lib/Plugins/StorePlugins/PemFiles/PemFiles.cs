@@ -155,14 +155,11 @@ namespace PKISharp.WACS.Plugins.StorePlugins
                                 throw new InvalidOperationException($"Unsupported format: {_format}");
                             }
                     }
-                    if (!string.IsNullOrEmpty(pkPem))
+                    if (string.IsNullOrEmpty(pkPem))
                     {
-                        await FileInfoExtensions.SafeWrite(Path.Combine(_path, $"{name}-key.pem"), pkPem, ownerOnly: true);
+                        throw new InvalidOperationException("Failed to generate PEM for private key");
                     }
-                    else
-                    {
-                        _log.Error("Failed to generate PEM for private key");
-                    }
+                    await FileInfoExtensions.SafeWrite(Path.Combine(_path, $"{name}-key.pem"), pkPem, ownerOnly: true);
                 }
                 else
                 {
@@ -176,7 +173,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
             catch (Exception ex)
             {
                 _log.Error(ex, "Error exporting .pem files to folder");
-                return null;
+                throw;
             }
         }
 

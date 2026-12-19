@@ -1,3 +1,4 @@
+// Modified by the FastACME project from simple-acme.
 using PKISharp.WACS.Clients.IIS;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
@@ -125,6 +126,7 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
             }
             bindingFlags &= SSLFlags.OptionalFlags;
 
+            var failed = false;
             foreach (var part in target.Parts)
             {
                 var httpIdentifiers = part.Identifiers.OfType<DnsIdentifier>();
@@ -158,7 +160,7 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
                             bindingOptions = bindingOptions.
                                 WithSiteId(part.SiteId.Value);
                         }
-                        iisClient.UpdateHttpSite(httpIdentifiers, bindingOptions, oldCertificate?.GetHash(), newCertificate.SanNames);
+                        failed |= iisClient.UpdateHttpSite(httpIdentifiers, bindingOptions, oldCertificate?.GetHash(), newCertificate.SanNames).Failed;
                         if (certificateStore) 
                         {
                             iisClient.UpdateFtpSite(0, certificateStoreName, newCertificate, oldCertificate);
@@ -167,15 +169,16 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
                     case IISSiteType.Ftp:
                         // Update FTP site
                         iisClient.UpdateFtpSite(part.SiteId!.Value, certificateStoreName, newCertificate, oldCertificate);
-                        iisClient.UpdateHttpSite(httpIdentifiers, bindingOptions, oldCertificate?.GetHash(), newCertificate.SanNames);
+                        failed |= iisClient.UpdateHttpSite(httpIdentifiers, bindingOptions, oldCertificate?.GetHash(), newCertificate.SanNames).Failed;
                         break;
                     default:
                         log.Error("Unknown site type");
+                        failed = true;
                         break;
                 }
             }
             
-            return Task.FromResult(true);
+            return Task.FromResult(!failed);
         }
     }
 }

@@ -62,7 +62,7 @@ namespace PKISharp.WACS.Host
                     color: due == 0 ? null : ConsoleColor.Yellow,
                     state: total == 0 ? State.DisabledState("No renewals have been created yet.") : State.EnabledState()),
                 Choice.Create(
-                    () => renewalManager.ManageRenewals(),
+                    () => renewalManager.ManageRenewals(runLevel: runLevel),
                     $"Manage renewals ({total} total{(error == 0 ? "" : $", {error} in error")})", "A",
                     color: error == 0 ? null : ConsoleColor.Red,
                     state: total == 0 ? State.DisabledState("No renewals have been created yet.") : State.EnabledState()),

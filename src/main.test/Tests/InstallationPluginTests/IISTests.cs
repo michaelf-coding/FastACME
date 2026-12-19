@@ -1,3 +1,4 @@
+// Modified by the FastACME project from simple-acme.
 using Autofac;
 using Autofac.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -271,6 +272,33 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             var httpsBinding = site.Bindings.FirstOrDefault(b => b.Protocol == "https" && b.Host == HostName.Parse("test.example.com"));
             Assert.IsNotNull(httpsBinding);
             Assert.AreEqual(SSLFlags.Sni | SSLFlags.DisableHTTP2, httpsBinding.SSLFlags);
+        }
+
+        [TestMethod]
+        public async Task FailedBindingFailsInstallationButLaterBindingsAreAttempted()
+        {
+            var client = new FailingIISClient(log);
+            var first = new DnsIdentifier("test.example.com");
+            var second = new DnsIdentifier("alt.example.com");
+            var target = new Target(first)
+            {
+                Parts = { new TargetPart([first, second]) { SiteId = 1, SiteType = IISSiteType.Web } }
+            };
+            IInstallationPlugin installer = new IIS(new IISOptions(), client, new MockSettingsService(), log, target);
+            var stores = new Dictionary<Type, StoreInfo> { [typeof(CertificateStore)] = new() { Path = "WebHosting" } };
+
+            var result = await installer.Install(stores, new MockCertificateInfo([1], [first, second]), null);
+
+            Assert.IsTrue(client.GetSite(1).Bindings.Any(b => b.Secure && b.Host == second.Host));
+            Assert.IsFalse(result);
+        }
+
+        private sealed class FailingIISClient(ILogService log) : MockIISClient(log), IIISClient<MockSite, MockBinding>
+        {
+            IIISBinding IIISClient<MockSite, MockBinding>.AddBinding(MockSite site, BindingOptions options) =>
+                options.Host == HostName.Parse("test.example.com")
+                    ? throw new InvalidOperationException("Binding rejected")
+                    : AddBinding(site, options);
         }
 
         private sealed class MockCertificateInfo(byte[] hash, IEnumerable<Identifier> sanNames) : ICertificateInfo

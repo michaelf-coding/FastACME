@@ -86,6 +86,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
             catch (Exception ex)
             {
                 _log.Error(ex, "Error copying certificate to p7b path");
+                throw;
             }
             return new StoreInfo()
             {

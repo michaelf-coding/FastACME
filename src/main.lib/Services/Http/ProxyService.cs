@@ -49,7 +49,7 @@ namespace PKISharp.WACS.Services
             };
 
         public async Task<HttpMessageHandler> GetHttpMessageHandler() => await GetHttpMessageHandler(true);
-        internal async Task<HttpMessageHandler> GetHttpMessageHandler(bool checkSsl, bool sensitive = false)
+        internal virtual async Task<HttpMessageHandler> GetHttpMessageHandler(bool checkSsl, bool sensitive = false)
         {
             var logger = new RequestLogger(log);
             var handler = default(HttpMessageHandler);
@@ -102,7 +102,10 @@ namespace PKISharp.WACS.Services
 
         public Task<HttpClient> GetHttpsOnlyHttpClient(bool checkSsl = true) => CreateClient(checkSsl, sensitive: false, httpsOnly: true);
 
-        private async Task<HttpClient> CreateClient(bool checkSsl, bool sensitive, bool httpsOnly = false)
+        Task<HttpClient> IProxyService.GetAcmeHttpClient(bool checkSsl, bool httpsOnly) =>
+            CreateClient(checkSsl, sensitive: false, httpsOnly, acme: true);
+
+        private async Task<HttpClient> CreateClient(bool checkSsl, bool sensitive, bool httpsOnly = false, bool acme = false)
         {
             var httpClientHandler = await GetHttpMessageHandler(checkSsl, sensitive);
             if (sensitive)
@@ -112,6 +115,10 @@ namespace PKISharp.WACS.Services
             if (httpsOnly)
             {
                 httpClientHandler = new HttpsOnlyHandler(httpClientHandler);
+            }
+            if (acme)
+            {
+                httpClientHandler = new AcmeLocationHandler(httpClientHandler);
             }
             var httpClient = new HttpClient(httpClientHandler)
             {

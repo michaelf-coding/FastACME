@@ -18,6 +18,8 @@ namespace PKISharp.WACS.Services
         Task<HttpMessageHandler> GetSensitiveHttpMessageHandler() => throw new System.NotSupportedException();
         /// <summary>Same as <see cref="GetHttpClient"/>, but every request that does not use https is refused.</summary>
         Task<HttpClient> GetHttpsOnlyHttpClient(bool checkSsl = true) => throw new System.NotSupportedException();
+        internal Task<HttpClient> GetAcmeHttpClient(bool checkSsl, bool httpsOnly) =>
+            httpsOnly ? GetHttpsOnlyHttpClient(checkSsl) : GetHttpClient(checkSsl);
         Task<IWebProxy?> GetWebProxy();
         void Disable();
     }

@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.Services;
 using System;
@@ -149,10 +150,9 @@ namespace PKISharp.WACS.Clients.IIS
                     catch (Exception ex)
                     {
                         log.Error(ex, "Error creating binding {host}", current);
+                        ctx.Failed = true;
 
-                        // Prevent infinite retry loop, we just skip the domain when
-                        // an error happens creating a new binding for it. User can
-                        // always change/add the bindings manually after all.
+                        // Skip the failed name so the loop can attempt the remaining bindings.
                         matchedBindings.Add((targetSite, new DummyBinding(current)));
                     }
                 }

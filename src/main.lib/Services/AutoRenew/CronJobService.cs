@@ -75,13 +75,14 @@ cd {(Path.GetDirectoryName(VersionService.ExePath) ?? ".").ShellQuote()}
         {
             if (!Environment.IsPrivilegedProcess)
             {
+                if (runLevel.HasFlag(RunLevel.ForceTaskScheduler))
+                {
+                    throw new UnauthorizedAccessException("Run as a superuser to configure the cron job.");
+                }
                 log.Warning("Unable to configure cronjob, not running a superuser.");
                 return;
             }
-            if (!await InstallLocation.VerifyForSetup(log, settings, null, runLevel))
-            {
-                return;
-            }
+            await InstallLocation.VerifyForSetup(log, settings, null, runLevel);
             var bytes = new UTF8Encoding(true).GetBytes(CronScriptTemplate.Trim().Replace("\r", Environment.NewLine));
             using var fileStream = CronFile.Open(FileMode.Create, FileAccess.ReadWrite, FileShare.None);
             await fileStream.WriteAsync(bytes);

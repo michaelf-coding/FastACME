@@ -1,6 +1,8 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using ACMESharp.Protocol;
 using ACMESharp.Protocol.Resources;
+using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Pkcs;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Context;
 using PKISharp.WACS.DomainObjects;
@@ -8,6 +10,7 @@ using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -36,7 +39,7 @@ namespace PKISharp.WACS.Clients.Acme
         /// <param name="renewal"></param>
         /// <param name="target"></param>
         /// <returns></returns>
-        private static string CacheKey(Order order, OrderParameters orderParameters, string accountId)
+        private static string CacheKey(Order order, OrderParameters orderParameters, string accountId, bool replaceCertificate)
         {
             // Check if we can reuse a cached order based on currently
             // active set of parameters and shape of 
@@ -53,6 +56,12 @@ namespace PKISharp.WACS.Clients.Acme
                 cacheKeyBuilder.Append(JsonSerializer.Serialize(order.Renewal.CsrPluginOptions, WacsJson.Insensitive.CsrPluginOptions)) :
                 cacheKeyBuilder.Append('-');
             cacheKeyBuilder.Append(order.KeyPath);
+            // A replacement may itself be interrupted and resumed. Keep it separate
+            // from the original issuance without deactivating valid authorizations.
+            if (replaceCertificate && orderParameters.Replaces != null)
+            {
+                cacheKeyBuilder.Append("|replaces:").Append(orderParameters.Replaces.Thumbprint);
+            }
             return cacheKeyBuilder.ToString().SHA1();
         }
 
@@ -62,12 +71,12 @@ namespace PKISharp.WACS.Clients.Acme
         /// <param name="renewal"></param>
         /// <param name="target"></param>
         /// <returns></returns>
-        public async Task<AcmeOrderDetails?> GetOrCreate(Order order, AcmeClient client, ICertificateInfo? replaces, RunLevel runLevel)
+        public async Task<AcmeOrderDetails?> GetOrCreate(Order order, AcmeClient client, ICertificateInfo? replaces, RunLevel runLevel, bool replaceCertificate = false)
         {
             var orderParameters = CreateParameters(client);
             orderParameters.Replaces = replaces;
 
-            var cacheKey = CacheKey(order, orderParameters, client.Account.Details.Kid);
+            var cacheKey = CacheKey(order, orderParameters, client.Account.Details.Kid, replaceCertificate);
             if (settings.Cache.ReuseDays > 0)
             {
                 // Above conditional not only prevents us from reading a cached
@@ -81,21 +90,39 @@ namespace PKISharp.WACS.Clients.Acme
                 var orderDetails = await GetFromCache(cacheKey, client, runLevel);
                 if (orderDetails != null)
                 {
-                    var keyFile = new FileInfo(order.KeyPath);
-                    if (keyFile.Exists)
+                    if (File.Exists(order.KeyPath) &&
+                        (orderDetails.Payload.Status == AcmeClient.OrderReady || MatchesRequest(order)))
                     {
                         log.Warning("Using cache. To force a new order within {days} days, run with --{switch}. Beware that you might run into rate limits.", 
                             settings.Cache.ReuseDays, 
                             nameof(MainArguments.NoCache).ToLowerInvariant());
                         return orderDetails;
                     }
-                    else
-                    {
-                        log.Debug("Cached order available but not used.");
-                    }
+                    log.Debug("Discarding cached order without a matching private key.");
+                    DeleteFromCache(cacheKey);
                 }
             }
             return await CreateOrder(cacheKey, client, orderParameters, order.Target);
+        }
+
+        // Finalized orders already have a CSR. A key at the expected path
+        // might have been replaced since submission, or may be unreadable.
+        private bool MatchesRequest(Order order)
+        {
+            try
+            {
+                var key = psFactory.Parse(File.ReadAllText(order.KeyPath!));
+                if (key.Error || key.Value == null) { return false; }
+                var pair = PemService.ParsePem<AsymmetricCipherKeyPair>(key.Value);
+                var csr = PemService.ParsePem<Pkcs10CertificationRequest>(
+                    File.ReadAllText(CacheService.CsrPath(settings, order)));
+                return pair != null && csr != null && pair.Public.Equals(csr.GetPublicKey());
+            }
+            catch (Exception ex)
+            {
+                log.Warning(ex, "Unable to match the cached order key to its request.");
+                return false;
+            }
         }
 
         /// <summary>
@@ -225,18 +252,21 @@ namespace PKISharp.WACS.Clients.Acme
                 return null;
             }
 
-            if (existingOrder.Payload.Status != AcmeClient.OrderValid &&
-                existingOrder.Payload.Status != AcmeClient.OrderReady)
+            var payload = existingOrder.Payload;
+            if (payload.Status is not (AcmeClient.OrderValid or AcmeClient.OrderReady or AcmeClient.OrderProcessing) ||
+                Expired(payload.Expires) || Expired(payload.NotAfter))
             {
-                log.Debug("Cached order has status {status}, discarding", existingOrder.Payload.Status);
+                log.Debug("Discarding expired or unusable order with status {status}", payload.Status);
                 DeleteFromCache(cacheKey);
                 return null;
             }
-            
-            // Make sure that the CsrBytes and PrivateKey are available
-            // for this order
+
             return existingOrder;
         }
+
+        private static bool Expired(string? value) =>
+            DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var expiry) &&
+            expiry <= DateTimeOffset.UtcNow;
 
         /// <summary>
         /// Update order details from the server
@@ -379,7 +409,7 @@ namespace PKISharp.WACS.Clients.Acme
         /// Test if a cached order file is still usable
         /// </summary>
         /// <returns></returns>
-        private bool IsValid(FileInfo order) => order.LastWriteTime > DateTime.Now.AddDays(settings.Cache.ReuseDays * -1);
+        private bool IsValid(FileInfo order) => order.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-settings.Cache.ReuseDays);
 
         /// <summary>
         /// Save order to disk
@@ -412,6 +442,10 @@ namespace PKISharp.WACS.Clients.Acme
         /// </summary>
         public async Task Encrypt()
         {
+            if (!Directory.Exists(_orderPath.FullName))
+            {
+                return;
+            }
             foreach (var f in _orderPath.EnumerateFiles($"*.{_orderKeyExtension}"))
             {
                 var x = psFactory.Parse(File.ReadAllText(f.FullName));
@@ -425,7 +459,13 @@ namespace PKISharp.WACS.Clients.Acme
         /// </summary>
         internal void ClearCache()
         {
-            foreach (var f in _orderPath.EnumerateFiles($"*.*"))
+            if (!Directory.Exists(_orderPath.FullName))
+            {
+                return;
+            }
+            var orders = _orderPath.EnumerateFiles($"*.{_orderFileExtension}")
+                .Concat(_orderPath.EnumerateFiles($"*.{_orderKeyExtension}"));
+            foreach (var f in orders)
             {
                 f.Delete();
             }

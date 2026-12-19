@@ -1,4 +1,5 @@
-﻿using Azure.Security.KeyVault.Certificates;
+﻿// Modified by the FastACME project from simple-acme.
+using Azure.Security.KeyVault.Certificates;
 using PKISharp.WACS.Context;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Extensions;
@@ -57,8 +58,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             catch (Exception ex)
             {
                 log.Error(ex, "Error importing certificate to KeyVault");
+                throw;
             }
-            return null;
         }
     }
 }

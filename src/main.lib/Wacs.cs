@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Clients.IIS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.IIS;
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Extensions;
@@ -117,27 +118,8 @@ namespace PKISharp.WACS.Host
             await domainParseService.Initialize();
 
             // Base runlevel flags on command line arguments
-            var unattendedRunLevel = RunLevel.Unattended;
-            var interactiveRunLevel = RunLevel.Interactive;
-            if (_args.Force)
-            {
-                unattendedRunLevel |= RunLevel.Force | RunLevel.NoCache;
-            }
-            if (_args.NoCache)
-            {
-                interactiveRunLevel |= RunLevel.Test;
-                unattendedRunLevel |= RunLevel.NoCache;
-            }
-            if (_args.Test)
-            {
-                interactiveRunLevel |= RunLevel.Test;
-                unattendedRunLevel |= RunLevel.Test;
-                if (_args.NoCache)
-                {
-                    interactiveRunLevel |= RunLevel.ForceValidation;
-                    unattendedRunLevel |= RunLevel.ForceValidation;
-                }
-            }
+            var unattendedRunLevel = GetRunLevel(_args, RunLevel.Unattended);
+            var interactiveRunLevel = GetRunLevel(_args, RunLevel.Interactive);
 
             // Main loop
             do
@@ -222,6 +204,27 @@ namespace PKISharp.WACS.Host
             // Return control to the caller
             logService.Verbose("Exiting with status code {code}", exceptionHandler.ExitCode);
             return exceptionHandler.ExitCode;
+        }
+
+        internal static RunLevel GetRunLevel(MainArguments args, RunLevel mode)
+        {
+            if (args.Force && mode.HasFlag(RunLevel.Unattended))
+            {
+                mode |= RunLevel.Force | RunLevel.NoCache;
+            }
+            if (args.NoCache)
+            {
+                mode |= RunLevel.NoCache;
+            }
+            if (args.Test)
+            {
+                mode |= RunLevel.Test;
+                if (args.NoCache)
+                {
+                    mode |= RunLevel.ForceValidation;
+                }
+            }
+            return mode;
         }
 
         /// <summary>

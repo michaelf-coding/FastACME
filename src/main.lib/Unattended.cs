@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Clients.Acme;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Services;
@@ -12,6 +13,8 @@ namespace PKISharp.WACS
     internal class Unattended(
         MainArguments args,
         IRenewalStore renewalStore,
+        ISettings settings,
+        ExceptionHandler exceptionHandler,
         IInputService input,
         ILogService log,
         DueDateStaticService dueDate,
@@ -41,21 +44,17 @@ namespace PKISharp.WACS
         /// Cancel certificate from the command line
         /// </summary>
         /// <returns></returns>
-        internal async Task Cancel()
-        {
-            var targets = await FilterRenewalsByCommandLine("cancel");
-            await renewalRevoker.CancelRenewals(targets);
-        }
+        internal Task Cancel(TimeSpan? lockWait = null) =>
+            WithSelection("cancel", renewalRevoker.CancelRenewals, lockWait);
 
         /// <summary>
-        /// Revoke certifcate from the command line
+        /// Revoke certificate from the command line
         /// </summary>
         /// <returns></returns>
-        internal async Task Revoke()
+        internal Task Revoke(TimeSpan? lockWait = null)
         {
             log.Warning($"Certificates should only be revoked in case of a (suspected) security breach. Cancel the renewal if you simply don't need the certificate anymore.");
-            var renewals = await FilterRenewalsByCommandLine("revoke");
-            await renewalRevoker.RevokeCertificates(renewals);
+            return WithSelection("revoke", renewalRevoker.RevokeCertificates, lockWait);
         }
 
         /// <summary>
@@ -75,29 +74,33 @@ namespace PKISharp.WACS
                 throw;
             }
         }
-         
 
-        /// <summary>
-        /// Filters for unattended mode
-        /// </summary>
-        /// <param name="command"></param>
-        /// <returns></returns>
-        private async Task<IEnumerable<Renewal>> FilterRenewalsByCommandLine(string command)
+        private async Task WithSelection(string command, Func<IEnumerable<Renewal>, Task> action, TimeSpan? lockWait)
         {
-            if (args.HasFilter)
+            if (!args.HasFilter)
             {
-                var targets = await renewalStore.FindByArguments(args.Id, args.FriendlyName);
-                if (!targets.Any())
-                {
-                    log.Error("No renewals matched.");
-                }
-                return targets;
+                exceptionHandler.HandleException(message: $"Specify which renewal to {command} using --id or --friendlyname.");
+                return;
             }
-            else
+            using var guard = await RenewalLock.AcquireForRun(settings, log, exceptionHandler, lockWait ?? TimeSpan.FromHours(2));
+            if (guard == null)
             {
-                log.Error($"Specify which renewal to {command} using the parameter --id or --friendlyname.");
+                return;
             }
-            return [];
+
+            // A managed renewal may have changed the configuration while we waited.
+            renewalStore.InvalidateCache();
+            var targets = (await renewalStore.FindByArguments(args.Id, args.FriendlyName)).ToList();
+            if (targets.Count == 0)
+            {
+                exceptionHandler.HandleException(message: "No renewals matched.");
+                return;
+            }
+            if (string.IsNullOrEmpty(args.Id) && renewalStore.UnavailableIds.Count > 0)
+            {
+                exceptionHandler.HandleException(message: "Skipped unavailable renewals. Check the files and reconcile any duplicate histories.");
+            }
+            await action(targets);
         }
     }
 }

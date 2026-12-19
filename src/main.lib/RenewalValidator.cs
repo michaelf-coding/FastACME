@@ -1,4 +1,5 @@
-﻿using ACMESharp.Protocol.Resources;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Protocol.Resources;
 using Autofac;
 using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.Context;
@@ -273,7 +274,7 @@ namespace PKISharp.WACS
             }
         }
 
-        private async Task RunBatch(ParallelOperations level, List<ValidationContext> batch, IValidationPlugin plugin, RunLevel runLevel)
+        internal async Task RunBatch(ParallelOperations level, List<ValidationContext> batch, IValidationPlugin plugin, RunLevel runLevel)
         {
             try
             {
@@ -490,6 +491,8 @@ namespace PKISharp.WACS
                 }
                 catch (Exception ex)
                 {
+                    // A forced check on a valid authorization can fail without failing the order.
+                    context.Challenge = null;
                     log.Error(ex, "[{identifier}] Error preparing for challenge answer", context.Label);
                     context.OrderResult.AddErrorMessage("Error preparing for challenge answer", !context.Valid);
                     return;

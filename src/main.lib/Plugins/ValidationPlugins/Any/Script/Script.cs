@@ -38,7 +38,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         ISettings settings) : IValidationPlugin
     {
         private ScriptDns? _scriptDns;
-        private ScriptHttp? _scriptHttp;
+        private readonly ChallengeBatch _httpBatch = new();
         private readonly object _childLock = new();
 
         /// <summary>
@@ -62,6 +62,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         /// <exception cref="InvalidOperationException"></exception>
         public async Task<bool> PrepareChallenge(ValidationContext context)
         {
+            if (context.ChallengeDetails?.ChallengeType != (options.ChallengeType ?? Constants.Dns01ChallengeType))
+            {
+                throw new InvalidOperationException("The challenge type does not match the configured script.");
+            }
             if (context.ChallengeDetails is Dns01ChallengeValidationDetails dnsChallenge)
             {
                 lock (_childLock)
@@ -72,11 +76,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
             }
             else if (context.ChallengeDetails is Http01ChallengeValidationDetails httpChallenge)
             {
-                lock (_childLock)
-                {
-                    _scriptHttp ??= new ScriptHttp(this, context, pars, httpChallenge);
-                }
-                return await _scriptHttp.PrepareChallenge(context, httpChallenge);
+                var child = new ScriptHttp(this, context.Identifier, pars, httpChallenge.HttpResourceValue);
+                return await _httpBatch.Prepare(child, context);
             }
             return false;
         }
@@ -154,7 +155,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         /// <param name="args"></param>
         /// <param name="escapeToken"></param>
         /// <returns></returns>
-        private async Task<ScriptResult> RunScript(string script, string identifier, string path, string token, string args, bool escapeToken)
+        private Task<ScriptResult> RunScript(string script, string identifier, string path, string token, string args, bool escapeToken)
         {
             // Some tokens start with - which confuses Powershell. We did not want to 
             // make a breaking change for .bat or .exe files, so instead escape the 
@@ -168,13 +169,19 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
             // Values of the tokens in the script
             var replacements = Replacements(identifier, path, token, false);
             var censoredReplacements = Replacements(identifier, path, token, true);
-            return await client.RunScript(script, args, replacements, censoredReplacements, secretServiceManager);
+            return ExecuteScript(script, args, replacements, censoredReplacements);
         }
+
+        internal delegate Task<ScriptResult> ScriptRunner(string script, string args,
+            Dictionary<string, string?> replacements, Dictionary<string, string?> censoredReplacements);
+
+        internal ScriptRunner ExecuteScript { get; init; } = (script, args, replacements, censoredReplacements) =>
+            client.RunScript(script, args, replacements, censoredReplacements, secretServiceManager);
 
         private Dictionary<string, string?> Replacements(string identifier, string path, string token, bool censor)
         {
             var replacements = options.ChallengeType == Constants.Http01ChallengeType
-                ? _scriptHttp?.ReplaceTokens(identifier, path, censor, token)
+                ? ScriptHttp.ReplaceTokens(identifier, path, censor, token)
                 : _scriptDns?.ReplaceTokens(identifier, path, censor, token);
             return replacements ?? [];
         }
@@ -183,12 +190,12 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         /// Forward cleanup call to the appropriate script
         /// </summary>
         /// <returns></returns>
-        public Task CleanUp() => _scriptDns?.CleanUp() ?? _scriptHttp?.CleanUp() ?? Task.CompletedTask;
+        public Task CleanUp() => _scriptDns?.CleanUp() ?? _httpBatch.CleanUp();
 
         /// <summary>
         /// Forward commit call to the appropriate plugin, important for DNS prevalidation
         /// </summary>
         /// <returns></returns>
-        public Task Commit() => _scriptDns?.Commit() ?? _scriptHttp?.Commit() ?? Task.CompletedTask;
+        public Task Commit() => _scriptDns?.Commit() ?? Task.CompletedTask;
     }
 }

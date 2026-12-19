@@ -48,6 +48,27 @@ function New-Archive {
 	Compress-Folder $Temp $Target
 }
 
+# Plugin ZIPs share one directory and load context. A later extraction
+# must not replace an assembly with a different version or signing key.
+function Assert-PluginAssemblyIdentities {
+	param($Plugins)
+	$owners = @{}
+	foreach ($plugin in $Plugins) {
+		foreach ($file in $plugin.Files) {
+			$owner = $owners[$file]
+			if ($null -eq $owner) {
+				$owners[$file] = $plugin
+				continue
+			}
+			$first = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $owner.Folder $file))
+			$next = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $plugin.Folder $file))
+			if ($first.FullName -ne $next.FullName) {
+				throw "Conflicting $file in $($owner.Name) ($first) and $($plugin.Name) ($next). Align the plugin dependencies."
+			}
+		}
+	}
+}
+
 function Get-ProjectProperty {
 	param($Project, $Name)
 	[xml] $xml = Get-Content $Project -Raw

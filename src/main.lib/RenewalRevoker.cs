@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Clients.Acme;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Services;
 using System;
@@ -26,47 +27,46 @@ namespace PKISharp.WACS
         /// <returns></returns>
         public async Task RevokeCertificates(IEnumerable<Renewal> renewals)
         {
+            var clearOrders = false;
             foreach (var renewal in renewals)
             {
                 try
                 {
                     log.Warning($"Revoke renewal {renewal.LastFriendlyName}");
-                    var client = await clientManager.GetClient(RunLevel.Unattended, renewal.Account);
                     var orders = dueDate.CurrentOrders(renewal);
+                    Task<AcmeClient>? accountClient = null;
                     var result = new RenewResult()
                     {
                         OrderResults = []
                     };
                     foreach (var order in orders.Where(x => !x.Revoked))
                     {
-                        var cache = cacheService.PreviousInfo(renewal, order.Key);
-                        if (cache != null)
+                        try
                         {
-                            try
+                            var cache = cacheService.PreviousInfo(renewal, order.Key)
+                                ?? throw new InvalidOperationException("Certificate not found in cache.");
+                            accountClient ??= clientManager.GetClient(RunLevel.Unattended, renewal.Account);
+                            var client = await accountClient;
+                            var certificate = cache.Leaf.GetEncoded();
+                            clearOrders = true;
+                            if (!await client.RevokeCertificate(certificate))
                             {
-                                var certificateDer = cache.Leaf.GetEncoded();
-                                await client.RevokeCertificate(certificateDer);
-                                result.OrderResults.Add(new OrderResult(order.Key) { Revoked = true });
+                                throw new InvalidOperationException("The server did not confirm revocation.");
                             }
-                            catch (Exception ex)
-                            {
-                                result.OrderResults.Add(new OrderResult(order.Key)
-                                {
-                                    ErrorMessages = [$"Error revoking ({ex.Message})"]
-                                });
-                                log.Warning(ex, "Error revoking for {order}", order);
-                            }
+                            result.OrderResults.Add(new OrderResult(order.Key) { Revoked = true });
                         }
-                        else
+                        catch (Exception ex)
                         {
-                            log.Debug("No certificate found for {order}", order.Key);
-                            result.OrderResults.Add(new OrderResult(order.Key)
-                            {
-                                ErrorMessages = [$"Error revoking (cert not found)"]
-                            });
+                            result.Success = false;
+                            result.OrderResults.Add(new OrderResult(order.Key).AddErrorMessage($"Error revoking ({ex.Message})"));
+                            exceptionHandler.HandleException(ex, $"Error revoking order {order.Key} for renewal {renewal.Id}");
                         }
                     }
 
+                    if (result.OrderResults.Count == 0)
+                    {
+                        continue;
+                    }
                     // Make sure private keys are not reused after this
                     cacheService.Revoke(renewal);
                     await renewalStore.Save(renewal, result);
@@ -77,9 +77,11 @@ namespace PKISharp.WACS
                 }
             }
 
-            // Delete order cache to prevent any chance of the
-            // revoked certificates being reused on the a run
-            orderManager.ClearCache();
+            // A request can reach the server even if the response is lost.
+            if (clearOrders)
+            {
+                orderManager.ClearCache();
+            }
         }
 
         /// <summary>

@@ -1,3 +1,4 @@
+<!-- Modified by the FastACME project from simple-acme. -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -15,6 +16,8 @@
 
   <ItemGroup>
     <PackageReference Include="HuaweiCloud.SDK.Dns" Version="3.1.216" />
+    <!-- This DLL is also shipped by both Azure plugins. -->
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.10" />
   </ItemGroup>
 
   <ItemGroup>

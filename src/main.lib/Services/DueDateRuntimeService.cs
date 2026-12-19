@@ -1,4 +1,5 @@
-﻿using ACMESharp.Protocol.Resources;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Protocol.Resources;
 using Org.BouncyCastle.X509;
 using PKISharp.WACS.Context;
 using PKISharp.WACS.DomainObjects;
@@ -21,37 +22,29 @@ namespace PKISharp.WACS.Services
         /// <exception cref="InvalidOperationException"></exception>
         public bool ShouldRun(OrderContext order)
         {
+            order.ReplaceCertificate = false;
             var previous = order.CachedCertificate;
-            var previousCert = order.CachedCertificate?.Leaf;
-            if (previous != null && previousCert != null)
-            {
-                logService.Verbose("{name}: previous thumbprint {thumbprint}", order.OrderFriendlyName, previous.Thumbprint);
-                logService.Verbose("{name}: previous expires {thumbprint}", order.OrderFriendlyName, input.FormatDate(previousCert.NotAfter));
-
-                // Check if the certificate was actually installed
-                // successfully before we decided to use it as a 
-                // reference point.
-                var history = order.Renewal.History.
-                    Where(x => x.OrderResults?.Any(o =>
-                    o.Success == true &&
-                    o.Thumbprint == previous.Thumbprint) ?? false);
-                if (!history.Any())
-                {
-                    // Latest date determined by the certificate validity
-                    // because we've established (through the history) that 
-                    // this certificate was successfully stored and installed
-                    // at least once.
-                    logService.Verbose("{name}: no historic success found", order.OrderFriendlyName);
-                    previousCert = null;
-                }
-            }
-
-            // Always run if the cached certificate is unusable
-            if (previousCert == null)
+            if (previous == null)
             {
                 return true;
             }
-          
+
+            var previousCert = previous.Leaf;
+            logService.Verbose("{name}: previous thumbprint {thumbprint}", order.OrderFriendlyName, previous.Thumbprint);
+            logService.Verbose("{name}: previous expires {thumbprint}", order.OrderFriendlyName, input.FormatDate(previousCert.NotAfter));
+
+            // An interrupted installation can retry with its new leaf. A sibling's
+            // successful deployment does not establish success for this order.
+            var installed = order.Renewal.History.Any(h => h.OrderResults.Any(o =>
+                o.Success == true &&
+                (h.OrderResultsJson == null || string.Equals(o.Name, order.OrderCacheKey, StringComparison.OrdinalIgnoreCase)) &&
+                string.Equals(o.Thumbprint, previous.Thumbprint, StringComparison.OrdinalIgnoreCase)));
+            if (!installed)
+            {
+                logService.Verbose("{name}: no historic success found", order.OrderFriendlyName);
+                return true;
+            }
+
             var range = ComputeDueDate(previousCert, order.RenewalInfo);
             if (range.Source?.Contains("ri") ?? false)
             {
@@ -66,7 +59,9 @@ namespace PKISharp.WACS.Services
                 logService.Verbose("Using client side renewal schedule");
             }
 
-            return ShouldRunCommon(range, order.OrderFriendlyName);
+            // Keep the result of the single randomized scheduling decision for both caches.
+            order.ReplaceCertificate = ShouldRunCommon(range, order.OrderFriendlyName);
+            return order.ReplaceCertificate;
         }
 
         /// <summary>
@@ -92,13 +87,16 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         public DueDate ComputeDueDate(DateTime validFrom, DateTime validUntil, AcmeRenewalInfo? renewalInfo = null)
         {
-            // Ignore ARI windows with missing start or end, or end <= start
-            var window = renewalInfo?.SuggestedWindow;
-            if (window?.Start is not DateTime serverStart ||
-                window.End is not DateTime serverEnd ||
-                serverStart.ToUniversalTime() >= serverEnd.ToUniversalTime())
+            validFrom = Utc(validFrom);
+            validUntil = Utc(validUntil);
+            // Explicit offsets deserialize to local DateTimes. Compare the same
+            // instants when validating the window and applying both boundaries.
+            var serverStart = renewalInfo?.SuggestedWindow?.Start?.ToUniversalTime();
+            var serverEnd = renewalInfo?.SuggestedWindow?.End?.ToUniversalTime();
+            if (settings.ScheduledTask.RenewalDisableServerSchedule ||
+                serverStart == null || serverEnd == null || serverStart >= serverEnd)
             {
-                renewalInfo = null;
+                serverStart = serverEnd = null;
             }
 
             // Basic rule for End: NotAfter - RenewalMinimumValidDays
@@ -132,12 +130,9 @@ namespace PKISharp.WACS.Services
 
             // Guard rail #3: server might feel the renewal should happen even earlier,
             // for example during a security incident.
-            if (!settings.ScheduledTask.RenewalDisableServerSchedule && 
-                renewalInfo != null && 
-                renewalInfo.SuggestedWindow.End != null &&
-                renewalInfo.SuggestedWindow.End.Value < end)
+            if (serverEnd < end)
             {
-                end = renewalInfo.SuggestedWindow.End.Value;
+                end = serverEnd.Value;
                 endSource = "ri";
             }
 
@@ -148,12 +143,9 @@ namespace PKISharp.WACS.Services
 
             // Guard rail #3: server might feel the renewal should happen even earlier,
             // for example during a security incident.
-            if (!settings.ScheduledTask.RenewalDisableServerSchedule &&
-                renewalInfo != null &&
-                renewalInfo.SuggestedWindow.Start != null &&
-                renewalInfo.SuggestedWindow.Start.Value < start)
+            if (serverStart < start)
             {
-                start = renewalInfo.SuggestedWindow.Start.Value;
+                start = serverStart.Value;
                 startSource = "ri";
             }
 
@@ -172,6 +164,11 @@ namespace PKISharp.WACS.Services
             };
         }
 
+        // Certificate dates and unqualified legacy history dates represent UTC.
+        internal static DateTime Utc(DateTime date) => date.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(date, DateTimeKind.Utc)
+            : date.ToUniversalTime();
+
         /// <summary>
         /// Common trigger of renewal between start and end 
         /// </summary>
@@ -181,7 +178,7 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         private bool ShouldRunCommon(DueDate dueDate, string orderName)
         {
-            var now = DateTime.Now;
+            var now = DateTime.UtcNow;
             var latestDueDate = dueDate.End;
             var earliestDueDate = dueDate.Start;
             logService.Verbose("{name}: latest due date {latestDueDate}", orderName, input.FormatDate(latestDueDate));
