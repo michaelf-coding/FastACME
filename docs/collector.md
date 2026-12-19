@@ -166,16 +166,18 @@ On the host, run the command from the paired installation with administrative pr
 sudo ./wacs --collector manage
 ```
 
-1. Paste the management key string.
+1. Paste the complete `fam1.` management key. The screenshot shows only the prefix.
 2. Compare the displayed fingerprint with the one from the collector or signing machine. Answer `y` only if they are identical.
-3. Answer `y` to allow renewals. Any other answer pins the key and allows nothing.
-4. Enter the number of minutes between polls, from 5 to 1440, or press Enter for 15.
+3. Answer `y` to allow signed requests to run existing renewals, including forced runs before a certificate is due. Press Enter to pin the key without allowing any actions.
+4. Enter the number of minutes between polls, from 5 to 1440, or press Enter to keep the displayed interval (15 minutes by default).
 
-![The manage command asking for the management key, showing its SHA-256 fingerprint for comparison, then asking whether the collector may renew certificates and how often to poll](screenshots/collector-manage.png)
+![The administrator confirms the SHA-256 fingerprint, allows signed requests to run existing renewals including forced runs, and accepts the 15-minute poll interval.](screenshots/collector-manage.png)
 
-The next report tells the collector what this host allows. A running service picks up the change within five minutes. Run `wacs --collector once` to send that report now. `wacs --collector status` shows the pinned fingerprint, the allowed actions, the poll interval and the sequence number of the last consumed command.
+The next report tells the collector what this host allows. A running service picks up the change within five minutes. Run `wacs --collector once` to send that report now.
 
-![The status command showing the last acknowledgment, the next scheduled report, the pinned management key fingerprint, the allowed actions, the poll interval and the last command sequence](screenshots/collector-status.png)
+Use `wacs --collector status` to check the client ID, pinned fingerprint, allowed actions, poll interval and last consumed sequence. This example uses an isolated `--data` directory. A machine pairing also shows the service status.
+
+![Reporter status shows the client ID, last acknowledgment, next scheduled attempt and pinned fingerprint. The allowed action is renew, the poll interval is 15 minutes and the last consumed sequence is 0.](screenshots/collector-status.png)
 
 Run `manage` again to change the key, the allowed actions or the interval. Pairing again with `setup` turns management off, because the opt-in belongs to one collector.
 
