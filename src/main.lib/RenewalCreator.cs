@@ -1,4 +1,5 @@
-﻿using Autofac;
+﻿// Modified by the FastACME project from simple-acme.
+using Autofac;
 using Autofac.Core;
 using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.Configuration.Arguments;
@@ -362,8 +363,9 @@ namespace PKISharp.WACS
                         tempRenewal.Settings.Acme.CertificateProfile = profile;
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
+                    exceptionHandler.HandleException(ex, "Unable to select a certificate profile");
                     return false;
                 }
             }
@@ -409,15 +411,11 @@ namespace PKISharp.WACS
                 {
                     return mainArgs.Profile;
                 }
-                if (meta?.Profiles?.Count == null)
+                if (meta?.Profiles == null)
                 {
-                    log.Error("Certificate profiles not available on this server", mainArgs.Profile);
-                } 
-                else
-                {
-                    log.Error("Certificate profile {profile} not available (valid: {profiles})", mainArgs.Profile, meta?.Profiles?.Keys);
+                    throw new InvalidOperationException("Certificate profiles are not available on this server.");
                 }
-                throw new Exception();
+                throw new InvalidOperationException($"Certificate profile {mainArgs.Profile} not available (valid: {string.Join(", ", meta.Profiles.Keys)}).");
             }
             return null;
         }

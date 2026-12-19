@@ -17,13 +17,12 @@ namespace PKISharp.WACS.Services
         /// In interactive mode on Windows the user can choose to restrict the
         /// permissions of the program folder.
         /// </summary>
-        /// <returns>True when the task may be created</returns>
-        internal static async Task<bool> VerifyForSetup(ILogService log, ISettings settings, IInputService? input, RunLevel runLevel)
+        internal static async Task VerifyForSetup(ILogService log, ISettings settings, IInputService? input, RunLevel runLevel)
         {
             var executable = VersionService.ExePath;
             if (PathTrust.TrustedInstallLocation(executable, out var failing))
             {
-                return true;
+                return;
             }
             var folder = Path.GetDirectoryName(executable);
             if (OperatingSystem.IsWindows() &&
@@ -52,7 +51,7 @@ namespace PKISharp.WACS.Services
                     if (PathTrust.TrustedInstallLocation(executable, out failing))
                     {
                         log.Information("Restricted the permissions of {folder}", folder);
-                        return true;
+                        return;
                     }
                 }
             }
@@ -60,11 +59,11 @@ namespace PKISharp.WACS.Services
             if (settings.ScheduledTask.AllowUnprotectedInstallPath)
             {
                 log.Warning("{path} fails the ownership and permission check. Continuing because ScheduledTask.AllowUnprotectedInstallPath is set. See {link}.", path, Troubleshooting);
-                return true;
+                return;
             }
-            log.Error("Automatic renewal not configured: {path} fails the ownership and permission check. Install the program in a protected folder, " +
-                "such as Program Files on Windows or a root-owned folder on Linux, or restrict the permissions of the folder. See {link}.", path, Troubleshooting);
-            return false;
+            throw new InvalidOperationException($"Automatic renewal not configured: {path} fails the ownership and permission check. " +
+                "Install the program in a protected folder, such as Program Files on Windows or a root-owned folder on Linux, " +
+                $"or restrict the permissions of the folder. See {Troubleshooting}.");
         }
 
         /// <summary>

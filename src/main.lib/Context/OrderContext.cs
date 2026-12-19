@@ -1,4 +1,5 @@
-﻿using ACMESharp.Protocol.Resources;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Protocol.Resources;
 using Autofac;
 using PKISharp.WACS.DomainObjects;
 using System.Diagnostics;
@@ -21,6 +22,8 @@ namespace PKISharp.WACS.Context
         public string OrderFriendlyName => Order.FriendlyNamePart ?? DefaultOrderName;
         public string OrderCacheKey => Order.CacheKeyPart ?? "main";
         public bool ShouldRun { get; set; }
+        // Set by the scheduling decision. A retry may run without needing a new leaf.
+        internal bool ReplaceCertificate { get; set; }
 
         /// <summary>
         /// Previously issued certificate in the sequence, regardless of shape and validity

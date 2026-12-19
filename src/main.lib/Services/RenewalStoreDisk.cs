@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Configuration.Settings.Types;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Configuration.Settings.Types;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.TargetPlugins;
@@ -27,6 +28,7 @@ namespace PKISharp.WACS.Services
         private List<Renewal>? _renewalsCache;
 
         public IReadOnlyCollection<string> UnavailableIds => _unavailable;
+        public IReadOnlyCollection<Renewal> LoadedRenewals => _renewalsCache ?? [];
 
         public void InvalidateCache()
         {

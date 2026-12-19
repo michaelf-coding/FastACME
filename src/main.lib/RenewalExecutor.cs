@@ -1,4 +1,5 @@
-﻿using Autofac;
+﻿// Modified by the FastACME project from simple-acme.
+using Autofac;
 using Autofac.Core;
 using PKISharp.WACS.Clients;
 using PKISharp.WACS.Clients.Acme;
@@ -195,6 +196,9 @@ namespace PKISharp.WACS
             // Check individual orders
             foreach (var o in orderContexts)
             {
+                // Even a forced run or settings update must replace an installed leaf
+                // when its normal schedule has selected it for replacement.
+                var due = dueDateRuntime.ShouldRun(o);
                 if (o.ShouldRun)
                 {
                     log.Verbose("Order {name} should run (new/changed source)", o.OrderFriendlyName);
@@ -204,7 +208,7 @@ namespace PKISharp.WACS
                     o.ShouldRun = true;
                     log.Verbose("Order {name} should run (forced)", o.OrderFriendlyName);
                 }
-                else if (dueDateRuntime.ShouldRun(o))
+                else if (due)
                 {
                     o.ShouldRun = true;
                     log.Verbose("Order {name} should run (due for renewal)", o.OrderFriendlyName);

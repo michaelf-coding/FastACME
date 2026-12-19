@@ -15,10 +15,14 @@ namespace PKISharp.WACS.Collector
             wacs --collector setup|once|run|status [--data <absolute directory>]
             wacs --collector manage [--off] [--data <absolute directory>]
             wacs --collector install|enable|disable|uninstall
-            Setup sends one report and saves the pairing after acknowledgment.
+            Setup sends a report. Acknowledgment saves a new pairing and clears
+            any previous permission to renew. Keep the pairing during upgrades.
             Once sends now. Run follows the saved schedule in the foreground.
-            Manage pins the collector's management key and selects what the
-            collector may do on this host. Manage --off turns that off again.
+            During reporting key rotation the reporter adopts the new key.
+            Before retiring the old key, check that the collector's status
+            no longer marks this client as using the previous reporting key.
+            Manage pins the management key and asks whether to allow signed
+            requests to run existing renewals. Manage --off revokes permission.
             Install or enable starts the background service. Disable stops it.
             Uninstall removes the service and retains the pairing.
             Use --data to isolate renewals and state from the machine installation.
@@ -246,7 +250,7 @@ namespace PKISharp.WACS.Collector
             {
                 return Error("Remote management unchanged.");
             }
-            output.Write("Allow the collector to renew certificates on this host? [y/N] ");
+            output.Write("Allow signed requests to run existing renewals, including forced runs? [y/N] ");
             string[] capabilities = Confirmed(input) ? [ManagementState.Renew] : [];
             output.Write($"Minutes between polls, {ManagementState.MinPollMinutes} to {ManagementState.MaxPollMinutes} [{current.PollMinutes}]: ");
             var interval = current.PollMinutes;

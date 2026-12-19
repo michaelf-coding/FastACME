@@ -124,9 +124,7 @@ namespace PKISharp.WACS.Clients.Acme
         /// every request made by the client must use https as well.
         /// </summary>
         private Task<HttpClient> GetAcmeHttpClient() =>
-            settings.BaseUri.Scheme == Uri.UriSchemeHttps ?
-                proxy.GetHttpsOnlyHttpClient(settings.Acme.ValidateServerCertificate) :
-                proxy.GetHttpClient(settings.Acme.ValidateServerCertificate);
+            proxy.GetAcmeHttpClient(settings.Acme.ValidateServerCertificate, settings.BaseUri.Scheme == Uri.UriSchemeHttps);
 
         /// <summary>
         /// Guess where we might find the service directory, based on the base URI 

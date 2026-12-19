@@ -1,7 +1,6 @@
-﻿using Azure;
+﻿// Modified by the FastACME project from simple-acme.
 using Azure.ResourceManager;
 using Azure.ResourceManager.Dns;
-using Azure.ResourceManager.Dns.Models;
 using Azure.ResourceManager.Resources;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Azure.Common;
@@ -37,22 +36,12 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
     {
         private SubscriptionResource? _subscriptionResource;
         private readonly AzureHelpers _helpers = new(options, ssm);
-        private readonly Dictionary<DnsZoneResource, Dictionary<string, DnsTxtRecordData>> _recordSets = [];
+        private readonly Dictionary<(DnsZoneResource Zone, string Name), AzureTxtRecordSet> _recordSets = [];
         private IEnumerable<DnsZoneResource>? _hostedZones;
 
-        /// <summary>
-        /// Allow this plugin to process multiple validations at the same time.
-        /// They will still be prepared and cleaned in serial order though not
-        /// to overwhelm the DnsManagementClient or risk threads overwriting 
-        /// each others changes.
-        /// </summary>
+        // Preparation is serial. All challenges at an owner share one conditional write.
         public override ParallelOperations Parallelism => ParallelOperations.Answer;
 
-        /// <summary>
-        /// Mark DNS record for creation
-        /// </summary>
-        /// <param name="record"></param>
-        /// <returns></returns>
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
             var zone = await GetHostedZone(record.Authority.Domain);
@@ -60,106 +49,26 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             {
                 return false;
             }
-            var relativeKey = RelativeRecordName(zone.Data.Name, record.Authority.Domain);
-            if (!_recordSets.TryGetValue(zone, out var value))
+            var name = RelativeRecordName(zone.Data.Name, record.Authority.Domain).ToLowerInvariant();
+            if (!_recordSets.TryGetValue((zone, name), out var set))
             {
-                value = [];
-                _recordSets.Add(zone, value);
+                set = new AzureTxtRecordSet(zone.GetDnsTxtRecords(), name);
+                _recordSets.Add((zone, name), set);
             }
-            if (!value.ContainsKey(relativeKey))
-            {
-                try
-                {
-                    var existing = await zone.GetDnsTxtRecords().GetAsync(relativeKey);
-                    value.Add(relativeKey, existing.Value.Data);
-                } 
-                catch
-                {
-                    value.Add(relativeKey, new DnsTxtRecordData() { TtlInSeconds = 60 });
-                }
-            }
-            if (!value[relativeKey].DnsTxtRecords.Any(x => x.Values.Contains(record.Value)))
-            {
-                var txtRecord = new DnsTxtRecordInfo();
-                txtRecord.Values.Add(record.Value);
-                value[relativeKey].DnsTxtRecords.Add(txtRecord);
-            }
+            set.Requested.Add(record.Value);
             return true;
         }
 
-        /// <summary>
-        /// Mark DNS record for removal
-        /// </summary>
-        /// <param name="record"></param>
-        /// <returns></returns>
-        public override async Task DeleteRecord(DnsValidationRecord record)
-        {
-            var zone = await GetHostedZone(record.Authority.Domain);
-            if (zone == null)
-            {
-                return;
-            }
-            var relativeKey = RelativeRecordName(zone.Data.Name, record.Authority.Domain);
-            if (!_recordSets.TryGetValue(zone, out var recordSet))
-            {
-                return;
-            }
-            if (!recordSet.TryGetValue(relativeKey, out var txtResource))
-            {
-                return;
-            }
-            var removeList = txtResource.DnsTxtRecords.Where(x => x.Values.Contains(record.Value)).ToList();
-            foreach (var remove in removeList)
-            {
-                _ = txtResource.DnsTxtRecords.Remove(remove);
-            }
-        }
+        public override Task SaveChanges() =>
+            Task.WhenAll(_recordSets.Values.Select(set => set.Commit()));
 
-        /// <summary>
-        /// Send all buffered changes to Azure
-        /// </summary>
-        /// <returns></returns>
-        public override async Task SaveChanges()
+        // The DNS base class calls Finalize once per batch, including after a partial commit.
+        // Only the sets with acknowledged additions have anything to remove.
+        public override Task Finalize()
         {
-            var updateTasks = new List<Task>();
-            foreach (var zone in _recordSets.Keys)
-            {
-                foreach (var domain in _recordSets[zone].Keys)
-                {
-                    updateTasks.Add(PersistRecordSet(zone, domain, _recordSets[zone][domain]));
-                }
-            }
-            await Task.WhenAll(updateTasks);
-        }
-
-        /// <summary>
-        /// Store a single recordset
-        /// </summary>
-        /// <param name="zone"></param>
-        /// <param name="domain"></param>
-        /// <returns></returns>
-        private async Task PersistRecordSet(DnsZoneResource zone, string domain, DnsTxtRecordData txtRecords)
-        {
-            try
-            {
-                var txtRecordCollection = zone.GetDnsTxtRecords();
-                if (!txtRecords.DnsTxtRecords.Any())
-                {
-                    var existing = await txtRecordCollection.GetAsync(domain);
-                    if (existing != null)
-                    {
-                        _ = await existing.Value.DeleteAsync(WaitUntil.Started);
-                    }
-                }
-                else
-                {
-                    _ = await txtRecordCollection.CreateOrUpdateAsync(WaitUntil.Completed, domain, txtRecords);
-                }
-            } 
-            catch (Exception ex)
-            {
-                _log.Error(ex, "Error updating DNS records in {zone}", zone.Data.Name);
-            }
+            var batch = _recordSets.Values.ToArray();
+            _recordSets.Clear();
+            return Task.WhenAll(batch.Select(set => set.CleanUp()));
         }
 
         protected override async Task<ArmClient> CreateClient(HttpClient client)
@@ -228,13 +137,5 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 options.SubscriptionId);
             return null;
         }
-
-        /// <summary>
-        /// Clear created
-        /// </summary>
-        /// <returns></returns>
-        public override async Task Finalize() =>
-            // We save the original record sets, so this should restore them
-            await SaveChanges();
     }
 }

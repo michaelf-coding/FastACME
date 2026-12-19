@@ -7,6 +7,7 @@ using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -83,6 +84,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
             }
             var converted = new CertificateInfo(input, protectionMode);
 
+            var failures = new List<Exception>();
             foreach (var identifier in converted.SanNames.OfType<DnsIdentifier>())
             {
                 try
@@ -93,8 +95,13 @@ namespace PKISharp.WACS.Plugins.StorePlugins
                 }
                 catch (Exception ex)
                 {
-                    _log.Error(ex, "Error copying certificate to CentralSsl store");
+                    _log.Error(ex, "Error copying certificate for {identifier} to CentralSsl store", identifier.Value);
+                    failures.Add(ex);
                 }
+            }
+            if (failures.Count > 0)
+            {
+                throw new AggregateException("Failed to save one or more CentralSsl certificates", failures);
             }
             return new StoreInfo() {
                 Name = Trigger,

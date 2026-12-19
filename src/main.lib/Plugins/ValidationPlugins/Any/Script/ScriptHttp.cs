@@ -1,17 +1,18 @@
-﻿using ACMESharp.Authorizations;
-using PKISharp.WACS.Context;
+﻿// Modified by the FastACME project from simple-acme.
 using PKISharp.WACS.Plugins.ValidationPlugins.Http;
 using PKISharp.WACS.Services;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
 {
     internal partial class ScriptHttp(
         Script parent,
-        ValidationContext context,
+        string identifier,
         HttpValidationParameters pars,
-        Http01ChallengeValidationDetails details) : HttpValidation<ManualOptions>(new ManualOptions(), pars)
+        string value) : HttpValidation<ManualOptions>(new ManualOptions(), pars)
     {
         internal const string DefaultPrepareArguments = "prepare {Identifier} {Path} {Token}";
         internal const string DefaultCleanupArguments = "cleanup {Identifier} {Path} {Token}";
@@ -19,19 +20,23 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         protected override Task DeleteFolder(string path) => Task.CompletedTask;
         protected override Task<bool> IsEmpty(string path) => Task.FromResult(true);
 
-        protected override async Task WriteFile(string path, string content) =>
-             await parent.Create(context.Identifier, path, details.HttpResourceValue);
+        protected override async Task WriteFile(string path, string content)
+        {
+            if (!await parent.Create(identifier, path, content))
+            {
+                throw new InvalidOperationException("The HTTP challenge preparation script failed.");
+            }
+        }
 
-        protected override async Task DeleteFile(string path) =>    
-            await parent.Delete(context.Identifier, path, details.HttpResourceValue);
+        protected override Task DeleteFile(string path) => parent.Delete(identifier, path, value);
 
-        internal Dictionary<string, string?> ReplaceTokens(string identifier, string path, bool censor, string token)
+        internal static Dictionary<string, string?> ReplaceTokens(string identifier, string path, bool censor, string token)
         {
             return new Dictionary<string, string?>
             {
                 { "Identifier", identifier },
                 { "Path", path },
-                { "FileName", path.Split(PathSeparator)[^1] },
+                { "FileName", Path.GetFileName(path) },
                 { "Token", censor ? "***" : token }
             };
         }

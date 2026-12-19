@@ -83,6 +83,7 @@ if (-not $SkipPlugins) {
 		$plugins += [pscustomobject]@{ Name = $folder.Name; Folder = $pluginDir; Files = @($files) }
 	}
 	if (-not $RestoreOnly) {
+		Assert-PluginAssemblyIdentities $plugins
 		Export-CliXml -InputObject $plugins -Path (Join-Path $Publish "plugins.xml")
 	}
 }

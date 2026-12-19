@@ -1,4 +1,5 @@
-﻿using Org.BouncyCastle.Asn1;
+// Modified by the FastACME project from simple-acme.
+using Org.BouncyCastle.Asn1;
 using Org.BouncyCastle.Asn1.Pkcs;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Pkcs;
@@ -88,6 +89,10 @@ namespace PKISharp.WACS.Plugins.TargetPlugins
                     return null;
                 }
                 ret.PrivateKey = ParsePk(pkString);
+                if (ret.PrivateKey == null)
+                {
+                    return null;
+                }
             }
             return ret;
         }
@@ -138,11 +143,12 @@ namespace PKISharp.WACS.Plugins.TargetPlugins
         {
             try
             {
-                var keyPair = PemService.ParsePem<AsymmetricCipherKeyPair>(pkString);
-                var pkBytes = keyPair != null ?
-                    keyPair.Private :
-                    PemService.ParsePem<AsymmetricKeyParameter>(pkString);
-                return pkBytes ?? throw new Exception("No private key found");
+                return PemService.ParsePem<object>(pkString) switch
+                {
+                    AsymmetricCipherKeyPair pair => pair.Private,
+                    AsymmetricKeyParameter { IsPrivate: true } key => key,
+                    _ => throw new InvalidDataException("No private key found")
+                };
             }
             catch (Exception ex)
             {

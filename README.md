@@ -22,7 +22,7 @@ Each host can run independently. For a shared view of expiry dates, [report to y
 
 ## Quick start
 
-This guide targets [FastACME 2.7.1](docs/release-notes/2.7.1.md). If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. For an existing installation, start with the [upgrade checklist](docs/getting-started.md#upgrade-an-existing-installation).
+This guide targets [FastACME 2.8.0](docs/release-notes/2.8.0.md). If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. For an existing installation, start with the [upgrade checklist](docs/getting-started.md#upgrade-an-existing-installation).
 
 1. [Download a self-contained ZIP](https://github.com/michaelf-coding/FastACME/releases) and `SHA256SUMS.txt`. Choose Windows (`win-x64`, `win-x86`, `win-arm64`) or Linux (`linux-x64`, `linux-arm64`). The **pluggable** build loads external plugins. The smaller **trimmed** build includes only built-in plugins.
 2. [Verify each download](docs/release-checks.md#verify-a-download) before extracting it. For releases with per-file attestations, verify the archive and checksum file against the release tag. Always compare the archive's SHA-256 digest with its entry in `SHA256SUMS.txt`. FastACME 2.6.0 provides checksums only.
@@ -91,11 +91,12 @@ By default, FastACME checks that the expected TXT value is visible before submit
 | --- | --- | --- |
 | acme-dns | Built in | Requires HTTPS. Keep the registration file private. |
 | Custom script | Built in | Your script creates and removes the TXT value. |
-| Amazon Route 53, Google Cloud DNS | Separate plugins | Preserve existing TXT values and TTLs. Remove only the challenge values they added. |
+| Amazon Route 53, Azure DNS, Google Cloud DNS | Separate plugins | Preserve existing TXT values and TTLs. Remove only the challenge values they added. |
+| DNS Made Easy | DNS Made Easy plugin | Checks the name, type, ID and value before removing a record it created. |
 | GoDaddy v3 | GoDaddy plugin | Checks the record ID and value again before deleting the record. |
 | GoDaddy legacy | GoDaddy plugin | Requires manual cleanup when another TXT value shares the name. |
 
-See [provider permissions and resolver settings](DNS-01.md#provider-requirements). Additional plugins include Azure DNS and Cloudflare.
+See [provider permissions and resolver settings](DNS-01.md#provider-requirements).
 
 ## Report to your own collector
 
@@ -107,7 +108,7 @@ For the `wacs` commands below, use `.\wacs.exe` in elevated PowerShell or `sudo 
 
 **Optional remote renewal.** Run `wacs --collector manage` on the paired host, verify the management key fingerprint and allow `renew`. The collector can then request an existing renewal by ID. The host fetches signed commands in replies to its own requests and runs the renewal with the locally configured plugins, credentials and scripts. Use `wacs --collector manage --off` to return to reporting only.
 
-On Linux with systemd, FastACME 2.7.0 adds `fastacme-action.path` and `fastacme-action.service` when you allow remote renewal through the reporter service. The reporter hands each signed request to the separate renewal service. See [service setup](docs/collector.md#the-reporter-service-with-management-on) or [upgrade a paired host](docs/collector.md#upgrade-a-paired-host).
+On Linux with systemd, the reporter hands signed requests to a [separate renewal service](docs/collector.md#the-reporter-service-with-management-on). For an existing pairing, [upgrade Collector to 1.3.0 first](docs/collector.md#upgrade-a-paired-host). Keep the pairing. If you rotate reporting keys, [confirm the switch](docs/collector.md#collector-key-changes) before retiring the old key.
 
 <table>
   <tr>

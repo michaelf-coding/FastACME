@@ -1,4 +1,5 @@
-﻿using ACMESharp.Protocol.Resources;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Protocol.Resources;
 using Autofac;
 using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.Configuration.Arguments;
@@ -123,7 +124,9 @@ namespace PKISharp.WACS
 
             // Validate all orders that need it
             var alwaysTryValidation = runLevel.HasFlag(RunLevel.Test) || runLevel.HasFlag(RunLevel.NoCache);
-            var validationRequired = fromServer.Where(x => x.Order.Details != null && (x.Order.Valid == false || alwaysTryValidation));
+            var validationRequired = fromServer.Where(x =>
+                x.Order.Details != null && x.Order.Details.Payload.Status != AcmeClient.OrderProcessing &&
+                (x.Order.Valid == false || alwaysTryValidation));
             await validator.ValidateOrders(validationRequired, runLevel);
 
             // Download all the orders in parallel
@@ -285,8 +288,12 @@ namespace PKISharp.WACS
             {
                 return null;
             }
-            if (cachedCertificate.CacheFile.LastWriteTime <
-                DateTime.Now.AddDays(settings.Cache.ReuseDays * -1))
+            if (cachedCertificate.Leaf.NotAfter <= DateTime.UtcNow)
+            {
+                context.ReplaceCertificate = true;
+            }
+            if (context.ReplaceCertificate || settings.Cache.ReuseDays <= 0 ||
+                cachedCertificate.CacheFile.LastWriteTimeUtc <= DateTime.UtcNow.AddDays(-settings.Cache.ReuseDays))
             {
                 return null;
             }
@@ -326,7 +333,7 @@ namespace PKISharp.WACS
             context.Order.KeyPath = context.Order.Renewal.CsrPluginOptions?.ReusePrivateKey == true
                 ? cacheService.Key(context.Order).FullName
                 : null;
-            context.Order.Details = await orderManager.GetOrCreate(context.Order, clientManager, context.CachedCertificate, context.RunLevel);
+            context.Order.Details = await orderManager.GetOrCreate(context.Order, clientManager, context.CachedCertificate, context.RunLevel, context.ReplaceCertificate);
 
             // Sanity checks
             if (context.Order.Details == null)
@@ -497,9 +504,8 @@ namespace PKISharp.WACS
                     }
                     if (!await installationPlugin.Backend.Install(storeInfo, newCertificate, previousCertificate))
                     {
-                        // This is not truly fatal, other installation plugins might still be able to do
-                        // something useful, and also we don't want to break compatability for users depending
-                        // on scripts that return an error
+                        // Later installers may still be useful, but a partial installation
+                        // must not authorize removal of the previous certificate.
                         context.OrderResult.AddErrorMessage($"Installation plugin {installationPlugin.Meta.Name} encountered an error");
                     }
                 }
@@ -510,7 +516,7 @@ namespace PKISharp.WACS
                 context.OrderResult.AddErrorMessage($"Install failed: {reason}");
                 return false;
             }
-            return true;
+            return context.OrderResult.Success != false;
         }
 
         /// <summary>

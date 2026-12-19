@@ -1,3 +1,4 @@
+<!-- Modified by the FastACME project from simple-acme. -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -14,6 +15,8 @@
   </PropertyGroup>
   
   <ItemGroup>
+    <!-- Both Azure ZIPs must include the version required by Key Vault Certificates. -->
+    <PackageReference Include="Azure.Core" Version="1.64.0" />
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
     <PackageReference Include="Azure.ResourceManager" Version="1.14.0" />
   </ItemGroup>

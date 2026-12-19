@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects.Identifiers;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.DomainObjects.Identifiers;
 using System.Collections.Generic;
 
 namespace PKISharp.WACS.Clients.IIS
@@ -12,6 +13,7 @@ namespace PKISharp.WACS.Clients.IIS
         public IEnumerable<byte>? PreviousCertificate { get; set; }
         public List<string> UpdatedBindings { get; } = [];
         public List<string> AddedBindings { get; } = [];
+        internal bool Failed { get; set; }
         public int TouchedBindings => UpdatedBindings.Count + AddedBindings.Count;
     }
 }

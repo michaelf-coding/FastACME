@@ -131,6 +131,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
             catch (Exception ex)
             {
                 _log.Error(ex, "Error copying certificate to pfx path");
+                throw;
             }
             return new StoreInfo() {
                 Name = Trigger,

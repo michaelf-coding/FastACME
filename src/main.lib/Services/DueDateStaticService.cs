@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.DomainObjects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,7 +18,7 @@ namespace PKISharp.WACS.Services
                 return null;
             }
             return currentOrders.
-                OrderBy(x => x.DueDate.Start).
+                OrderBy(x => DueDateRuntimeService.Utc(x.DueDate.Start)).
                 FirstOrDefault()?.
                 DueDate;
         }
@@ -25,14 +26,14 @@ namespace PKISharp.WACS.Services
         public virtual bool IsDue(Renewal renewal)
         {
             var dueDate = DueDate(renewal);
-            return dueDate == null || dueDate.Start < DateTime.Now;
+            return dueDate == null || DueDateRuntimeService.Utc(dueDate.Start) <= DateTime.UtcNow;
         }
 
         private List<StaticOrderInfo> Mapping(Renewal renewal)
         {
             // Get most recent expire date for each order
             var expireMapping = new Dictionary<string, StaticOrderInfo>();
-            foreach (var history in renewal.History.OrderBy(h => h.Date))
+            foreach (var history in renewal.History.OrderBy(h => DueDateRuntimeService.Utc(h.Date)))
             {
                 try
                 {

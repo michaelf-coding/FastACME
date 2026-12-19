@@ -1,4 +1,5 @@
-﻿using FluentFTP;
+﻿// Modified by the FastACME project from simple-acme.
+using FluentFTP;
 using FluentFTP.Exceptions;
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Services;
@@ -164,17 +165,18 @@ namespace PKISharp.WACS.Clients
             writer.Flush();
             stream.Position = 0;
 
-            var uri = new Uri(ftpPath);
+            var status = await UploadStream(new Uri(ftpPath), stream);
+            if (status != FtpStatus.Success)
+            {
+                throw new IOException($"FTP upload did not succeed (status {status}).");
+            }
+            log.Debug("Upload {ftpPath} status {StatusDescription}", ftpPath, status);
+        }
+
+        internal virtual async Task<FtpStatus> UploadStream(Uri uri, Stream stream)
+        {
             var client = await CreateClient(uri);
-            var status = await client.UploadStream(stream, uri.PathAndQuery, FtpRemoteExists.Overwrite, true);
-            if (status == FtpStatus.Success)
-            {
-                log.Debug("Upload {ftpPath} status {StatusDescription}", ftpPath, status);
-            }
-            else
-            {
-                log.Warning("Upload {ftpPath} status {StatusDescription}", ftpPath, status);
-            }
+            return await client.UploadStream(stream, uri.PathAndQuery, FtpRemoteExists.Overwrite, true);
         }
 
         public async Task<IEnumerable<string>> GetFiles(string ftpPath)

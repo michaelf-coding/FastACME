@@ -25,6 +25,8 @@ Choose **O** at the main menu to inspect additional settings.
 - Inspect scheduled jobs for another client processing the same names. Confirm the executable path, flags, user and permissions.
 - Verify the notification destination before sending a test. Keep diagnostic logs and account files private.
 
+Windows updates the scheduled task in place and keeps its existing identity unless you choose a different one. If the account needs a password, update the task interactively. On Linux, run explicit cron setup (`--setuptaskscheduler`) as root. After a setup error, check which job is still registered and where it points.
+
 ## Exercise the scheduled path in staging
 
 The following command can issue certificates and run installation steps for **due** test renewals. Run it only after checking each entry in the staging list.
@@ -35,6 +37,8 @@ The following command can issue certificates and run installation steps for **du
 
 A successful exit with nothing due verifies only that the check ran. For a renewal test, compare the certificate serial number and expiry before and after a due run. Verify the served certificate independently, check that temporary TXT values are gone, and confirm the next scheduled run.
 
+A due renewal replaces the previously installed certificate. After a failed installation, a retry can reuse a fresh certificate from the cache. Check all destinations before retrying. A failed [installation script](troubleshooting.md#scripts) can leave some files or bindings updated.
+
 ## Switch over or roll back
 
-Before production use, follow the [migration checklist](../DNS-01.md#moving-an-existing-renewal). Removing `--test` changes the CA and can select a different configuration. Review production settings independently. Retire the previous job only after confirming the replacement. If a cutover fails, pause the new job, restore the protected configuration and previous binding, verify the certificate being served, then resume the original job.
+Before production use, follow the [migration checklist](../DNS-01.md#moving-an-existing-renewal). Removing `--test` changes the CA and can select a different configuration. Review production settings independently. Retire the previous job only after confirming the replacement. If a cutover fails, pause the new job, restore the protected configuration and previous binding, verify the certificate being served, then resume the original job. For paired hosts, also follow the [reporter rollback steps](collector.md#roll-back-a-paired-host).

@@ -38,6 +38,10 @@ First check the executable path, build, account, configuration directory and CA 
 
 ## Scripts
 
+An installation script must exit with code `0` to report success. Older versions could mark a renewal successful after a nonzero exit. If a script uses nonzero codes for expected outcomes, update it to return `0` for those outcomes before upgrading. A missing script, startup failure, timeout or nonzero exit now fails the order even if later installation steps succeed. The pre- and post-execution hooks keep their existing behavior.
+
+When a store fails, FastACME skips installation for that order. A failed store or installation also skips removal of the previous certificate. Files or bindings already updated remain changed. Check each destination before retrying.
+
 Installation, validation, notification, secret and pre/post-execution scripts receive their parameters as configured, with each `{Token}` replaced by its value. Each value is encoded for the program that runs the script, so it arrives as one piece of text: PowerShell for `.ps1`, `sh` for `.sh`, the command processor for `.bat` and `.cmd`, and the program itself otherwise.
 
 Each value is also available to the script as an environment variable named `FASTACME_` followed by the token name in capitals, for example `FASTACME_RENEWALID`, `FASTACME_CACHEPASSWORD` or `FASTACME_TOKEN`. Prefer the environment variables, especially for passwords and other secrets. Secrets from `{vault://...}` tokens are only passed as parameters.

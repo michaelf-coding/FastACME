@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32.TaskScheduler;
+﻿// Modified by the FastACME project from simple-acme.
+using Microsoft.Win32.TaskScheduler;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Extensions;
 using System;
@@ -205,19 +206,12 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         public async Net.Task SetupAutoRenew(RunLevel runLevel)
         {
-            if (!await InstallLocation.VerifyForSetup(log, settings, input, runLevel))
-            {
-                return;
-            }
+            await InstallLocation.VerifyForSetup(log, settings, input, runLevel);
             using var taskService = new TaskService();
-            var existingTask = ExistingTask;
-            if (existingTask != null)
-            {
-                log.Information("Deleting existing task {taskName} from Windows Task Scheduler.", TaskName);
-                taskService.RootFolder.DeleteTask(TaskName, false);
-            }
+            using var existingTask = taskService.GetTask(TaskName);
+            var principal = existingTask?.Definition.Principal;
 
-            log.Information("Adding Task Scheduler entry with the following settings", TaskName);
+            log.Information("Registering Task Scheduler entry with the following settings");
             log.Information("- Name {name}", TaskName);
             log.Information("- Path {action}", WorkingDirectory);
             log.Information("- Command {exec} {action}", ExecutingFile, Arguments);
@@ -229,7 +223,7 @@ namespace PKISharp.WACS.Services
             log.Information("- Time limit {limit}", settings.ScheduledTask.ExecutionTimeLimit);
 
             // Create a new task definition and assign properties
-            var task = taskService.NewTask();
+            using var task = taskService.NewTask();
             task.RegistrationInfo.Description = "Check for renewal of ACME certificates.";
 
             var now = DateTime.Now;
@@ -261,92 +255,70 @@ namespace PKISharp.WACS.Services
             _ = task.Actions.Add(new ExecAction(actionPath, Arguments, workingPath));
 
             task.Principal.RunLevel = TaskRunLevel.Highest;
+            var existingUser = principal?.LogonType == TaskLogonType.Group ? principal.GroupId : principal?.UserId;
+            await RegisterTask(runLevel, existingUser, principal?.LogonType, (creation, user, password, logonType) =>
+            {
+                if (logonType == TaskLogonType.Group)
+                {
+                    task.Principal.GroupId = user;
+                }
+                else
+                {
+                    task.Principal.UserId = user;
+                }
+                task.Principal.LogonType = logonType;
+                using var registered = taskService.RootFolder.RegisterTaskDefinition(
+                    TaskName, task, creation, user, password, logonType)
+                    ?? throw new InvalidOperationException("Windows did not register the scheduled task.");
+            });
+        }
+
+        // Leave the current task in place until Windows accepts the replacement.
+        internal async Net.Task RegisterTask(RunLevel runLevel, string? existingUser, TaskLogonType? existingLogon,
+            Action<TaskCreation, string, string?, TaskLogonType> register)
+        {
+            var interactive = runLevel.HasFlag(RunLevel.Interactive);
             while (true)
             {
+                var user = existingLogon == null ? "SYSTEM" : existingUser;
+                var logonType = existingLogon ?? TaskLogonType.ServiceAccount;
+                if (!arguments.UseDefaultTaskUser && interactive && runLevel.HasFlag(RunLevel.Advanced) &&
+                    await input.PromptYesNo("Do you want to specify the user the task will run as?", false))
+                {
+                    user = await input.RequestString("Enter the username (Domain\\username)");
+                    logonType = TaskLogonType.Password;
+                }
+                if (string.IsNullOrWhiteSpace(user))
+                {
+                    throw new InvalidOperationException("A scheduled task account is required.");
+                }
+
+                string? password = null;
+                if (logonType is TaskLogonType.Password or TaskLogonType.InteractiveTokenOrPassword)
+                {
+                    if (!interactive)
+                    {
+                        throw new InvalidOperationException("The existing scheduled task requires a password. Update it interactively.");
+                    }
+                    password = await input.ReadPassword($"Password for {user}");
+                    if (string.IsNullOrEmpty(password))
+                    {
+                        throw new InvalidOperationException("The scheduled task password is required.");
+                    }
+                }
+
                 try
                 {
-                    if (!arguments.UseDefaultTaskUser &&
-                        runLevel.HasFlag(RunLevel.Interactive | RunLevel.Advanced) &&
-                        await input.PromptYesNo($"Do you want to specify the user the task will run as?", false))
-                    {
-                        // Ask for the login and password to allow the task to run 
-                        var username = await input.RequestString("Enter the username (Domain\\username)");
-                        var password = await input.ReadPassword("Enter the user's password");
-                        log.Debug("Creating task to run as {username}", username);
-                        try
-                        {
-                            taskService.RootFolder.RegisterTaskDefinition(
-                                TaskName,
-                                task,
-                                TaskCreation.Create,
-                                username,
-                                password,
-                                TaskLogonType.Password);
-                        }
-                        catch (UnauthorizedAccessException)
-                        {
-                            log.Error("Unable to register scheduled task, please run as administrator or equivalent");
-                        }
-                    }
-                    else if (existingTask != null)
-                    {
-                        log.Debug("Creating task to run with previously chosen credentials");
-                        string? password = null;
-                        string? username = null;
-                        if (existingTask.Definition.Principal.LogonType == TaskLogonType.Password)
-                        {
-                            username = existingTask.Definition.Principal.UserId;
-                            password = await input.ReadPassword($"Password for {username}");
-                        }
-                        task.Principal.UserId = existingTask.Definition.Principal.UserId;
-                        task.Principal.LogonType = existingTask.Definition.Principal.LogonType;
-                        try
-                        {
-                            taskService.RootFolder.RegisterTaskDefinition(
-                                TaskName,
-                                task,
-                                TaskCreation.CreateOrUpdate,
-                                username,
-                                password,
-                                existingTask.Definition.Principal.LogonType);
-                        }
-                        catch (UnauthorizedAccessException)
-                        {
-                            log.Error("Unable to register scheduled task, please run as administrator or equivalent");
-                        }
-                    }
-                    else
-                    {
-                        log.Debug("Creating task to run as system user");
-                        task.Principal.UserId = "SYSTEM";
-                        task.Principal.LogonType = TaskLogonType.ServiceAccount;
-                        try
-                        {
-                            taskService.RootFolder.RegisterTaskDefinition(
-                                TaskName,
-                                task,
-                                TaskCreation.CreateOrUpdate,
-                                null,
-                                null,
-                                TaskLogonType.ServiceAccount);
-                        }
-                        catch (UnauthorizedAccessException)
-                        {
-                            log.Error("Unable to register scheduled task, please run as administrator or equivalent");
-                        }
-                    }
-                    break;
+                    register(TaskCreation.CreateOrUpdate, user, password, logonType);
+                    return;
                 }
-                catch (COMException cex)
+                catch (COMException ex) when (ex.HResult == -2147023570 && password != null)
                 {
-                    if (cex.HResult == -2147023570)
-                    {
-                        log.Warning("Invalid username/password, please try again");
-                    }
-                    else
-                    {
-                        throw;
-                    }
+                    log.Warning("Invalid username/password, please try again");
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    throw new UnauthorizedAccessException("Unable to register the scheduled task. Run as administrator or equivalent.", ex);
                 }
             }
         }

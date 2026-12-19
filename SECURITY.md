@@ -6,6 +6,8 @@
 
 | Version | Security fixes |
 | --- | --- |
+| 2.8.x | Yes |
+| 2.7.x | Yes |
 | 2.6.x | Yes |
 | 2.5.x | Yes |
 | Release candidates and earlier builds | No. Upgrade to the latest stable release. |

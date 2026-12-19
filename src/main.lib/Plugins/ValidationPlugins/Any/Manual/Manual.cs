@@ -1,4 +1,5 @@
-﻿using ACMESharp.Authorizations;
+﻿// Modified by the FastACME project from simple-acme.
+using ACMESharp.Authorizations;
 using ACMESharp.Protocol.Resources;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Context;
@@ -9,6 +10,7 @@ using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
@@ -25,8 +27,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         ILogService log,
         ISettings settings) : IValidationPlugin
     {
-        private ManualDns? _manualDns;
-        private ManualHttp? _manualHttp;
+        private readonly ChallengeBatch _batch = new();
 
         /// <summary>
         /// User can prepare multiple challenges before proceeding to validation
@@ -46,10 +47,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
             }
             return await input.ChooseRequired(
                 "How would you like to prove that you own the domain?",
-                supportedChallenges, c => Choice.Create(c,
+                supportedChallenges.OrderBy(c => c.Type, StringComparer.Ordinal), c => Choice.Create(c,
                    c.Type switch
                    {
-                       Constants.Dns01ChallengeType => "Create a DNS record",
+                       Constants.Dns01ChallengeType => "Create a temporary DNS record",
                        Constants.Http01ChallengeType => "Upload a file",
                        _ => "Unknown (bug?)"
                    }));
@@ -63,24 +64,23 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         /// <exception cref="InvalidOperationException"></exception>
         public async Task<bool> PrepareChallenge(ValidationContext context)
         {
-            if (context.ChallengeDetails is Dns01ChallengeValidationDetails dnsChallenge)
+            try
             {
-                _manualDns = new ManualDns(dnsClient, log, input, settings);
-                return await _manualDns.PrepareChallenge(context, dnsChallenge);
+                return context.ChallengeDetails switch
+                {
+                    Dns01ChallengeValidationDetails => await _batch.Prepare(new ManualDns(dnsClient, log, input, settings), context),
+                    Http01ChallengeValidationDetails => await _batch.Prepare(new ManualHttp(pars, input, context.Label), context),
+                    _ => false
+                };
             }
-            else if (context.ChallengeDetails is Http01ChallengeValidationDetails httpChallenge)
+            catch (OperationCanceledException)
             {
-                _manualHttp = new ManualHttp(pars, input);
-                return await _manualHttp.PrepareChallenge(context, httpChallenge);
+                log.Warning("User aborted");
+                return false;
             }
-            return false;
         }
 
-        public async Task CleanUp() =>
-            await (
-                _manualDns?.CleanUp() ??
-                _manualHttp?.CleanUp() ??
-                Task.CompletedTask);
+        public Task CleanUp() => _batch.CleanUp();
 
         public Task Commit() => Task.CompletedTask;
     }

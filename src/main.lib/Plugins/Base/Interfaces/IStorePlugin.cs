@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.DomainObjects;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.Interfaces
@@ -6,9 +7,9 @@ namespace PKISharp.WACS.Plugins.Interfaces
     public interface IStorePlugin : IPlugin
     {
         /// <summary>
-        /// Persist certificate and update CertificateInfo
+        /// Persist the certificate. Throw if a required write fails.
         /// </summary>
-        /// <param name="certificateInfo"></param>
+        /// <returns>Optional metadata for installation steps. A null result still indicates success.</returns>
         Task<StoreInfo?> Save(ICertificateInfo certificateInfo, IFriendlyNameInfo nameInfo);
 
         /// <summary>
