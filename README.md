@@ -106,21 +106,21 @@ For the `wacs` commands below, use `.\wacs.exe` in elevated PowerShell or `sudo 
 
 **Reporting only.** [Pair the host](docs/collector.md#pair-a-machine) with `wacs --collector setup`. **Setup sends a signed, encrypted report immediately.** It includes names, expiry dates, key types and challenge methods. Certificate private keys and DNS credentials stay on the host. Enable the reporter service or run `wacs --collector run` for daily updates. Use `wacs --collector status` to check the last acknowledgment.
 
-**Optional remote renewal.** Run `wacs --collector manage` on the paired host, verify the management key fingerprint and allow `renew`. The collector can then request an existing renewal by ID. The host fetches signed commands in replies to its own requests and runs the renewal with the locally configured plugins, credentials and scripts. Use `wacs --collector manage --off` to return to reporting only.
+**Optional remote renewal.** Run `wacs --collector manage` on the paired host and verify the management key fingerprint. If you enable `renew`, the host accepts signed requests to run an existing renewal by ID. [Forced runs](docs/collector.md#what-you-allow) can start before the certificate is due. The host fetches commands in replies to its own requests and runs the renewal with the locally configured plugins, credentials and scripts. Use `wacs --collector manage --off` to return to reporting only.
 
 On Linux with systemd, the reporter hands signed requests to a [separate renewal service](docs/collector.md#the-reporter-service-with-management-on). For an existing pairing, [upgrade Collector to 1.3.0 first](docs/collector.md#upgrade-a-paired-host). Keep the pairing. If you rotate reporting keys, [confirm the switch](docs/collector.md#collector-key-changes) before retiring the old key.
 
 <table>
   <tr>
     <td>
-      <img src="docs/screenshots/collector-manage.png" alt="The collector manage command asking for the management key, showing its SHA-256 fingerprint for comparison, then asking whether the collector may renew certificates and how often to poll">
-      <p align="center"><b>Allow remote renewal.</b> <code>wacs --collector manage</code> pins the management key after you confirm its fingerprint.</p>
+      <img src="docs/screenshots/collector-manage.png" alt="The administrator confirms the SHA-256 fingerprint, allows signed requests to run existing renewals including forced runs, and accepts the 15-minute poll interval.">
+      <p align="center"><b>Allow remote renewal.</b> <code>wacs --collector manage</code> pins the management key after you confirm its fingerprint. The example key is shortened.</p>
     </td>
   </tr>
   <tr>
     <td>
-      <img src="docs/screenshots/collector-status.png" alt="The collector status command showing the last acknowledgment, the next scheduled report, the pinned management key fingerprint, the allowed actions, the poll interval and the last command sequence">
-      <p align="center"><b>Check the reporter.</b> <code>wacs --collector status</code> shows the last acknowledgment, the next report and what the collector may do.</p>
+      <img src="docs/screenshots/collector-status.png" alt="Reporter status shows the client ID, last acknowledgment, next scheduled attempt and pinned fingerprint. The allowed action is renew, the poll interval is 15 minutes and the last consumed sequence is 0.">
+      <p align="center"><b>Check the reporter.</b> <code>wacs --collector status</code> shows the client ID, the reporting schedule and what the collector may do.</p>
     </td>
   </tr>
 </table>
