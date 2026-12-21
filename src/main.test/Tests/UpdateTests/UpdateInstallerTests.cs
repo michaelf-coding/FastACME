@@ -178,11 +178,12 @@ public sealed class UpdateInstallerTests
     public async Task ReplacesAnExecutableThatIsRunning()
     {
         using var test = new Fixture();
+        // The shell waits for its input. Tools such as sleep can depend on the name of their file.
         var (program, arguments) = OperatingSystem.IsWindows()
-            ? (Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1") : ("/bin/sleep", "60");
+            ? (Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1") : ("/bin/sh", "");
         File.Copy(program, test.Program("wacs"), overwrite: true);
         using (var running = Process.Start(new ProcessStartInfo(test.Program("wacs"), arguments)
-            { UseShellExecute = false, RedirectStandardOutput = true })!)
+            { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true })!)
         {
             try
             {

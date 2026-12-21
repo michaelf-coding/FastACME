@@ -24,7 +24,8 @@ if ($IsWindows) {
 	$rid, $executable, $program = "win-x64", "wacs.exe", (Join-Path $env:ProgramFiles "FastACME")
 	$collectorArchive, $collectorData = "FastACME-Collector.v$CollectorVersion.win-x64.zip", (Join-Path $env:ProgramData "collector-test")
 } else {
-	$rid, $executable, $program = "linux-x64", "wacs", "/opt/fastacme"
+	# Hosted runners make /opt writable for every user, which the service installation refuses
+	$rid, $executable, $program = "linux-x64", "wacs", "/srv/fastacme"
 	$collectorArchive, $collectorData = "FastACME-Collector.v$CollectorVersion.linux-x64.tar.gz", "/var/lib/collector-test"
 }
 $wacs = Join-Path $program $executable
