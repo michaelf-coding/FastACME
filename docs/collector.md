@@ -107,6 +107,8 @@ The systemd unit `fastacme-reporter.service` runs as root. Installing it does no
 
 Setup creates a new signing identity. It saves the pairing and prints `OK` only after an authenticated acknowledgment. Interactive machine setup then offers to install and start the service. Press Enter to skip installation or answer `y` to enable it. A later installation error leaves the pairing intact.
 
+![Setup asks for the collector's IP address, UDP port and remote key, masks the key and prints OK. It then offers to install and start the reporting service.](screenshots/collector-setup.png)
+
 Run these commands from the same installation with administrative privileges. Use `.\wacs.exe` on Windows or `sudo ./wacs` on Linux in place of `wacs`.
 
 | Command | Effect |
