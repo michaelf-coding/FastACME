@@ -1,9 +1,10 @@
 name: Release
 
 # Builds the release artifacts for a version tag and publishes them as a
-# GitHub release of this repository. The tag must equal "v" followed by
+# draft GitHub release of this repository. The tag must equal "v" followed by
 # the <Version> in src/main/wacs.csproj, and the release notes must exist
-# at docs/release-notes/<version>.md.
+# at docs/release-notes/<version>.md. A stable release also needs its update
+# policy at docs/release-notes/<version>.json.
 
 on:
   push:
@@ -41,6 +42,7 @@ jobs:
         [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
         [[ "$(git rev-parse HEAD)" == "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" ]]
         test -s "docs/release-notes/${RELEASE_TAG#v}.md"
+        [[ "$RELEASE_TAG" == *-* ]] || test -s "docs/release-notes/${RELEASE_TAG#v}.json"
         for address in "$(git show -s --format=%ae HEAD)" "$(git show -s --format=%ce HEAD)" "$(git for-each-ref --format='%(taggeremail:trim)' "refs/tags/$RELEASE_TAG")"; do
           case "$address" in
             ""|noreply@github.com|*@users.noreply.github.com) ;;
@@ -86,11 +88,18 @@ jobs:
     - name: Verify checksums
       working-directory: out/release
       run: sha256sum --check --strict SHA256SUMS.txt
+    - name: Write the update manifest
+      if: ${{ !contains(env.RELEASE_TAG, '-') }}
+      run: |
+        version="${RELEASE_TAG#v}"
+        python3 .github/scripts/update_manifest.py fastacme "$version" out/release "docs/release-notes/$version.json"
     - name: Attest the release files
       uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
       with:
         subject-path: out/release/*
-    - name: Publish release
+    # A stable release stays a draft until its update manifest is signed with the release key,
+    # which is not available to this workflow. Prereleases have no manifest.
+    - name: Create the release
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
@@ -101,7 +110,12 @@ jobs:
           echo "::error::Release notes not found at $notes"
           exit 1
         fi
-        prerelease=""
-        case "$version" in *-*) prerelease="--prerelease" ;; esac
+        # A second draft for the same tag would leave it unclear which files were signed.
+        existing="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id")"
+        if [[ -n "$existing" ]]; then
+          echo "::error::A release or draft for $RELEASE_TAG already exists. Delete the draft before building again."
+          exit 1
+        fi
+        case "$version" in *-*) state="--prerelease" ;; *) state="--draft" ;; esac
         gh release create "$RELEASE_TAG" out/release/* --verify-tag \
-          --title "FastACME $version" --notes-file "$notes" $prerelease
+          --title "FastACME $version" --notes-file "$notes" "$state"
