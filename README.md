@@ -22,7 +22,7 @@ Each host can run independently. For a shared view of expiry dates, [report to y
 
 ## Quick start
 
-This guide targets [FastACME 2.8.0](docs/release-notes/2.8.0.md). If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. For an existing installation, start with the [upgrade checklist](docs/getting-started.md#upgrade-an-existing-installation).
+This guide targets [FastACME 2.9.0](docs/release-notes/2.9.0.md). If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. For an existing installation, start with the [upgrade checklist](docs/getting-started.md#upgrade-an-existing-installation).
 
 1. [Download a self-contained ZIP](https://github.com/michaelf-coding/FastACME/releases) and `SHA256SUMS.txt`. Choose Windows (`win-x64`, `win-x86`, `win-arm64`) or Linux (`linux-x64`, `linux-arm64`). The **pluggable** build loads external plugins. The smaller **trimmed** build includes only built-in plugins.
 2. [Verify each download](docs/release-checks.md#verify-a-download) before extracting it. For releases with per-file attestations, verify the archive and checksum file against the release tag. Always compare the archive's SHA-256 digest with its entry in `SHA256SUMS.txt`. FastACME 2.6.0 provides checksums only.
@@ -106,20 +106,20 @@ For the `wacs` commands below, use `.\wacs.exe` in elevated PowerShell or `sudo 
 
 **Reporting only.** [Pair the host](docs/collector.md#pair-a-machine) with `wacs --collector setup`. **Setup sends a signed, encrypted report immediately.** It includes names, expiry dates, key types and challenge methods. Certificate private keys and DNS credentials stay on the host. Enable the reporter service or run `wacs --collector run` for daily updates. Use `wacs --collector status` to check the last acknowledgment.
 
-**Optional remote renewal.** Run `wacs --collector manage` on the paired host and verify the management key fingerprint. If you enable `renew`, the host accepts signed requests to run an existing renewal by ID. [Forced runs](docs/collector.md#what-you-allow) can start before the certificate is due. The host fetches commands in replies to its own requests and runs the renewal with the locally configured plugins, credentials and scripts. Use `wacs --collector manage --off` to return to reporting only.
+**Optional remote renewals and updates.** Run `wacs --collector manage` on the paired host and verify the management key fingerprint. If you enable `renew`, the host accepts signed requests to run an existing renewal by ID. [Forced runs](docs/collector.md#what-you-allow) can start before the certificate is due. The host fetches commands in replies to its own requests and runs the renewal with the locally configured plugins, credentials and scripts. If you enable `update`, the host also accepts signed requests to [install the latest FastACME release](docs/updates.md#start-the-update-from-the-collector), which it downloads and verifies itself. Use `wacs --collector manage --off` to return to reporting only.
 
-On Linux with systemd, the reporter hands signed requests to a [separate renewal service](docs/collector.md#the-reporter-service-with-management-on). For an existing pairing, [upgrade Collector to 1.3.0 first](docs/collector.md#upgrade-a-paired-host). Keep the pairing. If you rotate reporting keys, [confirm the switch](docs/collector.md#collector-key-changes) before retiring the old key.
+On Linux with systemd, the reporter hands signed requests to a [separate action service](docs/collector.md#the-reporter-service-with-management-on). For an existing pairing, [upgrade Collector to 1.4.0 first](docs/collector.md#upgrade-a-paired-host). Keep the pairing. If you rotate reporting keys, [confirm the switch](docs/collector.md#collector-key-changes) before retiring the old key.
 
 <table>
   <tr>
     <td>
-      <img src="docs/screenshots/collector-manage.png" alt="The administrator confirms the SHA-256 fingerprint, allows signed requests to run existing renewals including forced runs, and accepts the 15-minute poll interval.">
-      <p align="center"><b>Allow remote renewal.</b> <code>wacs --collector manage</code> pins the management key after you confirm its fingerprint. The example key is shortened.</p>
+      <img src="docs/screenshots/collector-manage.png" alt="The administrator confirms the SHA-256 fingerprint, allows signed requests to run existing renewals and to update FastACME, declines new major versions and accepts the 15-minute poll interval.">
+      <p align="center"><b>Allow remote actions.</b> <code>wacs --collector manage</code> pins the management key after you confirm its fingerprint. The example key is shortened.</p>
     </td>
   </tr>
   <tr>
     <td>
-      <img src="docs/screenshots/collector-status.png" alt="Reporter status shows the client ID, last acknowledgment, next scheduled attempt and pinned fingerprint. The allowed action is renew, the poll interval is 15 minutes and the last consumed sequence is 0.">
+      <img src="docs/screenshots/collector-status.png" alt="Reporter status shows the client ID, last acknowledgment, next scheduled attempt and pinned fingerprint. The allowed actions are renew and update, the poll interval is 15 minutes and the last consumed sequence is 0.">
       <p align="center"><b>Check the reporter.</b> <code>wacs --collector status</code> shows the client ID, the reporting schedule and what the collector may do.</p>
     </td>
   </tr>
@@ -131,7 +131,7 @@ On Linux with systemd, the reporter hands signed requests to a [separate renewal
 - [Release verification](docs/release-checks.md) covers downloads, checksums and reproducing the build.
 - [DNS-01 operations](DNS-01.md) and [renewals](docs/renewals.md) cover configuration, migration and rollback.
 - [Updates](docs/updates.md) cover the daily check, one-step updates and going back to the previous version.
-- [Certificate reporting](docs/collector.md) includes a first test with an empty report, service setup and remote renewal.
+- [Certificate reporting](docs/collector.md) includes a first test with an empty report, service setup, remote renewals and remote updates.
 - [Troubleshooting](docs/troubleshooting.md) covers startup, permissions, DNS validation and [script parameters](docs/troubleshooting.md#scripts).
 
 ## Project
