@@ -2,6 +2,7 @@
 using ACMESharp;
 using Autofac;
 using Autofac.Core;
+using FastACME.Updates;
 using PKISharp.WACS.Clients;
 using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.Clients.DNS;
@@ -61,6 +62,7 @@ namespace PKISharp.WACS.Host
                 _ = builder.RegisterType<InputService>().As<IInputService>().SingleInstance();
                 _ = builder.RegisterType<ProxyService>().As<IProxyService>().SingleInstance();
                 _ = builder.RegisterType<UpdateClient>().SingleInstance();
+                _ = builder.RegisterType<UpdateService>().SingleInstance();
                 _ = builder.RegisterType<RenewalStoreDisk>().As<IRenewalStoreBackend>().SingleInstance();
                 _ = builder.RegisterType<RenewalStore>().As<IRenewalStore>().SingleInstance();
                 _ = builder.RegisterType<DomainParseService>().SingleInstance();
