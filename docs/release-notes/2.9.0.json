@@ -1,0 +1,7 @@
+{
+  "security": false,
+  "oneClick": true,
+  "rollbackSafe": true,
+  "minUpdateFrom": "2.8.0",
+  "requires": { "fastacme-collector": "1.3.0" }
+}

@@ -8,9 +8,9 @@
 		<Configurations>Debug;DebugTrimmed;Release;ReleaseTrimmed;</Configurations>
 		<ApplicationIcon>icon.ico</ApplicationIcon>
 		<StartupObject />
-		<Version>2.8.0</Version>
-		<AssemblyVersion>2.8.0.0</AssemblyVersion>
-		<FileVersion>2.8.0.0</FileVersion>
+		<Version>2.9.0</Version>
+		<AssemblyVersion>2.9.0.0</AssemblyVersion>
+		<FileVersion>2.9.0.0</FileVersion>
 
 		<PackAsTool>true</PackAsTool>
 		<ToolCommandName>wacs</ToolCommandName>

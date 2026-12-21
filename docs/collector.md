@@ -4,7 +4,7 @@
 
 Reporting is off by default. You can pair a machine, send a report on demand or run a separate reporting service. Renewal jobs keep their own schedule.
 
-This guide covers FastACME 2.8.0 with [FastACME Collector 1.3.0](https://github.com/michaelf-coding/FastACME-Collector/releases). The two projects release independently. For earlier builds, use the guides for your installed versions. Check `wacs --collector help` before pairing.
+This guide covers FastACME 2.9.0 with [FastACME Collector 1.4.0](https://github.com/michaelf-coding/FastACME-Collector/releases). The two projects release independently. For earlier builds, use the guides for your installed versions. Check `wacs --collector help` before pairing.
 
 The collector's optional [read-only API](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/api.md) uses mutual TLS. Every authorized reader can see all published certificate rows. The API cannot request renewals.
 
@@ -25,7 +25,7 @@ Keep the files in `src/main/bin/Release/net10.0/<runtime>/publish/` together. Re
 
 From FastACME 2.9.0, `wacs --update` [updates the client](updates.md#install-an-update) and its reporter service and keeps the pairing. The steps below apply to earlier versions.
 
-**Upgrade Collector to 1.3.0 first, then update each client to 2.8.0.** Keep the existing pairing. Running `setup` creates a new identity, sends a report and clears management consent. Use the [client upgrade checklist](getting-started.md#upgrade-an-existing-installation) and run the host commands as administrator or root.
+**Upgrade Collector to 1.4.0 first, then update each client to 2.9.0.** Keep the existing pairing. Running `setup` creates a new identity, sends a report and clears management consent. Use the [client upgrade checklist](getting-started.md#upgrade-an-existing-installation) and run the host commands as administrator or root.
 
 1. Use `wacs --collector status` to record the client ID, service state, management fingerprint and allowed actions. Review outstanding requests with `command list` on the collector. Cancel unwanted requests and let active renewals finish.
 2. Stop a foreground reporter with Ctrl+C. For an installed service, use the **old executable** to run `wacs --collector disable` before replacing files. If the executable path will change, run `wacs --collector uninstall` from the old location first. Uninstall keeps the pairing.
@@ -39,7 +39,7 @@ From FastACME 2.9.0, `wacs --update` [updates the client](updates.md#install-an-
 Pause reporting and [check the renewal job separately](renewals.md#switch-over-or-roll-back). Review `command list` and cancel stale requests before resuming, especially after restoring a backup that may contain completed commands.
 
 - **Restoring both sides.** Stop the collector and its API. Keep the newer data separate. Restore the matching pre-upgrade binaries, service settings, collector data and host reporter state together. Collector 1.2.0 can reject client records written by 1.3.0.
-- **Keeping Collector 1.3.0.** Once it accepts a timestamped report or poll from a host, returning that host to FastACME 2.7.1 or earlier requires [fresh pairing](#pair-a-machine). Record the old ID, run `setup` with a new pairing key, confirm the new ID and revoke the old ID on the collector. To allow renewals again, [run `manage`](#turn-it-on) on the host, verify the management key fingerprint and explicitly allow `renew`.
+- **Keeping Collector 1.3.0 or later.** Once it accepts a timestamped report or poll from a host, returning that host to FastACME 2.7.1 or earlier requires [fresh pairing](#pair-a-machine). Record the old ID, run `setup` with a new pairing key, confirm the new ID and revoke the old ID on the collector. To allow renewals again, [run `manage`](#turn-it-on) on the host, verify the management key fingerprint and explicitly allow `renew`.
 
 ## Before pairing
 
@@ -178,13 +178,13 @@ sudo ./wacs --collector manage
 4. Answer `y` to allow signed requests to install signed FastACME releases on this host and to restore the previous version. A second question asks whether this includes releases with a new major version.
 5. Enter the number of minutes between polls, from 5 to 1440, or press Enter to keep the displayed interval (15 minutes by default).
 
-![The administrator confirms the SHA-256 fingerprint, allows signed requests to run existing renewals including forced runs, and accepts the 15-minute poll interval.](screenshots/collector-manage.png)
+![The administrator confirms the SHA-256 fingerprint, allows signed requests to run existing renewals and to update FastACME, declines new major versions and accepts the 15-minute poll interval.](screenshots/collector-manage.png)
 
 The next report tells the collector what this host allows. A running service picks up the change within five minutes. Run `wacs --collector once` to send that report now.
 
 Use `wacs --collector status` to check the client ID, pinned fingerprint, allowed actions, poll interval and last consumed sequence. This example uses an isolated `--data` directory. A machine pairing also shows the service status.
 
-![Reporter status shows the client ID, last acknowledgment, next scheduled attempt and pinned fingerprint. The allowed action is renew, the poll interval is 15 minutes and the last consumed sequence is 0.](screenshots/collector-status.png)
+![Reporter status shows the client ID, last acknowledgment, next scheduled attempt and pinned fingerprint. The allowed actions are renew and update, the poll interval is 15 minutes and the last consumed sequence is 0.](screenshots/collector-status.png)
 
 Run `manage` again to change the key, the allowed actions or the interval. Pairing again with `setup` turns management off, because the opt-in belongs to one collector.
 
@@ -293,7 +293,7 @@ The client reads renewal history for the configured default ACME endpoint and ma
 
 Each row also carries the result of the renewal's latest run: its time, whether it succeeded, and the number of consecutive failed runs. It carries no error text. Collector uses it for alerts about failed scheduled renewals. Collector 1.2.0 and earlier do not accept it; the client then sends the report again without it and leaves it out for 7 days.
 
-Reports include a client ID, timestamp, nonce and FastACME version. The client signs and encrypts the report. FastACME 2.8.0 also timestamps the transfer ID of every report and poll. After accepting one such request, Collector 1.3.0 requires timestamps within five minutes of its clock for that client ID. See [rollback guidance](#roll-back-a-paired-host) before downgrading.
+Reports include a client ID, timestamp, nonce and FastACME version. The client signs and encrypts the report. From version 2.8.0, it also timestamps the transfer ID of every report and poll. After accepting one such request, Collector 1.3.0 and later require timestamps within five minutes of its clock for that client ID. See [rollback guidance](#roll-back-a-paired-host) before downgrading.
 
 Network observers can still see addresses, timing, packet sizes and the client ID. Certificate private keys, cache passwords, DNS credentials and renewal files stay local.
 

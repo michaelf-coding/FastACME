@@ -6,7 +6,7 @@ For an existing installation, use the [upgrade checklist](#upgrade-an-existing-i
 
 ## Use a release archive
 
-Choose a [published release](https://github.com/michaelf-coding/FastACME/releases). These examples target 2.8.0. If that version is not listed yet, use the guide for the version you downloaded.
+Choose a [published release](https://github.com/michaelf-coding/FastACME/releases). These examples target 2.9.0. If that version is not listed yet, use the guide for the version you downloaded.
 
 1. Select a [client ZIP](release-checks.md#downloads) for your platform. Choose `pluggable` for external plugins or `trimmed` for built-in plugins only.
 2. [Verify the files](release-checks.md#verify-a-download) before extracting them into a new directory.
@@ -18,7 +18,7 @@ Self-contained builds include the .NET runtime. Minimal Linux installations may 
 
 ## Build the client
 
-For a source build, install Git and the .NET SDK pinned in [global.json](../global.json) for your checkout. The 2.8.0 tag uses SDK 10.0.405. On Windows, run these commands in PowerShell.
+For a source build, install Git and the .NET SDK pinned in [global.json](../global.json) for your checkout. The 2.9.0 tag uses SDK 10.0.405. On Windows, run these commands in PowerShell.
 
 ```powershell
 git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
@@ -81,7 +81,7 @@ To leave without starting an order, press **C** here and **Q** at the main menu.
 
 The default build includes acme-dns and script validation. Other DNS providers, including Amazon Route 53, Google Cloud DNS and GoDaddy, are separate projects under `src/plugin.validation.dns.*`.
 
-**Release archive.** [Verify](release-checks.md#verify-a-download) and extract the plugin from the same release next to your pluggable client. For example, the Route 53 archive for 2.8.0 is `plugin.validation.dns.route53.v2.8.0.zip`.
+**Release archive.** [Verify](release-checks.md#verify-a-download) and extract the plugin from the same release next to your pluggable client. For example, the Route 53 archive for 2.9.0 is `plugin.validation.dns.route53.v2.9.0.zip`.
 
 **Windows source build.** From the repository root, publish the plugin and copy the files that the build output does not already contain. This example adds Route 53.
 
@@ -113,11 +113,11 @@ From version 2.9.0, FastACME can [install updates itself](updates.md#install-an-
 
 Check the [installation and configuration folder requirements](troubleshooting.md#startup-and-permissions) before updating the scheduled task or cron job. A manually launched client may run under a different identity from the one used for automatic renewal.
 
-**Before upgrading to 2.8.0**, check that [installation scripts](troubleshooting.md#scripts) exit with code `0` on success. Review [custom plugin compatibility](release-notes/2.8.0.md#custom-plugins). If paired, read the [Collector upgrade and rollback steps](collector.md#upgrade-a-paired-host) before the first report.
+**Before upgrading from 2.7.1 or earlier**, check that [installation scripts](troubleshooting.md#scripts) exit with code `0` on success. Review [custom plugin compatibility](release-notes/2.8.0.md#custom-plugins). If paired, read the [Collector upgrade and rollback steps](collector.md#upgrade-a-paired-host) before the first report.
 
 Review validation and notification settings before switching over. Confirm the FTPS certificate or SFTP host key with the server administrator. Check the HTTPS endpoints used by the CA and provider plugins, and verify that authenticated email delivery uses TLS.
 
-FTPS uses .NET TLS. FastACME 2.8.0 omits the GnuTLS libraries and separate archive. Leave the old DLLs behind when moving to a clean directory. Remove `Validation.Http.Ftp.UseGnuTls` or its older spelling `Validation.Ftp.UseGnuTls` from your settings. If either is enabled, the FTP plugin logs a warning and continues with .NET TLS.
+FTPS uses .NET TLS. FastACME 2.8.0 and later omit the GnuTLS libraries and separate archive. Leave the old DLLs behind when moving to a clean directory. Remove `Validation.Http.Ftp.UseGnuTls` or its older spelling `Validation.Ftp.UseGnuTls` from your settings. If either is enabled, the FTP plugin logs a warning and continues with .NET TLS.
 
 1. **Record the current setup.** Note the executable path, scheduled identity, active settings, CA, plugin versions, certificate bindings and scheduled jobs. For a move from simple-acme, also check [data paths and migration](../DNS-01.md#moving-an-existing-renewal).
 2. **Prepare a matching build.** [Verify](release-checks.md#verify-a-download) the client and its plugins and extract them together in a clean directory. On Linux, check the [native dependencies](#linux-prerequisites). Review [script parameters](troubleshooting.md#scripts) and any unattended account registration. When the CA publishes terms, use `--accepttos` only after reviewing and accepting them.
