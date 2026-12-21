@@ -137,7 +137,9 @@ public sealed class ManagedTransportTests
             new CommandResult(7, CommandResult.Failed, "", ""),
         };
         var exchange = ExchangeAsync(new(ManagedRequest.Report, 7, [ManagementState.Renew], results,
-            [Row, Row with { RenewalId = new string('a', 129) }, Row with { RenewalId = null }]), timeout.Token);
+            [Row, Row with { RenewalId = new string('a', 129) }, Row with { RenewalId = null },
+             Row with { RenewalId = "renewal-2", LastRenewal = new(new DateTimeOffset(2027, 1, 15, 3, 12, 0, TimeSpan.Zero), "failed", 3) }]),
+            timeout.Token);
         var request = await ReceiveAsync(timeout.Token);
         using (request.Cipher)
         {
@@ -157,6 +159,9 @@ public sealed class ManagedTransportTests
             // A renewal ID beyond the limit of the protocol is not reported, so no command can name it.
             Assert.IsFalse(rows[1].TryGetProperty("renewalId", out _));
             Assert.IsFalse(rows[2].TryGetProperty("renewalId", out _));
+            Assert.AreEqual("""{"at":"2027-01-15T03:12:00+00:00","status":"failed","failures":3}""",
+                rows[3].GetProperty("lastRenewal").GetRawText());
+            Assert.IsFalse(rows[0].TryGetProperty("lastRenewal", out _));
 
             var command = Command(8);
             await SendAsync(ReportReply.Seal(request.Cipher, request.Header, request.ReplyKey, Secret, ReplyBody(command)),

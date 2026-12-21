@@ -95,8 +95,9 @@ public static class CertificateSnapshot
             try
             {
                 var candidates = cache.Where(f => f.Name.StartsWith(prefix, StringComparison.Ordinal));
+                var last = LatestResult(renewal.History);
                 var error = ReadMatches(candidates, password, remaining,
-                    cert => AddCertificate(results, cert, rules, renewal.ValidationPluginOptions, renewal.Id));
+                    cert => AddCertificate(results, cert, rules, renewal.ValidationPluginOptions, renewal.Id, last));
                 if (remaining.Count != 0)
                 {
                     throw new InvalidDataException("A current certificate is missing or unreadable in the FastACME cache.", error);
@@ -259,8 +260,37 @@ public static class CertificateSnapshot
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
+    /// <summary>
+    /// The latest run of a renewal that recorded a result, as FastACME shows it in the renewal list.
+    /// Runs without a result, such as a successful revocation, are skipped.
+    /// </summary>
+    internal static LastRenewal? LatestResult(List<RenewResult> history)
+    {
+        var runs = history.Where(h => h.Success != null).OrderBy(h => h.Date).ToList();
+        if (runs.Count == 0)
+        {
+            return null;
+        }
+        var latest = runs[^1];
+        var at = latest.Date.Kind switch
+        {
+            DateTimeKind.Local => new DateTimeOffset(latest.Date.ToUniversalTime()),
+            _ => new DateTimeOffset(DateTime.SpecifyKind(latest.Date, DateTimeKind.Utc))
+        };
+        if (latest.Success == true)
+        {
+            return new LastRenewal(at, LastRenewal.Succeeded, 0);
+        }
+        var failures = 0;
+        for (var i = runs.Count - 1; i >= 0 && runs[i].Success == false && failures < LastRenewal.MaxFailures; i--)
+        {
+            failures++;
+        }
+        return new LastRenewal(at, LastRenewal.Failed, failures);
+    }
+
     private static void AddCertificate(List<CertificateStatus> results, X509Certificate2 cert,
-        SnapshotRule[] rules, SnapshotValidation? local, string renewalId)
+        SnapshotRule[] rules, SnapshotValidation? local, string renewalId, LastRenewal? last)
     {
         var san = cert.Extensions.OfType<X509SubjectAlternativeNameExtension>().SingleOrDefault();
         var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -290,7 +320,8 @@ public static class CertificateSnapshot
             var validation = rules.FirstOrDefault(r => r.Matches(website))?.ValidationPluginOptions ?? local;
             results.Add(new CertificateStatus(website, expiry, type, validation?.Challenge() ?? "unknown")
             {
-                RenewalId = renewalId
+                RenewalId = renewalId,
+                LastRenewal = last
             });
         }
     }

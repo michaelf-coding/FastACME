@@ -273,6 +273,8 @@ Reporting key rotation works with management off. It leaves the management key a
 
 The client reads renewal history for the configured default ACME endpoint and matches successful orders against cached PFX files. It reports DNS names and IP addresses, UTC expiry, public key type and the configured challenge method. A certificate can contribute several rows. Challenge details can be `unknown` and reflect current configuration. The snapshot cannot confirm which certificate a live site serves.
 
+Each row also carries the result of the renewal's latest run: its time, whether it succeeded, and the number of consecutive failed runs. It carries no error text. Collector uses it for alerts about failed scheduled renewals. Collector 1.2.0 and earlier do not accept it; the client then sends the report again without it and leaves it out for 7 days.
+
 Reports include a client ID, timestamp, nonce and FastACME version. The client signs and encrypts the report. FastACME 2.8.0 also timestamps the transfer ID of every report and poll. After accepting one such request, Collector 1.3.0 requires timestamps within five minutes of its clock for that client ID. See [rollback guidance](#roll-back-a-paired-host) before downgrading.
 
 Network observers can still see addresses, timing, packet sizes and the client ID. Certificate private keys, cache passwords, DNS credentials and renewal files stay local.

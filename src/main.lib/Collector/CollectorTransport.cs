@@ -20,6 +20,21 @@ public sealed record CertificateStatus(string Website, DateTimeOffset ExpiresAt,
     // Local renewal that produced the certificate. Version 1 reports never carry it.
     [JsonIgnore]
     public string? RenewalId { get; init; }
+
+    // Result of the latest run of that renewal. Version 1 reports never carry it.
+    [JsonIgnore]
+    public LastRenewal? LastRenewal { get; init; }
+}
+
+/// <summary>
+/// Outcome of the latest renewal run that recorded a result. <see cref="Failures"/> counts the
+/// consecutive failed runs that end with the latest one and is 0 after a success. It carries no
+/// error text, so a report never exposes details from the renewal log.
+/// </summary>
+public sealed record LastRenewal(DateTimeOffset At, string Status, int Failures)
+{
+    internal const string Succeeded = "succeeded", Failed = "failed";
+    internal const int MaxFailures = 10_000;
 }
 public sealed record CollectorTarget(string Address, int Port, string Pin, string ClientId, string PreSharedKey = "")
 {
@@ -27,7 +42,12 @@ public sealed record CollectorTarget(string Address, int Port, string Pin, strin
 }
 
 internal sealed record StatusReport(string ClientId, DateTimeOffset ReportedAt, string Nonce,
-    string FastAcmeVersion, IReadOnlyList<CertificateStatus> Certificates);
+    string FastAcmeVersion, IReadOnlyList<ReportRow> Certificates);
+
+// Version 1 row. LastRenewal is left out when null, because collectors before 1.3.0 reject
+// unknown properties in a version 1 body.
+internal sealed record ReportRow(string Website, DateTimeOffset ExpiresAt, string CertificateType, string ChallengeType,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LastRenewal? LastRenewal = null);
 
 [JsonSerializable(typeof(StatusReport))]
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
@@ -35,7 +55,7 @@ internal partial class StatusJson : JsonSerializerContext { }
 
 // Version 2 request body. The wire format is specified in docs/protocol.md of FastACME-Collector.
 internal sealed record ManagedCertificate(string Website, DateTimeOffset ExpiresAt, string CertificateType,
-    string ChallengeType, string? RenewalId);
+    string ChallengeType, string? RenewalId, LastRenewal? LastRenewal = null);
 
 internal sealed record ReportedResult(ulong Sequence, string Status, string? Reason, string? Message);
 
@@ -343,7 +363,9 @@ public static class CollectorTransport
                 try
                 {
                     var report = new StatusReport(target.ClientId, DateTimeOffset.UtcNow,
-                        Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)), fastAcmeVersion, certificates);
+                        Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)), fastAcmeVersion,
+                        [.. certificates.Select(c => new ReportRow(c.Website, c.ExpiresAt, c.CertificateType,
+                            c.ChallengeType, c.LastRenewal))]);
                     byte[] body = JsonSerializer.SerializeToUtf8Bytes(report, StatusJson.Default.StatusReport);
                     if (body.Length > ReportFrame.MaxBody) return ReportOutcome.None;
                     byte[] signature = signer.SignData(body, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
@@ -435,7 +457,7 @@ public static class CollectorTransport
             request.Results.Count == 0 ? null : [.. request.Results.Select(r => new ReportedResult(r.Sequence, r.Status,
                 Limit(r.Reason, CommandResult.MaxReason), Limit(r.Message, CommandResult.MaxMessage)))],
             request.Certificates?.Select(c => new ManagedCertificate(c.Website, c.ExpiresAt, c.CertificateType,
-                c.ChallengeType, Limit(c.RenewalId, CommandVerifier.MaxRenewalId))).ToList());
+                c.ChallengeType, Limit(c.RenewalId, CommandVerifier.MaxRenewalId), c.LastRenewal)).ToList());
 
     private static string? Limit(string? text, int limit) => ProtocolText.IsValid(text, limit) ? text : null;
 
