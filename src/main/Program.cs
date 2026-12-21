@@ -1,5 +1,6 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using Autofac;
+using FastACME.Updates;
 using PKISharp.WACS.Collector;
 using PKISharp.WACS.Services;
 using System;
@@ -25,6 +26,20 @@ namespace PKISharp.WACS.Host
             if (args.Contains("--collector", StringComparer.OrdinalIgnoreCase))
             {
                 Environment.ExitCode = await CollectorCommand.ExecuteAsync(args, ManagedRenewal.RunAsync).ConfigureAwait(false);
+                return;
+            }
+
+            // Started by the updater of the previous version, which holds the lock of this program
+            if (args is [UpdateHost.TestArgument])
+            {
+                Environment.ExitCode = await InstallationTest.RunAsync().ConfigureAwait(false);
+                return;
+            }
+
+            // Restore the previous version when an update was interrupted, then start that version
+            if (await InstallationTest.RecoverAsync().ConfigureAwait(false) is { } executable)
+            {
+                Environment.ExitCode = await InstallationTest.RestartAsync(executable, args).ConfigureAwait(false);
                 return;
             }
 

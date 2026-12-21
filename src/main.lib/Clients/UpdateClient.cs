@@ -124,7 +124,7 @@ namespace PKISharp.WACS.Clients
         }
 
         private void Show(AvailableUpdate update) =>
-            log.Information("{update} is available. See {url}", update.Title, update.Notes);
+            log.Information("{update} is available. Install it with wacs --update. See {url}", update.Title, update.Notes);
 
         private async Task<UpdateCheckState> RefreshIfDue()
         {
@@ -142,7 +142,7 @@ namespace PKISharp.WACS.Clients
             state = state with { AttemptedAt = now };
             try
             {
-                var manifest = await Fetch();
+                var manifest = await FetchLatest();
                 state = state with
                 {
                     CheckedAt = now,
@@ -180,7 +180,15 @@ namespace PKISharp.WACS.Clients
             }
         }
 
-        private async Task<UpdateManifest> Fetch()
+        /// <summary>
+        /// Newer release found by an earlier check
+        /// </summary>
+        public AvailableUpdate? Known() => settings.Client.UpdateCheck ? Available(ReadState()) : null;
+
+        /// <summary>
+        /// Download and verify the manifest of the latest release
+        /// </summary>
+        public async Task<UpdateManifest> FetchLatest()
         {
             using var client = await proxy.GetHttpsOnlyHttpClient();
             client.Timeout = TimeSpan.FromSeconds(10);

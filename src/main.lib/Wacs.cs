@@ -1,4 +1,5 @@
 ﻿// Modified by the FastACME project from simple-acme.
+using FastACME.Updates;
 using PKISharp.WACS.Clients;
 using PKISharp.WACS.Clients.IIS;
 using PKISharp.WACS.Configuration;
@@ -27,6 +28,7 @@ namespace PKISharp.WACS.Host
         Unattended unattended,
         IAutoRenewService taskSchedulerService,
         UpdateClient updateClient,
+        UpdateService updateService,
         MainMenu mainMenu)
     {
         private MainArguments _args = new();
@@ -128,7 +130,12 @@ namespace PKISharp.WACS.Host
             {
                 try
                 {
-                    if (_args.Import)
+                    if (_args.Update || _args.Rollback)
+                    {
+                        await updateService.Run(_args);
+                        await CloseDefault();
+                    }
+                    else if (_args.Import)
                     {
                         await mainMenu.Import(unattendedRunLevel);
                         await CloseDefault();

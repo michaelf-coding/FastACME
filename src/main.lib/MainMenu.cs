@@ -1,6 +1,7 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using Autofac;
 using Autofac.Core;
+using FastACME.Updates;
 using PKISharp.WACS.Clients;
 using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.Configuration;
@@ -73,8 +74,31 @@ namespace PKISharp.WACS.Host
                     () => { _args.CloseOnFinish = true; _args.Test = false; return Task.CompletedTask; }, 
                     "Quit", "Q")
             };
+            if (container.Resolve<UpdateService>().Available() is { } update)
+            {
+                options.Insert(options.Count - 2, Choice.Create(InstallUpdate,
+                    $"Update to {update.Title}", "U",
+                    color: update.Security ? ConsoleColor.Yellow : null,
+                    state: !userRoleService.AllowAutoRenew ?
+                        State.DisabledState(OperatingSystem.IsWindows() ?
+                            "Run as an administrator to install updates." :
+                            "Run as a superuser to install updates.") :
+                        State.EnabledState()));
+            }
             var chosen = await input.ChooseFromMenu("Please choose from the menu", options);
             await chosen.Invoke();
+        }
+
+        /// <summary>
+        /// Install the latest release and close the replaced version
+        /// </summary>
+        private async Task InstallUpdate()
+        {
+            if (await container.Resolve<UpdateService>().Update())
+            {
+                _args.CloseOnFinish = true;
+                _args.Test = false;
+            }
         }
 
         /// <summary>

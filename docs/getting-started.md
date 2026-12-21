@@ -109,6 +109,8 @@ Continue with [renewals](renewals.md) or [diagnose startup errors](troubleshooti
 
 ## Upgrade an existing installation
 
+From version 2.9.0, FastACME can [install updates itself](updates.md#install-an-update). Use this checklist for older versions, for a move from simple-acme and for releases that need manual steps.
+
 Check the [installation and configuration folder requirements](troubleshooting.md#startup-and-permissions) before updating the scheduled task or cron job. A manually launched client may run under a different identity from the one used for automatic renewal.
 
 **Before upgrading to 2.8.0**, check that [installation scripts](troubleshooting.md#scripts) exit with code `0` on success. Review [custom plugin compatibility](release-notes/2.8.0.md#custom-plugins). If paired, read the [Collector upgrade and rollback steps](collector.md#upgrade-a-paired-host) before the first report.

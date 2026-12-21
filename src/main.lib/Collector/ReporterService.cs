@@ -1,6 +1,8 @@
+using FastACME.Updates;
 using Microsoft.Win32;
 using PKISharp.WACS.Services;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -495,6 +497,113 @@ namespace PKISharp.WACS.Collector
             Require(Systemctl, "daemon-reload");
             Require(Systemctl, "enable", "--now", ActionPath);
             return added;
+        }
+
+        /// <summary>
+        /// Stop the services that run this executable, so that its files can be replaced. The
+        /// result describes how to start them again.
+        /// </summary>
+        internal static ServiceSnapshot StopForUpdate(string executable)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var registration = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Name);
+                if (registration?.GetValue("ImagePath") is not string image ||
+                    !image.StartsWith($"\"{executable}\"", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ServiceSnapshot.None;
+                }
+                using var service = new ServiceController(Name);
+                if (service.Status == ServiceControllerStatus.Stopped)
+                {
+                    return new([], new Dictionary<string, string>());
+                }
+                service.Stop(stopDependentServices: false);
+                service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+                return new([Name], new Dictionary<string, string>());
+            }
+            if (!OperatingSystem.IsLinux() || !File.Exists(UnitPath) ||
+                !File.ReadAllText(UnitPath).Contains($"ExecStart={executable} ", StringComparison.Ordinal))
+            {
+                return ServiceSnapshot.None;
+            }
+            var units = new[] { UnitPath, ActionPathPath, ActionUnitPath }.Where(File.Exists)
+                .ToDictionary(path => path, File.ReadAllText);
+            var running = new[] { ActionPath, Unit }
+                .Where(unit => Execute(Systemctl, "is-active", "--quiet", unit).Success).ToArray();
+            foreach (var unit in running)
+            {
+                Require(Systemctl, "stop", unit);
+            }
+            return new(running, units);
+        }
+
+        /// <summary>
+        /// Start the services that were running before their files were replaced and check that
+        /// they keep running.
+        /// </summary>
+        internal static async Task StartAfterUpdate(ServiceSnapshot services, TimeSpan observe)
+        {
+            foreach (var name in services.Running.Reverse())
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    using var service = new ServiceController(name);
+                    if (service.Status == ServiceControllerStatus.Stopped)
+                    {
+                        service.Start();
+                    }
+                    service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
+                }
+                else
+                {
+                    Require(Systemctl, "start", name);
+                }
+            }
+            if (services.Running.Count == 0)
+            {
+                return;
+            }
+            await Task.Delay(observe);
+            foreach (var name in services.Running)
+            {
+                if (!Active(name))
+                {
+                    throw new InvalidOperationException($"The service {name} stopped after it was started.");
+                }
+            }
+        }
+
+        private static bool Active(string name)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var service = new ServiceController(name);
+                return service.Status == ServiceControllerStatus.Running;
+            }
+            return Execute(Systemctl, "is-active", "--quiet", name).Success;
+        }
+
+        /// <summary>Restore the unit files that the previous version knows, where they are still in use.</summary>
+        internal static void RestoreUnits(ServiceSnapshot services)
+        {
+            if (!OperatingSystem.IsLinux())
+            {
+                return;
+            }
+            var changed = false;
+            foreach (var path in new[] { UnitPath, ActionPathPath, ActionUnitPath })
+            {
+                if (services.Units.TryGetValue(path, out var text) && File.Exists(path) && File.ReadAllText(path) != text)
+                {
+                    File.WriteAllText(path, text);
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                Require(Systemctl, "daemon-reload");
+            }
         }
 
         private static void Require(string executable, params string[] arguments)

@@ -13,6 +13,8 @@ namespace PKISharp.WACS.Extensions
             options.Target = null;
             options.Source = null;
             options.Renew = false;
+            options.Update = false;
+            options.Rollback = false;
             options.FriendlyName = null;
             options.Force = false;
             options.List = false;
