@@ -12,7 +12,7 @@
 
 FastACME is a command-line client for Let's Encrypt and other ACME certificate authorities. Run `wacs` to select names from IIS bindings on Windows, enter a list of hostnames or use an existing certificate signing request (CSR). Choose how to prove domain ownership and where to install the certificate. FastACME saves those choices for scheduled renewals.
 
-Each host can run independently. For a shared view of expiry dates, [report to your own collector](#report-to-your-own-collector). You decide separately on each host whether to allow renewal requests.
+Each host can run independently. For a shared view of expiry dates, [report to your own collector](#report-to-your-own-collector). You decide separately on each host whether to allow renewal and update requests.
 
 <div align="center">
 
@@ -22,7 +22,7 @@ Each host can run independently. For a shared view of expiry dates, [report to y
 
 ## Quick start
 
-This guide targets [FastACME 2.9.0](docs/release-notes/2.9.0.md). If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. For an existing installation, start with the [upgrade checklist](docs/getting-started.md#upgrade-an-existing-installation).
+This guide targets [FastACME 2.9.0](docs/release-notes/2.9.0.md). For an earlier version, use the guide in its release tag. For an existing installation, start with the [upgrade checklist](docs/getting-started.md#upgrade-an-existing-installation).
 
 1. [Download a self-contained ZIP](https://github.com/michaelf-coding/FastACME/releases) and `SHA256SUMS.txt`. Choose Windows (`win-x64`, `win-x86`, `win-arm64`) or Linux (`linux-x64`, `linux-arm64`). The **pluggable** build loads external plugins. The smaller **trimmed** build includes only built-in plugins.
 2. [Verify each download](docs/release-checks.md#verify-a-download) before extracting it. For releases with per-file attestations, verify the archive and checksum file against the release tag. Always compare the archive's SHA-256 digest with its entry in `SHA256SUMS.txt`. FastACME 2.6.0 provides checksums only.
@@ -97,6 +97,20 @@ By default, FastACME checks that the expected TXT value is visible before submit
 | GoDaddy legacy | GoDaddy plugin | Requires manual cleanup when another TXT value shares the name. |
 
 See [provider permissions and resolver settings](DNS-01.md#provider-requirements).
+
+## Keep FastACME up to date
+
+FastACME checks once a day for a newer release and tells you in the main menu, in the log and by email if notifications are configured. The check downloads [signed release information](docs/updates.md#update-notifications) from `github.com`, sends nothing about your certificates and never installs anything by itself.
+
+Choose the update in the main menu, or run the command as administrator or root. On Linux, use `sudo ./wacs`.
+
+```
+wacs --update
+```
+
+The update verifies the signature of the release and every file, replaces the client and its plugins together and tests the new version. Settings, renewals, pairing and scheduled jobs stay as they are. If a step fails, the previous version is restored. `wacs --rollback` returns to it later.
+
+A paired host can also let its collector [start the update](docs/updates.md#start-the-update-from-the-collector), one host at a time or several together. Versions before 2.9.0 need a [manual upgrade](docs/getting-started.md#upgrade-an-existing-installation) first.
 
 ## Report to your own collector
 
