@@ -41,6 +41,9 @@ jobs:
       run: dotnet test ./src/main.test/wacs.test.csproj --configuration Release --no-build --verbosity normal
     - name: Build client
       run: dotnet build ./src/main/wacs.csproj --configuration Release --runtime ${{ matrix.runtime }}
+    - name: Test the update manifest script
+      if: runner.os == 'Linux'
+      run: python3 -m unittest discover -s .github/scripts
     - name: Verify standalone Linux defaults
       if: runner.os == 'Linux'
       run: |

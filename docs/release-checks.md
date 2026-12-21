@@ -14,7 +14,8 @@ Each client archive contains a self-contained executable with .NET 10.0.16, `set
 | `FastACME.v2.8.0.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
 | `plugin.<type>.<name>.v2.8.0.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
 | `FastACME.2.8.0.nupkg` | The client as a .NET tool package. |
-| `SHA256SUMS.txt` | SHA-256 checksums of every other file in the release. |
+| `SHA256SUMS.txt` | SHA-256 checksums of the archives and the tool package. |
+| `update-manifest.json`, `update-manifest.json.sig` | From 2.9.0: the [signed update manifest](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/update-manifest.md). |
 
 `<platform>` is one of `win-x64`, `win-x86`, `win-arm64`, `linux-x64` and `linux-arm64`. Check the [Linux prerequisites](getting-started.md#linux-prerequisites) on minimal systems.
 
