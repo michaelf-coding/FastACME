@@ -19,8 +19,10 @@ namespace PKISharp.WACS.Collector
 
     internal sealed class Reporter(ReporterStore store, Func<IReadOnlyList<CertificateStatus>> snapshot,
         SendReport send, TimeProvider clock, ExchangeReport? exchange = null, RunAction? run = null,
-        ReporterLog? log = null)
+        ReporterLog? log = null, IHostUpdates? updates = null)
     {
+        private static readonly TimeSpan UpdatePoll = TimeSpan.FromSeconds(5);
+
         // A report, the commands in its reply and the report that carries their results.
         private const int MaxRounds = 4;
 
@@ -165,6 +167,16 @@ namespace PKISharp.WACS.Collector
         {
             bool? sent = null;
             bool reportNow = force;
+            if (state.Management!.RunningUpdate is { } running)
+            {
+                // The collector would take a consumed sequence without a result as a lost command.
+                if (CollectUpdate(running) is not { } outcome)
+                {
+                    return (force ? false : null, clock.GetUtcNow() + UpdatePoll);
+                }
+                state = FinishUpdate(state, running, outcome);
+                reportNow = true;
+            }
             for (int round = 0; round < MaxRounds; round++)
             {
                 var management = state.Management!;
@@ -309,6 +321,10 @@ namespace PKISharp.WACS.Collector
 
                 int handled;
                 (state, handled) = await HandleCommandsAsync(state, reply.Commands, cancellationToken);
+                if (state.Management!.RunningUpdate != null)
+                {
+                    return (sent, clock.GetUtcNow() + UpdatePoll);
+                }
                 if (handled == 0)
                 {
                     break;
@@ -358,12 +374,82 @@ namespace PKISharp.WACS.Collector
                         handled++;
                         break;
                     case CommandVerdict.Accepted:
-                        state = await ExecuteAsync(state, decision.Command!, signed, cancellationToken);
+                        state = decision.Command!.ChangesProgram
+                            ? StartUpdate(state, decision.Command, signed)
+                            : await ExecuteAsync(state, decision.Command, signed, cancellationToken);
                         handled++;
                         break;
                 }
+                if (state.Management!.RunningUpdate != null)
+                {
+                    // The collector sends later commands again after the update.
+                    break;
+                }
             }
             return (state, handled);
+        }
+
+        /// <summary>Start an update or a rollback. The outcome follows after the reporter has restarted.</summary>
+        private ReporterState StartUpdate(ReporterState state, ManagedCommand command, SignedCommand signed)
+        {
+            var management = state.Management! with { LastSequence = command.Sequence };
+            var now = clock.GetUtcNow();
+            if (!RenewalLimits.TryStart(command, now, management.RenewalAttempts, management.ForcedRenewals,
+                out var attempts, out var forced))
+            {
+                log?.Write($"command sequence={command.Sequence} status=rejected reason=rate-limited");
+                return Persist(state with
+                {
+                    Management = (management with { ForcedRenewals = forced, RenewalAttempts = attempts })
+                        .WithResult(Result(command.Sequence, CommandResult.Rejected, "rate-limited"))
+                });
+            }
+            // Record the sequence before the action starts, so that it can never run twice.
+            var running = new RunningUpdate(command.Sequence, command.Action, command.Version!, ActionSpool.NewId(), now);
+            state = Persist(state with
+            {
+                Management = management with { ForcedRenewals = forced, RenewalAttempts = attempts, RunningUpdate = running }
+            });
+            log?.Write($"command sequence={command.Sequence} action={command.Action} version={command.Version} started");
+            bool started = false;
+            try
+            {
+                started = updates?.Start(running.Id, command, signed) == true;
+            }
+            catch (Exception)
+            {
+                // The action service or the program is not available.
+            }
+            return started ? state : FinishUpdate(state, running, new(CommandResult.Failed, "unavailable"));
+        }
+
+        private ManagedOutcome? CollectUpdate(RunningUpdate running)
+        {
+            try
+            {
+                return updates == null ? new(CommandResult.Failed, "interrupted") : updates.Collect(running.Id, running.StartedAt);
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        private ReporterState FinishUpdate(ReporterState state, RunningUpdate running, ManagedOutcome outcome)
+        {
+            log?.Write($"command sequence={running.Sequence} status={outcome.Status} reason={outcome.Reason}");
+            var management = state.Management! with { RunningUpdate = null };
+            if (!outcome.Started)
+            {
+                Dictionary<string, DateTimeOffset[]> attempts = new(management.RenewalAttempts, StringComparer.Ordinal);
+                Dictionary<string, DateTimeOffset> forced = new(management.ForcedRenewals, StringComparer.Ordinal);
+                RenewalLimits.Release(new(running.Sequence, running.Action, "", false, running.Version), running.StartedAt, attempts, forced);
+                management = management with { RenewalAttempts = attempts, ForcedRenewals = forced };
+            }
+            return Persist(state with
+            {
+                Management = management.WithResult(Result(running.Sequence, outcome.Status, outcome.Reason))
+            });
         }
 
         private static CommandResult Result(ulong sequence, string status, string reason) =>

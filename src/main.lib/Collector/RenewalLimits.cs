@@ -7,7 +7,8 @@ namespace PKISharp.WACS.Collector;
 /// <summary>
 /// Host limits for remote renewals, per renewal ID: one attempt per 10 minutes, six
 /// attempts per 24 hours and one forced renewal per 24 hours. An attempt that never
-/// started is released and does not count.
+/// started is released and does not count. Updates and rollbacks have an empty renewal ID and
+/// share the same attempt limits.
 /// </summary>
 internal static class RenewalLimits
 {

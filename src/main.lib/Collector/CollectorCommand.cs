@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -25,7 +26,8 @@ namespace PKISharp.WACS.Collector
             Before retiring the old key, check that the collector's status
             no longer marks this client as using the previous reporting key.
             Manage pins the management key and asks whether to allow signed
-            requests to run existing renewals. Manage --off revokes permission.
+            requests to run existing renewals and to update FastACME.
+            Manage --off revokes permission.
             Install or enable starts the background service. Disable stops it.
             Uninstall removes the service and retains the pairing.
             Use --data to isolate renewals and state from the machine installation.
@@ -57,6 +59,7 @@ namespace PKISharp.WACS.Collector
                 var rest = args[2..].ToList();
                 var off = command == "manage" && rest.Remove("--off");
                 var spool = command == ActionProcess.Command && rest.Remove("--spool");
+                var detached = command == ActionProcess.Command && rest.Remove(DetachedHostUpdates.Switch);
                 string? dataRoot = null;
                 if (rest is ["--data", var path] && Path.IsPathFullyQualified(path)
                     && command is "setup" or "once" or "run" or "status" or "manage")
@@ -72,7 +75,7 @@ namespace PKISharp.WACS.Collector
                 {
                     return Error(Usage);
                 }
-                if (spool && !OperatingSystem.IsLinux())
+                if ((spool && !OperatingSystem.IsLinux()) || (detached && !OperatingSystem.IsWindows()))
                 {
                     return Error(Usage);
                 }
@@ -87,6 +90,11 @@ namespace PKISharp.WACS.Collector
                     // outcome and send everything else to the logs.
                     var result = Console.Out;
                     Console.SetOut(TextWriter.Null);
+                    if (detached)
+                    {
+                        return await new DetachedHostUpdates(new ReporterStore(null).Root, TimeProvider.System)
+                            .ServeAsync(actions, Console.In);
+                    }
                     return spool
                         ? await ActionSpool.Machine.ServeAsync(actions, Console.Error)
                         : await ActionProcess.ServeAsync(actions, Console.In, result);
@@ -98,7 +106,10 @@ namespace PKISharp.WACS.Collector
                 var reporter = new Reporter(store, () => CertificateSnapshot.Read(dataRoot, command == "setup" && !store.Configured),
                     CollectorTransport.ReportAsync, TimeProvider.System, CollectorTransport.ExchangeAsync,
                     dataRoot != null ? null : RouteActions(ReporterService.GetActionRoute,
-                        ActionSpool.Machine.RunAsync, ActionProcess.RunAsync), log);
+                        ActionSpool.Machine.RunAsync, ActionProcess.RunAsync), log,
+                    dataRoot != null ? null
+                        : OperatingSystem.IsWindows() ? new DetachedHostUpdates(store.Root, TimeProvider.System)
+                        : new QueuedHostUpdates(ActionSpool.Machine, ReporterService.GetActionRoute));
 
                 if (command == Refresh)
                 {
@@ -215,6 +226,10 @@ namespace PKISharp.WACS.Collector
                 .AppendLine($"Allowed actions: {(management.Capabilities.Length == 0 ? "none" : string.Join(", ", management.Capabilities))}")
                 .AppendLine($"Poll interval {management.PollInterval.TotalMinutes:0} minutes")
                 .Append($"Last consumed sequence {management.LastSequence}");
+            if (management.RunningUpdate is { } update)
+            {
+                text.AppendLine().Append($"Running since {update.StartedAt:u}: {update.Action} to version {update.Version}");
+            }
             if (management.FallingBack)
             {
                 text.AppendLine().Append("The collector does not answer version 2 messages. Commands are not received. " +
@@ -234,7 +249,7 @@ namespace PKISharp.WACS.Collector
             if (off)
             {
                 // Keep the sequence so that pinning the same key again cannot replay a command.
-                store.Save(state with { Management = current with { Key = null, Capabilities = [] } });
+                store.Save(state with { Management = current with { Key = null, Capabilities = [], RunningUpdate = null } });
                 output.WriteLine("Remote management is off. The management key was discarded.");
                 return 0;
             }
@@ -259,7 +274,21 @@ namespace PKISharp.WACS.Collector
                 return Error("Remote management unchanged.");
             }
             output.Write("Allow signed requests to run existing renewals, including forced runs? [y/N] ");
-            string[] capabilities = Confirmed(input) ? [ManagementState.Renew] : [];
+            var capabilities = new List<string>();
+            if (Confirmed(input))
+            {
+                capabilities.Add(ManagementState.Renew);
+            }
+            output.Write("Allow signed requests to install signed FastACME releases on this host and to restore the previous version? [y/N] ");
+            if (Confirmed(input))
+            {
+                capabilities.Add(ManagementState.Update);
+                output.Write("Allow this for releases with a new major version too? [y/N] ");
+                if (Confirmed(input))
+                {
+                    capabilities.Add(ManagementState.UpdateMajor);
+                }
+            }
             output.Write($"Minutes between polls, {ManagementState.MinPollMinutes} to {ManagementState.MaxPollMinutes} [{current.PollMinutes}]: ");
             var interval = current.PollMinutes;
             var answer = input.ReadLine()?.Trim() ?? "";
@@ -278,17 +307,18 @@ namespace PKISharp.WACS.Collector
                 Management = current with
                 {
                     Key = key,
-                    Capabilities = capabilities,
+                    Capabilities = [.. capabilities],
                     PollMinutes = interval,
                     SequenceKey = fingerprint,
                     LastSequence = sameKey ? current.LastSequence : 0,
                     Results = sameKey ? current.Results : [],
+                    RunningUpdate = sameKey ? current.RunningUpdate : null,
                     NextPoll = clock.GetUtcNow(),
                     SilentExchanges = 0,
                     RetryAt = default
                 }
             });
-            output.WriteLine(capabilities.Length == 0
+            output.WriteLine(capabilities.Count == 0
                 ? "Remote management is on. No action is allowed. Commands will be rejected."
                 : "Remote management is on. Allowed actions: " + string.Join(", ", capabilities) + ".");
             output.WriteLine("A running reporter applies the change within five minutes.");
