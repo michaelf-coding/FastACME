@@ -107,7 +107,7 @@ namespace PKISharp.WACS.Host
                 Choice.Create(() => Encrypt(RunLevel.Interactive), 
                     "Encrypt/decrypt configuration", "M"),
 
-                Choice.Create(() => container.Resolve<UpdateClient>().CheckNewVersion(),
+                Choice.Create(() => container.Resolve<UpdateClient>().CheckNow(),
                     "Check for updates", "U"),
 
                 Choice.Create(() => Task.CompletedTask, 

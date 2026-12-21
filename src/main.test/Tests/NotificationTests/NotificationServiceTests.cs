@@ -1,5 +1,6 @@
 using Autofac;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PKISharp.WACS.Clients;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
@@ -82,6 +83,29 @@ namespace PKISharp.WACS.UnitTests.Tests.NotificationTests
             Assert.IsFalse(context.Recording.Lines.Any(x => x.Message.Contains(TargetError)));
         }
 
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task UpdateReachesLaterTargetsAndReportsFailure(bool throws)
+        {
+            using var context = new Fixture(throws);
+
+            Assert.IsFalse(await context.Service.NotifyUpdate(new(new(2, 9, 0), false)));
+
+            Assert.AreEqual(nameof(INotificationTarget.SendUpdate), context.Recording.Event);
+        }
+
+        [TestMethod]
+        public async Task UpdateSkipsTargetsThatDoNotWantIt()
+        {
+            using var context = new Fixture(false);
+            context.Recording.NotifyOnUpdate = false;
+
+            await context.Service.NotifyUpdate(new(new(2, 9, 0), false));
+
+            Assert.IsNull(context.Recording.Event);
+        }
+
         private static void AssertNoErrors(RecordingTarget target) =>
             Assert.IsFalse(target.Lines.Any(x => x.Level == LogEventLevel.Error));
 
@@ -131,10 +155,16 @@ namespace PKISharp.WACS.UnitTests.Tests.NotificationTests
             public string Label => "Failing";
             public State State => State.EnabledState();
             public bool NotifyOnSuccess => true;
+            public bool NotifyOnUpdate => true;
             public Task SendCreated(Renewal renewal, IEnumerable<MemoryEntry> log) => Fail();
             public Task SendSuccess(Renewal renewal, IEnumerable<MemoryEntry> log) => Fail();
             public Task SendFailure(Renewal renewal, IEnumerable<MemoryEntry> log, IEnumerable<string> errors) => Fail();
             public Task SendCancel(Renewal renewal) => Fail();
+            public async Task<bool> SendUpdate(AvailableUpdate update)
+            {
+                await Fail();
+                return false;
+            }
             public Task SendTest() => Fail();
 
             private Task Fail()
@@ -155,10 +185,16 @@ namespace PKISharp.WACS.UnitTests.Tests.NotificationTests
             public string Label => "Recording";
             public State State => State.EnabledState();
             public bool NotifyOnSuccess { get; set; } = true;
+            public bool NotifyOnUpdate { get; set; } = true;
             public Task SendCreated(Renewal renewal, IEnumerable<MemoryEntry> log) => Record(nameof(SendCreated), log);
             public Task SendSuccess(Renewal renewal, IEnumerable<MemoryEntry> log) => Record(nameof(SendSuccess), log);
             public Task SendFailure(Renewal renewal, IEnumerable<MemoryEntry> log, IEnumerable<string> errors) => Record(nameof(SendFailure), log);
             public Task SendCancel(Renewal renewal) => Record(nameof(SendCancel), []);
+            public async Task<bool> SendUpdate(AvailableUpdate update)
+            {
+                await Record(nameof(SendUpdate), []);
+                return true;
+            }
             public Task SendTest() => Record(nameof(SendTest), []);
 
             private Task Record(string name, IEnumerable<MemoryEntry> log)

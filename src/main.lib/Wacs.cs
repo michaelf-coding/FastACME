@@ -1,4 +1,5 @@
 ﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients;
 using PKISharp.WACS.Clients.IIS;
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Configuration.Arguments;
@@ -25,6 +26,7 @@ namespace PKISharp.WACS.Host
         RenewalManager renewalManager,
         Unattended unattended,
         IAutoRenewService taskSchedulerService,
+        UpdateClient updateClient,
         MainMenu mainMenu)
     {
         private MainArguments _args = new();
@@ -155,6 +157,7 @@ namespace PKISharp.WACS.Host
                     {
                         taskSchedulerService.CheckInstallLocation();
                         await renewalManager.CheckRenewals(unattendedRunLevel);
+                        await updateClient.CheckScheduled();
                         await CloseDefault();
                     }
                     else if (!string.IsNullOrEmpty(_args.Target) || !string.IsNullOrEmpty(_args.Source))
@@ -184,6 +187,7 @@ namespace PKISharp.WACS.Host
                     }
                     else
                     {
+                        await updateClient.CheckInteractive();
                         await mainMenu.MainMenuEntry(interactiveRunLevel);
                     }
                 }
