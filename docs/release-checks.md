@@ -2,7 +2,7 @@
 
 [FastACME](../README.md) / Release verification
 
-These examples target FastACME 2.9.0. If it is not listed on the [releases page](https://github.com/michaelf-coding/FastACME/releases) yet, use the guide for your installed version. The executable is `wacs` and the expected file version for 2.9.0 is `2.9.0.0`. Follow the [upgrade checklist](getting-started.md#upgrade-an-existing-installation) before replacing an existing client.
+These examples target FastACME 2.9.0. For an earlier version, use the guide in its release tag. The executable is `wacs` and the expected file version for 2.9.0 is `2.9.0.0`. Follow the [upgrade checklist](getting-started.md#upgrade-an-existing-installation) before replacing an existing client.
 
 ## Downloads
 
