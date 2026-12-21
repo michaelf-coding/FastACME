@@ -23,6 +23,8 @@ Keep the files in `src/main/bin/Release/net10.0/<runtime>/publish/` together. Re
 
 ## Upgrade a paired host
 
+From FastACME 2.9.0, `wacs --update` [updates the client](updates.md#install-an-update) and its reporter service and keeps the pairing. The steps below apply to earlier versions.
+
 **Upgrade Collector to 1.3.0 first, then update each client to 2.8.0.** Keep the existing pairing. Running `setup` creates a new identity, sends a report and clears management consent. Use the [client upgrade checklist](getting-started.md#upgrade-an-existing-installation) and run the host commands as administrator or root.
 
 1. Use `wacs --collector status` to record the client ID, service state, management fingerprint and allowed actions. Review outstanding requests with `command list` on the collector. Cancel unwanted requests and let active renewals finish.

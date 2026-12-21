@@ -11,6 +11,9 @@ namespace PKISharp.WACS.Collector
 {
     internal static class CollectorCommand
     {
+        /// <summary>Applies the service configuration of this version to an installed service.</summary>
+        internal const string Refresh = "refresh";
+
         private const string Usage = """
             wacs --collector setup|once|run|status [--data <absolute directory>]
             wacs --collector manage [--off] [--data <absolute directory>]
@@ -65,7 +68,7 @@ namespace PKISharp.WACS.Collector
                     }
                 }
                 else if (rest.Count != 0 || command is not ("setup" or "once" or "run" or "status" or "manage"
-                    or "install" or "enable" or "disable" or "uninstall" or "service" or ActionProcess.Command))
+                    or "install" or "enable" or "disable" or "uninstall" or "service" or Refresh or ActionProcess.Command))
                 {
                     return Error(Usage);
                 }
@@ -97,6 +100,11 @@ namespace PKISharp.WACS.Collector
                     dataRoot != null ? null : RouteActions(ReporterService.GetActionRoute,
                         ActionSpool.Machine.RunAsync, ActionProcess.RunAsync), log);
 
+                if (command == Refresh)
+                {
+                    // Started by the updater after the program files were replaced
+                    return ReporterService.Manage(command, store.Configured ? Pin(store) : null);
+                }
                 if (command is "disable" or "uninstall")
                 {
                     return ReporterService.Manage(command);

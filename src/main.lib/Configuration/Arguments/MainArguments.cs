@@ -51,6 +51,23 @@ namespace PKISharp.WACS.Configuration.Arguments
         [CommandLine(Description = "Output configuration information in JSON format.")]
         public bool Config { get; set; }
 
+        // Updates
+
+        [CommandLine(Description = "Install the latest FastACME release in place of this version.")]
+        public bool Update { get; set; }
+
+        [CommandLine(Description = "`[--update]` Show what would be installed without changing anything.")]
+        public bool Check { get; set; }
+
+        [CommandLine(Description = "`[--update]` Install from a folder with the downloaded `update-manifest.json`, `update-manifest.json.sig` and release archives, for hosts without internet access.")]
+        public string? FromFolder { get; set; }
+
+        [CommandLine(Description = "Restore the version that the last `--update` replaced.")]
+        public bool Rollback { get; set; }
+
+        [CommandLine(Description = "`[--update|--rollback]` Do not ask for confirmation.")]
+        public bool Yes { get; set; }
+
         // Renewal
 
         [CommandLine(Description = "Renew any certificates that are due. This argument is used by the scheduled task. Note that it's not possible to change certificate properties and renew at the same time.")]
