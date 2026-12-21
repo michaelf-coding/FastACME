@@ -5,7 +5,7 @@
     "ClientName": "FastACME",
     "ConfigurationPath": null,
     "LogPath": null,
-    "VersionCheck": false
+    "UpdateCheck": true
   },
   "UI": {
     "DateFormat": "yyyy/M/d",
@@ -69,12 +69,14 @@
       "SenderName": null,
       "SenderAddress": null,
       "ReceiverAddresses": [],
-      "NotifyOnSuccess": false
+      "NotifyOnSuccess": false,
+      "NotifyOnUpdate": true
     },
     "Script": {
       "Path": null,
       "Parameters": null,
-      "NotifyOnSuccess": false
+      "NotifyOnSuccess": false,
+      "NotifyOnUpdate": false
     }
   },
   "Security": {

@@ -1,5 +1,4 @@
 ﻿// Modified by the FastACME project from simple-acme.
-using PKISharp.WACS.Clients;
 using PKISharp.WACS.Clients.IIS;
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Services;
@@ -12,7 +11,6 @@ namespace PKISharp.WACS.Host
 {
     internal class Banner(
         IIISClient iis,
-        UpdateClient updateClient,
         ILogService logService,
         IInputService inputService,
         ISettings settingsService,
@@ -36,13 +34,6 @@ namespace PKISharp.WACS.Host
             logService.Debug("Running on {platform} {version}", Environment.OSVersion.Platform, Environment.OSVersion.Version);
             argumentsParser.ShowCommandLine();
             await networkCheck.ConnectionTest();
-
-            // New version test
-            if (settingsService.Client.VersionCheck == true)
-            {
-                inputService.CreateSpace();
-                await updateClient.CheckNewVersion();
-            }
 
             // IIS version test
             if (OperatingSystem.IsWindows())

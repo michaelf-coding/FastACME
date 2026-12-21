@@ -7,6 +7,6 @@
         string ConfigurationPath { get; }
         string PluginPath { get; }
         string LogPath { get; }
-        bool? VersionCheck { get; }
+        bool UpdateCheck { get; }
     }
 }

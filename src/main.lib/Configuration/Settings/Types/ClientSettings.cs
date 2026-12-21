@@ -64,7 +64,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
                 }
             }
         }
-        public bool? VersionCheck => Get(x => x.VersionCheck) ?? false;
+        public bool UpdateCheck => Get(x => x.UpdateCheck) ?? true;
     }
 
     public class ClientSettings
@@ -98,8 +98,16 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         public string? PluginPath { get; set; }
 
         [SettingsValue(
-            Default = "false",
-            Description = "Automatically check for new versions at startup.")]
+            Default = "true",
+            Description = "Check once a day whether a new version is available, during the scheduled renewal run or when the " +
+            "program starts interactively. The check downloads a small signed file from <code>github.com</code>. It does " +
+            "not install anything.")]
+        public bool? UpdateCheck { get; set; }
+
+        // BACKWARDS COMPATIBILITY: replaced by UpdateCheck and no longer used. Older templates wrote false
+        // to every settings.json, so the value does not show whether the check was turned off on purpose.
+
+        [SettingsValue(Hidden = true)]
         public bool? VersionCheck { get; set; }
     }
 }

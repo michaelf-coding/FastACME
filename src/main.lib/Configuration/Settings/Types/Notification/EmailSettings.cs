@@ -15,6 +15,12 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Notification
         bool NotifyOnSuccess { get; }
 
         /// <summary>
+        /// Send an email notification when a new version
+        /// of the program is available.
+        /// </summary>
+        bool NotifyOnUpdate { get; }
+
+        /// <summary>
         /// Email addresses to receive notification emails. 
         /// Required to receive renewal failure 
         /// notifications.
@@ -80,6 +86,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Notification
     internal class InheritEmailSettings(params IEnumerable<EmailSettings?> chain) : InheritSettings<EmailSettings>(chain), IEmailSettings
     {
         public bool NotifyOnSuccess => Get(x => x.NotifyOnSuccess) ?? true;
+        public bool NotifyOnUpdate => Get(x => x.NotifyOnUpdate) ?? true;
         public IEnumerable<string> ReceiverAddresses => Get(x => x.ReceiverAddresses) ?? [];
         public string? SenderAddress => Get(x => x.SenderAddress);
         public string? SenderName => Get(x => x.SenderName);
@@ -164,5 +171,11 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Notification
             "if at least <code>SmtpServer</code>, <code>SmtpSenderAddress</code> and<code>SmtpReceiverAddress</code> " +
             "have been configured.")]
         public bool? NotifyOnSuccess { get; set; }
+
+        [SettingsValue(
+            Default = "true",
+            Description = "Send one email notification for each new version of the program. Requires " +
+            "<code>Client.UpdateCheck</code> and the scheduled renewal run.")]
+        public bool? NotifyOnUpdate { get; set; }
     }
 }

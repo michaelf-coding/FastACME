@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using PKISharp.WACS.Clients;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Services.Interfaces;
 using Serilog.Events;
@@ -140,6 +141,28 @@ namespace PKISharp.WACS.Services
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Handle notification of a new program version
+        /// </summary>
+        /// <returns>False if a notification could not be sent</returns>
+        internal async Task<bool> NotifyUpdate(AvailableUpdate update)
+        {
+            var success = true;
+            foreach (var target in EnabledTargets.Where(t => t.NotifyOnUpdate))
+            {
+                try
+                {
+                    success &= await target.SendUpdate(update);
+                }
+                catch (Exception ex)
+                {
+                    success = false;
+                    _log.Error(ex, "Unable to send notification using {n}", target.Label);
+                }
+            }
+            return success;
         }
 
         internal async Task NotifyCancel(Renewal renewal) 
