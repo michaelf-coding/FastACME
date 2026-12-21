@@ -197,7 +197,16 @@ public sealed class UpdateInstallerTests
                 await running.WaitForExitAsync();
             }
         }
-        UpdateInstaller.DeleteReplacedFiles(test.ProgramFolder);
+        // Windows can keep the file of a process in use for a moment after the process has ended.
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            UpdateInstaller.DeleteReplacedFiles(test.ProgramFolder);
+            if (!test.HasReplacedFiles())
+            {
+                break;
+            }
+            await Task.Delay(100);
+        }
         test.AssertNoTemporaryFiles();
         await test.Installer("2.9.0").Rollback();
         CollectionAssert.AreEqual(File.ReadAllBytes(program), File.ReadAllBytes(test.Program("wacs")));
@@ -425,6 +434,8 @@ public sealed class UpdateInstallerTests
             Assert.AreEqual(content, File.ReadAllText(Program("settings_default.json")));
             Assert.EndsWith(content, File.ReadAllText(Program("version.txt")));
         }
+
+        public bool HasReplacedFiles() => Directory.EnumerateFiles(Root, "*.fastacme-old", SearchOption.AllDirectories).Any();
 
         public void AssertNoTemporaryFiles()
         {
