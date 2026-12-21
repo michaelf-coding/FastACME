@@ -162,6 +162,13 @@ public sealed class ProtocolVectorTests
             Base64Url.EncodeToString(Hex("clientId")), new DateTimeOffset(2027, 1, 15, 12, 30, 0, TimeSpan.Zero));
         Assert.AreEqual(CommandVerdict.Accepted, decision.Verdict);
         Assert.AreEqual(new ManagedCommand(7, "renew", "renewal-1", true), decision.Command);
+
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var update = Encoding.UTF8.GetBytes(Text("updatePayload"));
+        management = new() { Key = Base64Url.EncodeToString(signer.ExportSubjectPublicKeyInfo()), Capabilities = [ManagementState.Update] };
+        decision = CommandVerifier.Verify(new(update, ReportCommand.Sign(signer, update)), management,
+            Base64Url.EncodeToString(Hex("clientId")), new DateTimeOffset(2027, 1, 15, 12, 30, 0, TimeSpan.Zero), new Version(2, 9, 0));
+        Assert.AreEqual(new ManagedCommand(8, "update", "", false, "2.10.0"), decision.Command);
     }
 
     [TestMethod]

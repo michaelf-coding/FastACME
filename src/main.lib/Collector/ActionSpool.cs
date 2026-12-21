@@ -67,11 +67,28 @@ internal sealed class ActionSpool(string spool, string pinPath, string stateFold
 
     internal string PendingPath => Path.Combine(spool, CommandFile);
 
+    internal static string NewId() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
+
     /// <summary>Reporter side. Spool the signed command and wait for the outcome.</summary>
     internal async Task<ManagedOutcome> RunAsync(ManagedCommand command, SignedCommand signed,
         CancellationToken cancellationToken)
     {
-        var id = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
+        var id = NewId();
+        Submit(id, signed);
+        var started = clock.GetUtcNow();
+        while (true)
+        {
+            await Task.Delay(PollDelay, cancellationToken);
+            if (Collect(id, started) is { } outcome)
+            {
+                return outcome;
+            }
+        }
+    }
+
+    /// <summary>Reporter side. Place the signed command in the spool under a new ID.</summary>
+    internal void Submit(string id, SignedCommand signed)
+    {
         CreatePrivateFolder(spool);
         var temporary = PendingPath + ".new";
         File.Delete(temporary);
@@ -79,36 +96,32 @@ internal sealed class ActionSpool(string spool, string pinPath, string stateFold
             new SpooledCommand(id, Base64Url.EncodeToString(signed.Payload), Base64Url.EncodeToString(signed.Signature)),
             ActionSpoolJson.Default.SpooledCommand));
         File.Move(temporary, PendingPath, overwrite: true);
+    }
 
-        var started = clock.GetUtcNow();
-        while (true)
+    /// <summary>Reporter side. The outcome of a submitted command, or null while it is running.</summary>
+    internal ManagedOutcome? Collect(string id, DateTimeOffset started)
+    {
+        if (ReadOutcome(id) is { } outcome)
         {
-            await Task.Delay(PollDelay, cancellationToken);
-            if (ReadOutcome(id) is { } outcome)
+            return new ManagedOutcome(outcome.Status, outcome.Reason).Checked();
+        }
+        var waited = clock.GetUtcNow() - started;
+        if (waited >= ClaimTimeout && File.Exists(PendingPath))
+        {
+            try
             {
-                return new ManagedOutcome(outcome.Status, outcome.Reason).Checked();
+                // Still in the spool: the action service did not start. Nothing ran.
+                var expired = Path.Combine(spool, ExpiredFile);
+                File.Move(PendingPath, expired, overwrite: true);
+                File.Delete(expired);
+                return new(CommandResult.Failed, "unavailable");
             }
-            var waited = clock.GetUtcNow() - started;
-            if (waited >= ClaimTimeout && File.Exists(PendingPath))
+            catch (FileNotFoundException)
             {
-                try
-                {
-                    // Still in the spool: the action service did not start. Nothing ran.
-                    var expired = Path.Combine(spool, ExpiredFile);
-                    File.Move(PendingPath, expired, overwrite: true);
-                    File.Delete(expired);
-                    return new(CommandResult.Failed, "unavailable");
-                }
-                catch (FileNotFoundException)
-                {
-                    // Taken by the action service in the meantime.
-                }
-            }
-            if (waited >= OutcomeTimeout)
-            {
-                return new(CommandResult.Failed, "timeout");
+                // Taken by the action service in the meantime.
             }
         }
+        return waited >= OutcomeTimeout ? new(CommandResult.Failed, "timeout") : null;
     }
 
     private SpooledOutcome? ReadOutcome(string id)
@@ -232,12 +245,12 @@ internal sealed class ActionSpool(string spool, string pinPath, string stateFold
         {
             outcome = handler == null
                 ? new(CommandResult.Failed, "unavailable")
-                : (await handler(new ManagedActionRequest(command.Action, command.RenewalId, command.Force))).Checked();
+                : (await handler(ManagedActionRequest.For(command))).Checked();
         }
         catch (Exception)
         {
             // Errors from the renewal code may contain sensitive local data.
-            outcome = new(CommandResult.Failed, "renewal-failed");
+            outcome = new(CommandResult.Failed, command.ChangesProgram ? "update-failed" : "renewal-failed");
         }
         if (!outcome.Started)
         {

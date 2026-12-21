@@ -18,6 +18,9 @@ internal sealed class UpdateException(string message, Exception? inner = null) :
 {
     /// <summary>Files were replaced and could not be restored.</summary>
     internal bool Incomplete { get; init; }
+
+    /// <summary>Another update or a renewal was running. Nothing was changed.</summary>
+    internal bool Busy { get; init; }
 }
 
 /// <summary>The parts of the system that the updater controls. Replaceable for tests.</summary>
@@ -569,13 +572,13 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
         try
         {
             locks.Add(await RenewalLock.AcquireAsync(installation.UpdateFolder, TimeSpan.Zero)
-                ?? throw new UpdateException("Another update is running."));
+                ?? throw new UpdateException("Another update is running.") { Busy = true });
             foreach (var folder in Directory.EnumerateDirectories(installation.ConfigurationRoot)
                 .Where(folder => File.Exists(Path.Combine(folder, RenewalLock.FileName)))
                 .Where(folder => Path.GetFullPath(folder) != Path.GetFullPath(installation.UpdateFolder)))
             {
                 locks.Add(await RenewalLock.AcquireAsync(folder, LockWait, () => log.Information("Waiting for running renewals to finish..."))
-                    ?? throw new UpdateException("Renewals are still running. Try again later."));
+                    ?? throw new UpdateException("Renewals are still running. Try again later.") { Busy = true });
             }
             return locks;
         }

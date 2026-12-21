@@ -68,6 +68,10 @@ On another computer, download these files from the [release](https://github.com/
 
 Copy them to a folder on the host and run `wacs --update --fromfolder <folder>`. The signature and checksums are verified in the same way. Add `--check` to see which files are needed.
 
+### Start the update from the collector
+
+A host that [reports to a collector](collector.md) can also let the collector start its updates. This is off by default. Run `wacs --collector manage` on the host to [allow it](collector.md#what-you-allow). The collector sends a signed request with the version. The host downloads and verifies the release itself.
+
 ## Go back to the previous version
 
 ```

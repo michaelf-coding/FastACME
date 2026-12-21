@@ -1,4 +1,5 @@
 using PKISharp.WACS.Clients;
+using PKISharp.WACS.Collector;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
@@ -22,6 +23,9 @@ internal sealed class UpdateService(
     UpdateClient client)
 {
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(30);
+
+    // The action service stops after 45 minutes, of which waiting for renewals can take 15.
+    private static readonly TimeSpan ManagedDownloadTimeout = TimeSpan.FromMinutes(20);
 
     private static string ProgramFolder => VersionService.ResourcePath;
     private static string Executable => Path.Combine(ProgramFolder, OperatingSystem.IsWindows() ? "wacs.exe" : "wacs");
@@ -90,6 +94,99 @@ internal sealed class UpdateService(
         log.Information(LogType.All, "FastACME was updated from {old} to {new}. Start the program again to use the new version.",
             VersionService.DisplayVersion, manifest.Version);
         return true;
+    }
+
+    /// <summary>
+    /// Runs an update or a rollback for a signed command of the collector. Nobody is present to
+    /// read a message, so the details go to the log and the collector receives the reason only.
+    /// </summary>
+    internal async Task<ManagedOutcome> RunManaged(ManagedActionRequest request)
+    {
+        var rollback = request.Action == ManagementState.Rollback;
+        log.Information(LogType.All, "Collector command: {action} to version {version}", request.Action, request.Version);
+        ManagedOutcome Rejected(string reason, Exception? ex = null) => Stopped(CommandResult.Rejected, reason, ex);
+        ManagedOutcome Failed(string reason, Exception? ex = null) => Stopped(CommandResult.Failed, reason, ex);
+        ManagedOutcome Stopped(string status, string reason, Exception? ex)
+        {
+            log.Error("Collector command not completed: {reason}. {message}", reason, ex?.Message ?? ManagedOutcome.Describe(reason));
+            return new(status, reason);
+        }
+
+        try
+        {
+            CheckInstallation(false);
+        }
+        catch (UpdateException ex)
+        {
+            return Rejected("update-unavailable", ex);
+        }
+        var host = new UpdateHost(Executable);
+        var installer = new UpdateInstaller(Installation(), host, log);
+        UpdatePlan? plan = null;
+        if (rollback)
+        {
+            if (installer.Previous() is not { } previous || previous.From != request.Version)
+            {
+                return Rejected("no-previous");
+            }
+            if (!previous.RollbackSafe)
+            {
+                return Rejected("manual-update");
+            }
+        }
+        else
+        {
+            using var timeout = new CancellationTokenSource(ManagedDownloadTimeout);
+            try
+            {
+                var manifest = await GetManifest(null);
+                if (manifest.Version.ToString() != request.Version)
+                {
+                    return Rejected("not-latest");
+                }
+                try
+                {
+                    plan = installer.Plan(manifest);
+                }
+                catch (UpdateException ex)
+                {
+                    return Rejected("manual-update", ex);
+                }
+                if (plan == null)
+                {
+                    return Rejected("not-newer");
+                }
+                using var http = await proxy.GetHttpsOnlyHttpClient();
+                await installer.Download(plan, (file, cancellationToken) => Open(http, null, manifest, file, cancellationToken), timeout.Token);
+            }
+            catch (Exception ex) when (ex is UpdateException or UpdateManifestException or HttpRequestException or IOException or OperationCanceledException)
+            {
+                return Failed("download-failed", ex);
+            }
+        }
+
+        try
+        {
+            if (plan == null)
+            {
+                UpdateHost.LoadLibraries();
+                await installer.Rollback();
+                return new(CommandResult.Applied, "restored");
+            }
+            var before = await host.TestInstallation();
+            UpdateHost.LoadLibraries();
+            await installer.Install(plan, before);
+            return new(CommandResult.Applied, "updated");
+        }
+        catch (Exception ex)
+        {
+            return Failed(ex switch
+            {
+                UpdateException { Busy: true } => "busy",
+                UpdateException { Incomplete: true } => "update-incomplete",
+                _ => "update-failed"
+            }, ex);
+        }
     }
 
     /// <summary>Restore the version that the last update replaced. Returns true when it was restored.</summary>

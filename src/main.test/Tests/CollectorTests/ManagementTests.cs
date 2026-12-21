@@ -71,7 +71,33 @@ public sealed class ManagementTests
             _actions.Add(command);
             return Task.FromResult(_outcome(command));
         } : null,
-        new ReporterLog(Store.Root, _clock));
+        new ReporterLog(Store.Root, _clock), _updates);
+
+    /// <summary>Stands in for the process that replaces the program files.</summary>
+    private sealed class FakeUpdates : IHostUpdates
+    {
+        public readonly List<(string Id, ManagedCommand Command)> Started = [];
+        public Func<bool> Available = () => true;
+        public ManagedOutcome? Outcome;
+
+        public bool Start(string id, ManagedCommand command, SignedCommand signed)
+        {
+            if (!Available())
+            {
+                return false;
+            }
+            Started.Add((id, command));
+            return true;
+        }
+
+        public ManagedOutcome? Collect(string id, DateTimeOffset started)
+        {
+            Assert.AreEqual(Started[^1].Id, id);
+            return Outcome;
+        }
+    }
+
+    private readonly FakeUpdates _updates = new();
 
     private void Pair(ManagementState? management)
     {
@@ -114,8 +140,11 @@ public sealed class ManagementTests
     private SignedCommand Renew(ulong sequence, bool force = false, string renewalId = "renewal-1") =>
         Sign(Payload(sequence, $"\"action\":\"renew\",\"renewalId\":\"{renewalId}\",\"force\":{(force ? "true" : "false")}"));
 
+    private SignedCommand Program(ulong sequence, string version, string action = "update") =>
+        Sign(Payload(sequence, $"\"action\":\"{action}\",\"version\":\"{version}\""));
+
     private CommandDecision Verify(SignedCommand command, ManagementState? management = null) =>
-        CommandVerifier.Verify(command, management ?? Managed(ManagementState.Renew), ClientId, _clock.Now);
+        CommandVerifier.Verify(command, management ?? Managed(ManagementState.Renew), ClientId, _clock.Now, new Version(2, 9, 0));
 
     [TestMethod]
     public void ValidCommandIsAcceptedWithItsFields()
@@ -209,6 +238,19 @@ public sealed class ManagementTests
             Payload(1, "\"action\":\"renew\",\"renewalId\":7"),
             Payload(1, "\"action\":\"renew\",\"renewalId\":\"line\\nbreak\""),
             Payload(1, $"\"action\":\"renew\",\"renewalId\":\"{new string('a', 129)}\""),
+            Payload(1, renew + ",\"version\":\"2.9.0\""),
+            // An update or a rollback names a release version and nothing else.
+            Payload(1, "\"action\":\"update\""),
+            Payload(1, "\"action\":\"rollback\""),
+            Payload(1, "\"action\":\"update\",\"version\":\"\""),
+            Payload(1, "\"action\":\"update\",\"version\":\"2.9\""),
+            Payload(1, "\"action\":\"update\",\"version\":\"latest\""),
+            Payload(1, "\"action\":\"update\",\"version\":\"v2.9.0\""),
+            Payload(1, "\"action\":\"update\",\"version\":\"../2.9.0\""),
+            Payload(1, "\"action\":\"update\",\"version\":2.9"),
+            Payload(1, "\"action\":\"update\",\"version\":\"2.9.0\",\"renewalId\":\"renewal-1\""),
+            Payload(1, "\"action\":\"update\",\"version\":\"2.9.0\",\"force\":true"),
+            Payload(1, "\"action\":\"rollback\",\"version\":\"2.9.0\",\"url\":\"https://example.com\""),
             // A timestamp without a zone would depend on local time.
             Payload(1).Replace("Z\",\"expiresAt", "\",\"expiresAt"),
             Payload(1).Replace("Z\",\"action", "\",\"action"),
@@ -308,24 +350,30 @@ public sealed class ManagementTests
         // An unconfirmed fingerprint, an invalid key or an invalid interval changes nothing.
         Assert.AreEqual(1, Manage(false, key, "n"));
         Assert.AreEqual(1, Manage(false, key));
-        Assert.AreEqual(1, Manage(false, key, "", "y", "30"));
-        Assert.AreEqual(1, Manage(false, "fam1.invalid", "y", "y", "30"));
-        Assert.AreEqual(1, Manage(false, PinnedKey, "y", "y", "30"));
-        Assert.AreEqual(1, Manage(false, key, "y", "y", "4"));
-        Assert.AreEqual(1, Manage(false, key, "y", "y", "1441"));
+        Assert.AreEqual(1, Manage(false, key, "", "y", "n", "30"));
+        Assert.AreEqual(1, Manage(false, "fam1.invalid", "y", "y", "n", "30"));
+        Assert.AreEqual(1, Manage(false, PinnedKey, "y", "y", "n", "30"));
+        Assert.AreEqual(1, Manage(false, key, "y", "y", "n", "4"));
+        Assert.AreEqual(1, Manage(false, key, "y", "y", "n", "1441"));
         using (var state = Store.Read())
         {
             Assert.IsNull(state.Management);
         }
 
         // Each capability is a separate decision. Declining it pins the key and allows nothing.
-        Assert.AreEqual(0, Manage(false, key, "y", "n", ""));
+        Assert.AreEqual(0, Manage(false, key, "y", "n", "n", ""));
         Assert.IsTrue(Saved().Enabled);
         Assert.AreEqual(0, Saved().Capabilities.Length);
         Assert.AreEqual("capability", Verify(Renew(1), Saved()).Reason);
 
+        Assert.AreEqual(0, Manage(false, key, "y", "n", "y", "n", ""));
+        CollectionAssert.AreEqual(new[] { ManagementState.Update }, Saved().Capabilities);
+        Assert.AreEqual(0, Manage(false, key, "y", "y", "y", "y", "20"));
+        CollectionAssert.AreEqual(new[] { ManagementState.Renew, ManagementState.Update, ManagementState.UpdateMajor }, Saved().Capabilities);
+        Assert.AreEqual(TimeSpan.FromMinutes(20), Saved().PollInterval);
+
         _clock.Now = _clock.Now.AddHours(1);
-        Assert.AreEqual(0, Manage(false, key, "yes", "Y", "30"));
+        Assert.AreEqual(0, Manage(false, key, "yes", "Y", "", "30"));
         var saved = Saved();
         Assert.AreEqual(PinnedKey, saved.Key);
         CollectionAssert.AreEqual(new[] { ManagementState.Renew }, saved.Capabilities);
@@ -352,14 +400,14 @@ public sealed class ManagementTests
         Assert.AreEqual(CommandVerdict.Ignored, Verify(Renew(10), off).Verdict);
 
         // Pinning the same key again continues after the last consumed sequence.
-        Assert.AreEqual(0, Manage(false, "fam1." + PinnedKey, "y", "y", ""));
+        Assert.AreEqual(0, Manage(false, "fam1." + PinnedKey, "y", "y", "n", ""));
         Assert.AreEqual(9UL, Saved().LastSequence);
         Assert.AreEqual(CommandVerdict.Ignored, Verify(Renew(9), Saved()).Verdict);
         Assert.AreEqual(CommandVerdict.Accepted, Verify(Renew(10), Saved()).Verdict);
 
         // Another management key starts its own sequence, and commands of the first key no longer verify.
         using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        Assert.AreEqual(0, Manage(false, "fam1." + Base64Url.EncodeToString(other.ExportSubjectPublicKeyInfo()), "y", "y", ""));
+        Assert.AreEqual(0, Manage(false, "fam1." + Base64Url.EncodeToString(other.ExportSubjectPublicKeyInfo()), "y", "y", "n", ""));
         Assert.AreEqual(0UL, Saved().LastSequence);
         Assert.AreEqual("signature", Verify(Renew(10), Saved()).Reason);
         Assert.AreEqual(CommandVerdict.Accepted, Verify(Sign(Payload(1), other), Saved()).Verdict);
@@ -909,6 +957,113 @@ public sealed class ManagementTests
     }
 
     [TestMethod]
+    public void UpdateNeedsItsOwnCapabilityAndAnotherForANewMajorVersion()
+    {
+        var update = Managed(ManagementState.Update);
+        Assert.AreEqual(new ManagedCommand(1, "update", "", false, "2.10.0"), Verify(Program(1, "2.10.0"), update).Command);
+        Assert.AreEqual(new ManagedCommand(1, "rollback", "", false, "2.8.0"), Verify(Program(1, "2.8.0", "rollback"), update).Command);
+
+        // Neither renewals nor updates include the other.
+        Assert.AreEqual("capability", Verify(Program(1, "2.10.0")).Reason);
+        Assert.AreEqual("capability", Verify(Program(1, "2.8.0", "rollback")).Reason);
+        Assert.AreEqual("capability", Verify(Renew(1), update).Reason);
+
+        Assert.AreEqual(new CommandDecision(CommandVerdict.Rejected, 1, "capability"), Verify(Program(1, "3.0.0"), update));
+        Assert.AreEqual("capability", Verify(Program(1, "3.0.0"), Managed(ManagementState.UpdateMajor)).Reason);
+        Assert.AreEqual(CommandVerdict.Accepted,
+            Verify(Program(1, "3.0.0"), Managed(ManagementState.Update, ManagementState.UpdateMajor)).Verdict);
+    }
+
+    [TestMethod]
+    public async Task UpdateRunsOutsideTheReporterAndItsResultFollowsAfterTheRestart()
+    {
+        Pair(Managed(ManagementState.Renew, ManagementState.Update));
+        _replies.Enqueue(Reply(Program(1, "2.10.0"), Renew(2)));
+        var start = _clock.Now;
+        var result = await NewReporter().CheckAsync(false, default);
+        Assert.AreEqual("2.10.0", _updates.Started.Single().Command.Version);
+        Assert.AreEqual(0, _actions.Count);
+        Assert.AreEqual(1, _requests.Count);
+        Assert.AreEqual(start.AddSeconds(5), result.Next);
+        Assert.AreEqual(1UL, Saved().LastSequence);
+
+        // The restarted reporter waits for the outcome. It sends nothing, because the
+        // collector would take the consumed sequence without a result for a lost command.
+        _clock.Now = result.Next;
+        result = await NewReporter().CheckAsync(false, default);
+        Assert.IsNull(result.Sent);
+        Assert.AreEqual(_clock.Now.AddSeconds(5), result.Next);
+        Assert.IsFalse((await NewReporter().CheckAsync(true, default)).Sent);
+        Assert.AreEqual(1, _requests.Count);
+        Assert.AreEqual(1, _updates.Started.Count);
+
+        _updates.Outcome = new(CommandResult.Applied, "updated");
+        _clock.Now = result.Next;
+        // The collector offers the later command again.
+        _replies.Enqueue(Reply(Renew(2)));
+        result = await NewReporter().CheckAsync(false, default);
+        Assert.IsTrue(result.Sent);
+        Assert.AreEqual(ManagedRequest.Report, _requests[1].Kind);
+        Assert.AreEqual(new CommandResult(1, CommandResult.Applied, "updated", ManagedOutcome.Describe("updated")), _requests[1].Results.Single());
+        Assert.AreEqual(2UL, _actions.Single().Sequence);
+        Assert.IsNull(Saved().RunningUpdate);
+    }
+
+    [TestMethod]
+    public async Task UpdateThatCannotStartFailsAndDoesNotCountAgainstTheLimit()
+    {
+        Pair(Managed(ManagementState.Update));
+        _updates.Available = () => false;
+        _replies.Enqueue(Reply(Program(1, "2.10.0")));
+        await NewReporter().CheckAsync(false, default);
+        Assert.AreEqual("unavailable", _requests[^1].Results.Single().Reason);
+        Assert.IsNull(Saved().RunningUpdate);
+
+        _updates.Available = () => throw new IOException();
+        _replies.Enqueue(Reply(Program(2, "2.10.0")));
+        await NewReporter().CheckAsync(true, default);
+        Assert.AreEqual("unavailable", _requests[^1].Results.Single(r => r.Sequence == 2).Reason);
+
+        // The attempt that ran counts. Its rollback needs to wait for 10 minutes.
+        _updates.Available = () => true;
+        _updates.Outcome = new(CommandResult.Applied, "updated");
+        _replies.Enqueue(Reply(Program(3, "2.10.0")));
+        await NewReporter().CheckAsync(true, default);
+        _replies.Enqueue(Reply(Program(4, "2.9.0", "rollback")));
+        await NewReporter().CheckAsync(true, default);
+        Assert.AreEqual("updated", _requests[^2].Results.Single(r => r.Sequence == 3).Reason);
+        Assert.AreEqual("rate-limited", _requests[^1].Results.Single(r => r.Sequence == 4).Reason);
+        _clock.Now = _clock.Now.AddMinutes(10);
+        _replies.Enqueue(Reply(Program(5, "2.9.0", "rollback")));
+        await NewReporter().CheckAsync(true, default);
+        CollectionAssert.AreEqual(new[] { "update", "rollback" }, _updates.Started.Select(u => u.Command.Action).ToArray());
+    }
+
+    [TestMethod]
+    public async Task DetachedUpdateLeavesItsOutcomeForTheReporter()
+    {
+        var updates = new DetachedHostUpdates(_root.FullName, _clock);
+        var started = _clock.Now;
+        Assert.IsNull(updates.Collect("id-1", started));
+        ManagedActionRequest? seen = null;
+        await updates.ServeAsync(request =>
+        {
+            seen = request;
+            return Task.FromResult(new ManagedOutcome(CommandResult.Applied, "updated"));
+        }, new StringReader("id-1\n{\"action\":\"update\",\"renewalId\":\"\",\"force\":false,\"version\":\"2.10.0\"}\n"));
+        Assert.AreEqual(new ManagedActionRequest("update", "", false, "2.10.0"), seen);
+        Assert.AreEqual(new ManagedOutcome(CommandResult.Applied, "updated"), updates.Collect("id-1", started));
+
+        // The outcome of another command, a damaged file and a process that never ends.
+        Assert.IsNull(updates.Collect("id-2", started));
+        File.WriteAllText(Path.Combine(_root.FullName, "update-outcome.json"), "{");
+        Assert.IsNull(updates.Collect("id-1", started));
+        _clock.Now = _clock.Now.AddHours(2);
+        Assert.AreEqual(new ManagedOutcome(CommandResult.Failed, "timeout"), updates.Collect("id-1", started));
+        Assert.AreEqual(1, await updates.ServeAsync(null, new StringReader("")));
+    }
+
+    [TestMethod]
     public void ReporterUnitStaysRestrictedAndActionUnitKeepsHardening()
     {
         var restricted = Lines(ReporterService.LinuxUnit("/opt/fastacme/wacs"));
@@ -1067,9 +1222,9 @@ public sealed class ManagementTests
         Assert.IsFalse(failed.ToString().Contains("secret-detail"));
         Assert.AreEqual(new ManagedOutcome(CommandResult.Failed, "renewal-failed"), ActionProcess.Parse(failed.ToString()));
 
-        // Anything but a renew request for a named renewal is refused before the handler runs.
+        // Anything but a renewal with an ID or an update with a version is refused before the handler runs.
         foreach (var input in new[] { "", "{\"action\":\"shell\",\"renewalId\":\"x\",\"force\":false}",
-            "{\"action\":\"renew\",\"renewalId\":\"\",\"force\":false}" })
+            "{\"action\":\"renew\",\"renewalId\":\"\",\"force\":false}", "{\"action\":\"update\",\"renewalId\":\"\",\"force\":false}" })
         {
             var refused = new StringWriter();
             await ActionProcess.ServeAsync(_ => throw new AssertFailedException("handler must not run"),

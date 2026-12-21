@@ -1,4 +1,6 @@
 using FastACME.Reporting;
+using FastACME.Updates;
+using PKISharp.WACS.Services;
 using System;
 using System.Buffers.Text;
 using System.Collections.Generic;
@@ -19,13 +21,18 @@ internal sealed record CommandResult(ulong Sequence, string Status, string Reaso
     internal const int MaxReason = 40, MaxMessage = 200;
 }
 
+/// <summary>An update or rollback that was started for a command. The ID names its outcome.</summary>
+internal sealed record RunningUpdate(ulong Sequence, string Action, string Version, string Id, DateTimeOffset StartedAt);
+
 /// <summary>
 /// Local opt-in for remote management. Absent or without a key, the reporter speaks
 /// protocol version 1 only and executes nothing.
 /// </summary>
 internal sealed record ManagementState
 {
-    internal const string Renew = "renew";
+    internal const string Renew = "renew", Update = "update", Rollback = "rollback";
+    /// <summary>Extends <see cref="Update"/> to releases with a higher major version.</summary>
+    internal const string UpdateMajor = "update-major";
     internal const int DefaultPollMinutes = 15, MinPollMinutes = 5, MaxPollMinutes = 1440;
     internal const int MaxResults = 64, FallbackAfter = 3;
     /// <summary>Largest sequence number that every JSON implementation represents exactly.</summary>
@@ -53,6 +60,12 @@ internal sealed record ManagementState
     public Dictionary<string, DateTimeOffset> ForcedRenewals { get; init; } = [];
     /// <summary>Start times of recent remote renewal attempts per renewal ID.</summary>
     public Dictionary<string, DateTimeOffset[]> RenewalAttempts { get; init; } = [];
+    /// <summary>
+    /// The update or rollback that is running. It restarts the reporter, so the outcome is
+    /// collected later. Until then the reporter sends nothing.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RunningUpdate? RunningUpdate { get; init; }
 
     [JsonIgnore]
     internal bool Enabled => Key != null;
@@ -111,7 +124,12 @@ internal static class ManagementKey
 }
 
 /// <summary>A verified command. Every field has passed the checks in <see cref="CommandVerifier"/>.</summary>
-internal sealed record ManagedCommand(ulong Sequence, string Action, string RenewalId, bool Force);
+/// <remarks>RenewalId is empty for an update or a rollback. Only these two have a version.</remarks>
+internal sealed record ManagedCommand(ulong Sequence, string Action, string RenewalId, bool Force, string? Version = null)
+{
+    /// <summary>True when the action replaces the program files.</summary>
+    internal bool ChangesProgram => Action is ManagementState.Update or ManagementState.Rollback;
+}
 
 internal enum CommandVerdict
 {
@@ -151,11 +169,11 @@ internal static class CommandVerifier
     private static readonly string[] Known =
     [
         "v", "clientId", "sequence", "issuedAt", "expiresAt", "action", "renewalId",
-        "force", "profile", "certificateChain"
+        "force", "profile", "certificateChain", "version"
     ];
 
     internal static CommandDecision Verify(SignedCommand signed, ManagementState? management, string clientId,
-        DateTimeOffset now)
+        DateTimeOffset now, Version? installed = null)
     {
         if (management?.Key is not { Length: > 0 } pinned || !Base64Url.IsValid(pinned))
             return new(CommandVerdict.Ignored, 0, "management-off");
@@ -186,10 +204,22 @@ internal static class CommandVerifier
                 !fields.TryGetValue("sequence", out var number) || number.ValueKind != JsonValueKind.Number ||
                 !number.TryGetUInt64(out ulong sequence) || sequence is 0 or > ManagementState.MaxSequence ||
                 !Timestamp(fields, "issuedAt", out var issued) || !Timestamp(fields, "expiresAt", out var expires) ||
-                !Text(fields, "action", 40, out var action) ||
-                !Text(fields, "renewalId", MaxRenewalId, out var renewalId))
+                !Text(fields, "action", 40, out var action))
                 return new(CommandVerdict.Ignored, 0, "format");
+            string renewalId = "";
+            string? target = null;
             bool force = false;
+            if (action is ManagementState.Update or ManagementState.Rollback)
+            {
+                // These actions concern the program and take only its version.
+                if (new[] { "renewalId", "force", "profile", "certificateChain" }.Any(fields.ContainsKey) ||
+                    !Text(fields, "version", 20, out target) || !UpdateManifest.TryParseVersion(target, out _))
+                    return new(CommandVerdict.Ignored, 0, "format");
+            }
+            else if (!Text(fields, "renewalId", MaxRenewalId, out renewalId) || fields.ContainsKey("version"))
+            {
+                return new(CommandVerdict.Ignored, 0, "format");
+            }
             if (action == ManagementState.Renew)
             {
                 // The renew action takes one optional property.
@@ -213,11 +243,21 @@ internal static class CommandVerifier
             if (now - expires > ClockSkew)
                 return new(CommandVerdict.Rejected, sequence, Expired);
             // Actions of later protocol phases have no capability that this version can enable.
-            if (action != ManagementState.Renew || !management.Allows(ManagementState.Renew))
+            if (!Allowed(management, action, target, installed ?? VersionService.SoftwareVersion))
                 return new(CommandVerdict.Rejected, sequence, Capability);
-            return new(CommandVerdict.Accepted, sequence, "", new(sequence, action, renewalId, force));
+            return new(CommandVerdict.Accepted, sequence, "", new(sequence, action, renewalId, force, target));
         }
     }
+
+    private static bool Allowed(ManagementState management, string action, string? target, Version installed) => action switch
+    {
+        ManagementState.Renew => management.Allows(ManagementState.Renew),
+        ManagementState.Rollback => management.Allows(ManagementState.Update),
+        ManagementState.Update => management.Allows(ManagementState.Update) &&
+            UpdateManifest.TryParseVersion(target, out var version) &&
+            (version.Major <= installed.Major || management.Allows(ManagementState.UpdateMajor)),
+        _ => false
+    };
 
     private static bool Text(Dictionary<string, JsonElement> fields, string name, int limit, out string value)
     {

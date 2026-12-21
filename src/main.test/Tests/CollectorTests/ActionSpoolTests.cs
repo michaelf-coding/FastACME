@@ -60,6 +60,17 @@ public sealed class ActionSpoolTests
         return new(payload, ReportCommand.Sign(key ?? _management, payload));
     }
 
+    private SignedCommand Update(ulong sequence, string version)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var payload = Encoding.UTF8.GetBytes(
+            $"{{\"v\":1,\"clientId\":\"{ClientId}\",\"sequence\":{sequence}," +
+            $"\"issuedAt\":\"{now.AddMinutes(-1):yyyy-MM-ddTHH:mm:ssZ}\"," +
+            $"\"expiresAt\":\"{now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}\"," +
+            $"\"action\":\"update\",\"version\":\"{version}\"}}");
+        return new(payload, ReportCommand.Sign(_management, payload));
+    }
+
     private Task<ManagedOutcome> Handler(ManagedActionRequest request)
     {
         _requests.Add(request);
@@ -160,6 +171,33 @@ public sealed class ActionSpoolTests
         Assert.AreEqual("busy", (await ExchangeAsync(Renew(8, "renewal-3"))).Reason);
         _outcome = new(CommandResult.Applied, "renewed");
         Assert.AreEqual("renewed", (await ExchangeAsync(Renew(9, "renewal-3"))).Reason);
+    }
+
+    [TestMethod]
+    public async Task UpdateIsHandedOverWithoutWaitingForItsOutcome()
+    {
+        Pin(ManagementState.Update);
+        _outcome = new(CommandResult.Applied, "updated");
+        var started = DateTimeOffset.UtcNow;
+        var command = new ManagedCommand(1, ManagementState.Update, "", false, "2.999.0");
+        var route = ActionRoute.Unavailable;
+        var updates = new QueuedHostUpdates(NewSpool(), () => route);
+        Assert.IsFalse(updates.Start("id-1", command, Update(1, "2.999.0")));
+        Assert.IsFalse(File.Exists(NewSpool().PendingPath));
+
+        route = ActionRoute.Queued;
+        Assert.IsTrue(updates.Start("id-1", command, Update(1, "2.999.0")));
+        Assert.IsNull(updates.Collect("id-1", started));
+        await NewSpool().ServeAsync(Handler, _log);
+        Assert.AreEqual(new ManagedActionRequest(ManagementState.Update, "", false, "2.999.0"), _requests[0]);
+        // The reporter that started the update has ended. Its successor finds the outcome.
+        Assert.AreEqual(_outcome, new QueuedHostUpdates(NewSpool(), () => route).Collect("id-1", started));
+
+        // The action service checks the capability for a new major version itself.
+        updates.Start("id-2", command, Update(2, "99.0.0"));
+        await NewSpool().ServeAsync(Handler, _log);
+        Assert.AreEqual(new ManagedOutcome(CommandResult.Rejected, CommandVerifier.Capability), updates.Collect("id-2", started));
+        Assert.AreEqual(1, _requests.Count);
     }
 
     [TestMethod]

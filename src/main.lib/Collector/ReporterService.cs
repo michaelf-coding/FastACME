@@ -24,7 +24,7 @@ namespace PKISharp.WACS.Collector
         private const string UnitPath = "/etc/systemd/system/" + Unit;
         private const string Systemctl = "/usr/bin/systemctl";
 
-        /// <param name="pin">The local opt-in when it allows renewals, otherwise null.</param>
+        /// <param name="pin">The local opt-in when it allows an action, otherwise null.</param>
         internal static int Manage(string command, ActionPin? pin = null)
         {
             bool remoteActions = pin != null;
@@ -380,7 +380,7 @@ namespace PKISharp.WACS.Collector
                 if (ActionServiceInstalled)
                 {
                     var queue = GetActionRoute() == ActionRoute.Queued;
-                    Console.WriteLine($"Remote renewal service installed, queue active={queue}.");
+                    Console.WriteLine($"Remote action service installed, queue active={queue}.");
                 }
                 return;
             }
@@ -398,8 +398,8 @@ namespace PKISharp.WACS.Collector
                 if (SyncActionService(pin))
                 {
                     Console.WriteLine(pin != null
-                        ? "Remote renewal service installed. Renewals run in fastacme-action.service."
-                        : "Remote renewal service removed.");
+                        ? "Remote action service installed. Allowed actions run in fastacme-action.service."
+                        : "Remote action service removed.");
                 }
                 if (current != unit)
                 {

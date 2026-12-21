@@ -23,12 +23,22 @@ internal sealed record ManagedOutcome(string Status, string Reason)
         ["persistence-failed"] = (CommandResult.Failed, "The renewal ran but its result could not be saved. Check the installed certificate and reconcile the renewal history before retrying."),
         ["renewal-unavailable"] = (CommandResult.Rejected, "The renewal has duplicate or unreadable files. Check the files and reconcile their histories on the host."),
         ["renewal-failed"] = (CommandResult.Failed, "The renewal failed. See the FastACME log on the host."),
-        ["busy"] = (CommandResult.Failed, "Another renewal was running and did not finish in time."),
-        ["timeout"] = (CommandResult.Failed, "The renewal did not finish in time and was stopped."),
+        ["busy"] = (CommandResult.Failed, "Another renewal or update was running and did not finish in time."),
+        ["timeout"] = (CommandResult.Failed, "The action did not finish in time and was stopped."),
         ["interrupted"] = (CommandResult.Failed, "The reporter stopped before the action finished. The outcome is unknown."),
-        ["unavailable"] = (CommandResult.Failed, "This installation cannot run renewals for the reporter."),
+        ["unavailable"] = (CommandResult.Failed, "This installation cannot run actions for the reporter."),
         ["unknown-renewal"] = (CommandResult.Rejected, "The host has no renewal with this ID."),
-        ["rate-limited"] = (CommandResult.Rejected, "This certificate reached the limit for remote renewal attempts. Try again later."),
+        ["rate-limited"] = (CommandResult.Rejected, "The limit for remote attempts was reached. Try again later."),
+        ["updated"] = (CommandResult.Applied, "FastACME was updated."),
+        ["restored"] = (CommandResult.Applied, "The previous version of FastACME was restored."),
+        ["not-newer"] = (CommandResult.Rejected, "The host already runs this version or a newer one."),
+        ["not-latest"] = (CommandResult.Rejected, "The requested version is not the latest release."),
+        ["no-previous"] = (CommandResult.Rejected, "The requested version is not the one that the last update replaced."),
+        ["manual-update"] = (CommandResult.Rejected, "This change needs manual steps on the host. Run wacs --update there for the reason."),
+        ["update-unavailable"] = (CommandResult.Rejected, "This installation cannot update itself. Run wacs --update on the host for the reason."),
+        ["download-failed"] = (CommandResult.Failed, "The release could not be downloaded and verified. Nothing was changed."),
+        ["update-failed"] = (CommandResult.Failed, "The change failed and the installed version was kept. See the FastACME log on the host."),
+        ["update-incomplete"] = (CommandResult.Failed, "The change failed and the installed version could not be restored. Repair FastACME on the host."),
         [CommandVerifier.Capability] = (CommandResult.Rejected, "The administrator of this host has not enabled this action."),
         [CommandVerifier.Expired] = (CommandResult.Rejected, "The command expired before the host received it."),
     };
@@ -38,7 +48,8 @@ internal sealed record ManagedOutcome(string Status, string Reason)
 
     /// <summary>False when the action never started, so nothing on the host changed.</summary>
     [JsonIgnore]
-    internal bool Started => Reason is not ("busy" or "unavailable" or "unknown-renewal" or "renewal-unavailable");
+    internal bool Started => Reason is not ("busy" or "unavailable" or "unknown-renewal" or "renewal-unavailable"
+        or "not-newer" or "not-latest" or "no-previous" or "manual-update" or "update-unavailable");
 
     /// <summary>Reduce an outcome from another process to a known status and reason.</summary>
     internal ManagedOutcome Checked() =>
@@ -47,14 +58,18 @@ internal sealed record ManagedOutcome(string Status, string Reason)
 }
 
 /// <summary>What the action process needs to know. It never receives the signed command.</summary>
-internal sealed record ManagedActionRequest(string Action, string RenewalId, bool Force);
+internal sealed record ManagedActionRequest(string Action, string RenewalId, bool Force, string? Version = null)
+{
+    internal static ManagedActionRequest For(ManagedCommand command) =>
+        new(command.Action, command.RenewalId, command.Force, command.Version);
+}
 
 [JsonSerializable(typeof(ManagedActionRequest))]
 [JsonSerializable(typeof(ManagedOutcome))]
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 internal partial class ManagedActionJson : JsonSerializerContext { }
 
-/// <summary>Runs a renewal for the action process. Implemented by the host program.</summary>
+/// <summary>Runs an action for the action process. Implemented by the host program.</summary>
 internal delegate Task<ManagedOutcome> ManagedActionHandler(ManagedActionRequest request);
 
 /// <summary>
@@ -115,7 +130,7 @@ internal static class ActionProcess
             var output = process.StandardOutput.ReadToEndAsync(limit.Token);
             var error = process.StandardError.ReadToEndAsync(limit.Token);
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(
-                new ManagedActionRequest(command.Action, command.RenewalId, command.Force),
+                ManagedActionRequest.For(command),
                 ManagedActionJson.Default.ManagedActionRequest));
             process.StandardInput.Close();
             await process.WaitForExitAsync(limit.Token);
@@ -157,7 +172,8 @@ internal static class ActionProcess
             var line = await input.ReadLineAsync();
             var request = line is { Length: > 0 and <= 1024 }
                 ? JsonSerializer.Deserialize(line, ManagedActionJson.Default.ManagedActionRequest) : null;
-            outcome = handler == null || request is not { Action: ManagementState.Renew, RenewalId.Length: > 0 }
+            outcome = handler == null || request is not ({ Action: ManagementState.Renew, RenewalId.Length: > 0 }
+                or { Action: ManagementState.Update or ManagementState.Rollback, Version.Length: > 0 })
                 ? new(CommandResult.Failed, "unavailable")
                 : (await handler(request)).Checked();
         }
