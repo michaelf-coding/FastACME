@@ -6,7 +6,6 @@ using PKISharp.WACS.Plugins.SecretPlugins;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using static PKISharp.WACS.Clients.Acme.ZeroSsl;
-using static PKISharp.WACS.Clients.UpdateClient;
 
 namespace PKISharp.WACS.Services.Serialization
 {
@@ -17,7 +16,6 @@ namespace PKISharp.WACS.Services.Serialization
     [JsonSerializable(typeof(CsrPluginOptions))]
     [JsonSerializable(typeof(Renewal))]
     [JsonSerializable(typeof(BannerData))]
-    [JsonSerializable(typeof(VersionCheckData))]
     [JsonSerializable(typeof(GlobalValidationPluginOptions))]
     [JsonSerializable(typeof(GlobalValidationPluginOptionsCollection))]
     [JsonSerializable(typeof(ZeroSslEabCredential))]

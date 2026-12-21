@@ -39,6 +39,7 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
             }
             _secretServiceManager = secretServiceManager;
             NotifyOnSuccess = settings.Notification.Script?.NotifyOnSuccess == true;
+            NotifyOnUpdate = settings.Notification.Script?.NotifyOnUpdate == true;
         }
 
 
@@ -64,6 +65,8 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
         }
 
         public bool NotifyOnSuccess { get; private set; }
+
+        public bool NotifyOnUpdate { get; private set; }
 
         /// <summary>
         /// Handle created notification
@@ -94,6 +97,12 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
             await RunScript(renewal, null, "cancel", null);
 
         /// <summary>
+        /// Handle notification of a new program version
+        /// </summary>
+        public async Task<bool> SendUpdate(AvailableUpdate update) =>
+            (await RunScript(null, null, "update", null, update)).Success;
+
+        /// <summary>
         /// Handle test notification
         /// </summary>
         public async Task SendTest()
@@ -116,10 +125,11 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
             Renewal? renewal,
             IEnumerable<MemoryEntry>? log,
             string eventType,
-            IEnumerable<string>? errors)
+            IEnumerable<string>? errors,
+            AvailableUpdate? update = null)
         {
-            var replacements = Replacements(renewal, log, eventType, errors, false);
-            var censoredReplacements = Replacements(renewal, log, eventType, errors, true);
+            var replacements = Replacements(renewal, log, eventType, errors, update, false);
+            var censoredReplacements = Replacements(renewal, log, eventType, errors, update, true);
             return await _client.RunScript(_script, _scriptParameters, replacements, censoredReplacements, _secretServiceManager);
         }
 
@@ -131,6 +141,7 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
             IEnumerable<MemoryEntry>? log,
             string eventType,
             IEnumerable<string>? errors,
+            AvailableUpdate? update,
             bool censor)
         {
             var replacements = new Dictionary<string, string?>
@@ -138,7 +149,9 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
                 { "EventType", eventType },
                 { "RenewalId", renewal?.Id ?? "" },
                 { "FriendlyName", renewal?.LastFriendlyName ?? "" },
-                { "ComputerName", _computerName }
+                { "ComputerName", _computerName },
+                { "UpdateVersion", update?.Version.ToString() ?? "" },
+                { "UpdateUrl", update?.Notes ?? "" }
             };
 
             if (errors != null)

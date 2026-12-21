@@ -41,6 +41,7 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
         public string Label => "Email";
         public State State => _email.State;
         public bool NotifyOnSuccess => _settings.Notification.Email?.NotifyOnSuccess == true;
+        public bool NotifyOnUpdate => _settings.Notification.Email?.NotifyOnUpdate == true;
 
         /// <summary>
         /// Handle created notification
@@ -91,6 +92,16 @@ namespace PKISharp.WACS.Plugins.NotificationPlugins
                 {RenderLog(log)}",
                 MessagePriority.Urgent);
         }
+
+        /// <summary>
+        /// Handle notification of a new program version
+        /// </summary>
+        public Task<bool> SendUpdate(AvailableUpdate update) =>
+            _email.Send(
+                $"{update.Title} available",
+                @$"<p><b>{HttpUtility.HtmlEncode(update.Title)}</b> is available. The installed version is {HttpUtility.HtmlEncode(VersionService.DisplayVersion)}.</p>
+                <p><a href=""{HttpUtility.HtmlAttributeEncode(update.Notes)}"">Release notes and downloads</a></p>",
+                update.Security ? MessagePriority.Urgent : MessagePriority.Normal);
 
         public async Task SendTest()
         {
