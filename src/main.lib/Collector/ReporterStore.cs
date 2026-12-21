@@ -16,6 +16,11 @@ namespace PKISharp.WACS.Collector
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ManagementState? Management { get; init; }
 
+        // Set when the collector refused version 1 reports with renewal results. Until this time,
+        // version 1 reports leave the results out. Absent means results are sent.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DateTimeOffset? RenewalResultsRetryAt { get; init; }
+
         public void Dispose() => CryptographicOperations.ZeroMemory(PrivateKey);
     }
 

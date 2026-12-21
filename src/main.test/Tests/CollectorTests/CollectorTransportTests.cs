@@ -27,6 +27,23 @@ public sealed class CollectorTransportTests
     });
 
     [TestMethod]
+    public void VersionOneReportsCarryOnlyTheLastRenewalResult()
+    {
+        var row = new CertificateStatus("example.com", new DateTimeOffset(2027, 3, 1, 0, 0, 0, TimeSpan.Zero), "RSA 2048", "http-01")
+        {
+            RenewalId = "renewal-1",
+            LastRenewal = new(new DateTimeOffset(2027, 1, 15, 3, 12, 0, TimeSpan.Zero), "failed", 1)
+        };
+        static string Json(CertificateStatus c) => JsonSerializer.Serialize(new StatusReport("id", DateTimeOffset.UnixEpoch,
+            "nonce", "2.9.0", [new ReportRow(c.Website, c.ExpiresAt, c.CertificateType, c.ChallengeType, c.LastRenewal)]),
+            StatusJson.Default.StatusReport);
+        var json = Json(row);
+        Assert.IsFalse(json.Contains("renewalId"));
+        StringAssert.Contains(json, "\"lastRenewal\":{\"at\":\"2027-01-15T03:12:00+00:00\",\"status\":\"failed\",\"failures\":1}");
+        Assert.IsFalse(Json(row with { LastRenewal = null }).Contains("lastRenewal"));
+    }
+
+    [TestMethod]
     public void Rfc9180PskP256Aes128GcmEncryptionZero()
     {
         // Public test inputs and expected outputs from RFC 9180 A.3.2 / A.3.2.1.

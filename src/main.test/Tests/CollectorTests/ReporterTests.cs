@@ -3,6 +3,7 @@ using PKISharp.WACS.Collector;
 using System;
 using System.Buffers.Text;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -102,6 +103,50 @@ public sealed class ReporterTests
             const UnixFileMode file = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             Assert.AreEqual(file | UnixFileMode.UserExecute, File.GetUnixFileMode(Store.Root));
             Assert.AreEqual(file, File.GetUnixFileMode(Store.StatePath));
+        }
+    }
+
+    [TestMethod]
+    public async Task UnansweredReportWithRenewalResultsIsRepeatedWithoutThem()
+    {
+        var row = new CertificateStatus("example.com", _clock.Now.AddDays(20), "RSA 2048", "http-01")
+        {
+            RenewalId = "renewal-1",
+            LastRenewal = new(_clock.Now.AddHours(-1), "failed", 2)
+        };
+        var sent = new System.Collections.Generic.List<bool>();
+        bool acceptResults = false;
+        Reporter Create() => new(Store, () => [row], (target, key, token, version, snapshot, ct) =>
+        {
+            bool carried = snapshot.Any(r => r.LastRenewal != null);
+            sent.Add(carried);
+            return Task.FromResult(new ReportOutcome(token != null || !carried || acceptResults));
+        }, _clock, log: new ReporterLog(Store.Root, _clock));
+
+        Assert.IsTrue(await Create().EnrollAsync(_target, "one-time-value", default));
+        Assert.IsFalse(sent[^1], "pairing sends no renewal results");
+
+        sent.Clear();
+        Assert.IsTrue((await Create().CheckAsync(true, default)).Sent);
+        CollectionAssert.AreEqual(new[] { true, false }, sent);
+        using (var state = Store.Read())
+        {
+            Assert.AreEqual(_clock.Now.AddDays(7), state.RenewalResultsRetryAt);
+        }
+        StringAssert.Contains(Log, "renewal results left out for 7 days reason=not-accepted");
+
+        sent.Clear();
+        Assert.IsTrue((await Create().CheckAsync(true, default)).Sent);
+        CollectionAssert.AreEqual(new[] { false }, sent);
+
+        _clock.Now = _clock.Now.AddDays(7);
+        acceptResults = true;
+        sent.Clear();
+        Assert.IsTrue((await Create().CheckAsync(true, default)).Sent);
+        CollectionAssert.AreEqual(new[] { true }, sent);
+        using (var state = Store.Read())
+        {
+            Assert.IsNull(state.RenewalResultsRetryAt);
         }
     }
 

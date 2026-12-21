@@ -246,10 +246,10 @@ public sealed class ProtocolVectorTests
     [TestMethod]
     public void VersionOneBodyNeverCarriesManagementFields()
     {
-        // The renewal ID is known locally, and a version 1 report still has exactly the published form.
+        // A version 1 row has no renewal ID, and a report without renewal results has exactly the published form.
         var at = new DateTimeOffset(2027, 1, 15, 12, 0, 0, TimeSpan.Zero);
         var report = new StatusReport("lI_mA_YdwDa1xZbcCf484w", at, "lI_mA_YdwDa1xZbcCf484w", "2.5.0",
-            [new("example.org", at.AddDays(60), "ECDSA P-256", "http-01") { RenewalId = "renewal-1" }]);
+            [new ReportRow("example.org", at.AddDays(60), "ECDSA P-256", "http-01")]);
         CollectionAssert.AreEqual(Hex("v1Cleartext")[155..],
             JsonSerializer.SerializeToUtf8Bytes(report, StatusJson.Default.StatusReport));
     }

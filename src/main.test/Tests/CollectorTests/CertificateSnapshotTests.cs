@@ -34,6 +34,32 @@ public sealed class CertificateSnapshotTests
     [TestCleanup]
     public void Cleanup() => _root.Delete(true);
 
+    private static readonly LastRenewal FailedTwice = new(new DateTimeOffset(2026, 2, 3, 0, 0, 0, TimeSpan.Zero), "failed", 2);
+
+    [TestMethod]
+    public void LatestResultCountsConsecutiveFailuresAndSkipsRunsWithoutResult()
+    {
+        static RenewResult Run(int day, bool? success) => new()
+        {
+            Date = new DateTime(2026, 3, day, 4, 0, 0, DateTimeKind.Utc),
+            Success = success
+        };
+
+        Assert.IsNull(CertificateSnapshot.LatestResult([]));
+        Assert.IsNull(CertificateSnapshot.LatestResult([Run(1, null)]));
+        Assert.AreEqual(new LastRenewal(new DateTimeOffset(2026, 3, 2, 4, 0, 0, TimeSpan.Zero), "succeeded", 0),
+            CertificateSnapshot.LatestResult([Run(1, false), Run(2, true), Run(3, null)]));
+        Assert.AreEqual(new LastRenewal(new DateTimeOffset(2026, 3, 5, 4, 0, 0, TimeSpan.Zero), "failed", 3),
+            CertificateSnapshot.LatestResult([Run(5, false), Run(1, true), Run(2, false), Run(3, null), Run(4, false)]));
+
+        var unspecified = Run(6, false);
+        unspecified.Date = DateTime.SpecifyKind(unspecified.Date, DateTimeKind.Unspecified);
+        Assert.AreEqual(TimeSpan.Zero, CertificateSnapshot.LatestResult([unspecified])!.At.Offset);
+
+        var many = Enumerable.Range(0, LastRenewal.MaxFailures + 5).Select(_ => new RenewResult { Success = false }).ToList();
+        Assert.AreEqual(LastRenewal.MaxFailures, CertificateSnapshot.LatestResult(many)!.Failures);
+    }
+
     [TestMethod]
     public void EmptyAndNeverIssuedRenewalsReportNothingWithoutCreatingCache()
     {
@@ -102,10 +128,10 @@ public sealed class CertificateSnapshotTests
         var snapshot = CertificateSnapshot.Read(Root);
 
         Assert.HasCount(4, snapshot);
-        Assert.Contains(new CertificateStatus("*.example.test", Expired, "RSA 2048", "dns-01") { RenewalId = "test" }, snapshot);
-        Assert.Contains(new CertificateStatus("a.example.test", Expired, "RSA 2048", "dns-01") { RenewalId = "test" }, snapshot);
-        Assert.Contains(new CertificateStatus("b.example.test", Future, "ECDSA P-256", "tls-alpn-01") { RenewalId = "test" }, snapshot);
-        Assert.Contains(new CertificateStatus("192.0.2.1", Future, "ECDSA P-256", "dns-01") { RenewalId = "test" }, snapshot);
+        Assert.Contains(new CertificateStatus("*.example.test", Expired, "RSA 2048", "dns-01") { RenewalId = "test", LastRenewal = FailedTwice }, snapshot);
+        Assert.Contains(new CertificateStatus("a.example.test", Expired, "RSA 2048", "dns-01") { RenewalId = "test", LastRenewal = FailedTwice }, snapshot);
+        Assert.Contains(new CertificateStatus("b.example.test", Future, "ECDSA P-256", "tls-alpn-01") { RenewalId = "test", LastRenewal = FailedTwice }, snapshot);
+        Assert.Contains(new CertificateStatus("192.0.2.1", Future, "ECDSA P-256", "dns-01") { RenewalId = "test", LastRenewal = FailedTwice }, snapshot);
         Assert.IsTrue(snapshot.All(x => x.ExpiresAt.Offset == TimeSpan.Zero));
         foreach (var (path, timestamp) in before)
         {
@@ -174,7 +200,10 @@ public sealed class CertificateSnapshotTests
 
         var snapshot = CertificateSnapshot.Read(Root);
         Assert.HasCount(2, snapshot);
-        Assert.Contains(new CertificateStatus("installed.example.test", Expired, "ECDSA P-256", "dns-01") { RenewalId = "site" }, snapshot);
+        Assert.Contains(new CertificateStatus("installed.example.test", Expired, "ECDSA P-256", "dns-01") { RenewalId = "site" },
+            snapshot.Select(x => x with { LastRenewal = null }));
+        Assert.AreEqual(2, snapshot.Single(x => x.RenewalId == "site").LastRenewal?.Failures);
+        Assert.AreEqual("succeeded", snapshot.Single(x => x.RenewalId == "site-a").LastRenewal?.Status);
         Assert.AreEqual("other.example.test", snapshot.Single(x => x.RenewalId == "site-a").Website);
         Assert.HasCount(3, Directory.GetFiles(Cache));
         Assert.HasCount(2, Directory.GetFiles(Cache, "*.pfx"));
@@ -237,7 +266,11 @@ public sealed class CertificateSnapshotTests
             Acme = new AcmeSettings { DefaultBaseUri = endpoint }
         });
 
-        Assert.AreEqual(new CertificateStatus("example.test", Expired, "ECDSA P-256", "http-01") { RenewalId = "legacy" },
+        Assert.AreEqual(new CertificateStatus("example.test", Expired, "ECDSA P-256", "http-01")
+            {
+                RenewalId = "legacy",
+                LastRenewal = new(new DateTimeOffset(2019, 12, 10, 10, 0, 0, TimeSpan.Zero), "succeeded", 0)
+            },
             snapshot.Single());
         Assert.IsFalse(Directory.Exists(Path.Combine(server.FullName, "Log")));
     }

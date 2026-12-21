@@ -40,19 +40,54 @@ namespace PKISharp.WACS.Collector
             return true;
         }
 
-        private async Task<ReportOutcome> TryReportAsync(ReporterState state, string? token, CancellationToken cancellationToken)
+        private async Task<ReportOutcome> TryReportAsync(ReporterState state, string? token, CancellationToken cancellationToken,
+            bool results = false) =>
+            (await TrySendAsync(state, token, results, cancellationToken)).Outcome;
+
+        private async Task<(ReportOutcome Outcome, bool CarriedResults)> TrySendAsync(ReporterState state, string? token,
+            bool results, CancellationToken cancellationToken)
         {
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return await send(state.Target, state.PrivateKey, token, VersionService.DisplayVersion,
-                    snapshot(), cancellationToken);
+                var rows = snapshot();
+                bool carried = results && rows.Any(r => r.LastRenewal != null);
+                if (!carried)
+                {
+                    rows = [.. rows.Select(r => r.LastRenewal == null ? r : r with { LastRenewal = null })];
+                }
+                return (await send(state.Target, state.PrivateKey, token, VersionService.DisplayVersion,
+                    rows, cancellationToken), carried);
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 // Snapshot and network errors may contain sensitive local data.
-                return ReportOutcome.None;
+                return (ReportOutcome.None, false);
             }
+        }
+
+        /// <summary>
+        /// Sends a version 1 report with renewal results. Collectors before 1.3.0 drop a version 1
+        /// report with unknown properties without an answer, so an unanswered report is sent again
+        /// without the results. When that one is acknowledged, results are left out for 7 days.
+        /// </summary>
+        private async Task<(ReportOutcome Outcome, ReporterState State)> ReportAsync(ReporterState state,
+            CancellationToken cancellationToken)
+        {
+            var now = clock.GetUtcNow();
+            bool results = state.RenewalResultsRetryAt is not { } retry || now >= retry;
+            var (outcome, carried) = await TrySendAsync(state, null, results, cancellationToken);
+            if (carried && !outcome.Acknowledged && outcome.Reason == null)
+            {
+                var plain = await TryReportAsync(state, null, cancellationToken);
+                if (plain.Acknowledged)
+                {
+                    log?.Write("renewal results left out for 7 days reason=not-accepted");
+                    return (plain, state with { RenewalResultsRetryAt = now.AddDays(7) });
+                }
+                return (plain, state);
+            }
+            return (outcome, outcome.Acknowledged && carried ? state with { RenewalResultsRetryAt = null } : state);
         }
 
         private static string Describe(ReportOutcome outcome) =>
@@ -98,9 +133,9 @@ namespace PKISharp.WACS.Collector
             {
                 return (null, state.NextAttempt);
             }
-            var outcome = await TryReportAsync(state, null, cancellationToken);
+            var (outcome, reported) = await ReportAsync(state, cancellationToken);
             log?.Write($"report sent protocol=1 result={Describe(outcome)}");
-            return (outcome.Acknowledged, SaveResult(Adopt(state, outcome.ReportingKey), outcome.Acknowledged));
+            return (outcome.Acknowledged, SaveResult(Adopt(reported, outcome.ReportingKey), outcome.Acknowledged));
         }
 
         private ReporterState Persist(ReporterState state)
@@ -145,7 +180,7 @@ namespace PKISharp.WACS.Collector
 
                 if (management.FallingBack && now < management.RetryAt)
                 {
-                    var outcome = await TryReportAsync(state, null, cancellationToken);
+                    (var outcome, state) = await ReportAsync(state, cancellationToken);
                     bool acknowledged = outcome.Acknowledged;
                     log?.Write($"report sent protocol=1 fallback=true result={Describe(outcome)}");
                     now = clock.GetUtcNow();
