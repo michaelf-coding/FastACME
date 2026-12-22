@@ -52,6 +52,8 @@ If two installations share a configuration folder, their default `plugins` direc
 
 ### Recover an interrupted update
 
+**If 2.9.0 started the update**, its journal lacks the installation paths that 2.9.1 needs for automatic recovery. If the new executable is in place and recovery stops, follow the manual repair steps below. Use your separate backup to identify the correct files for this installation.
+
 The next administrator or root run, including a scheduled renewal, checks `update-in-progress.json` in the program folder. FastACME stops the current reporter, restores the previous version when safe or resumes the new version when rollback is unsafe, verifies the executable and restarts the saved services. A busy updater or a failed recovery stops that run before renewals start. Retry after the other process finishes or the service problem has been corrected.
 
 If the program cannot start or automatic recovery keeps failing, pause scheduled jobs and stop the reporter and action queue. Preserve the journal, the configuration and the entire `updates` directory. The journal's `folder` field identifies the directory containing `previous`. Check that `programFolder` and `pluginFolder` match the installation being repaired. Older backups in `updates/previous` without folder bindings remain available for manual recovery.
