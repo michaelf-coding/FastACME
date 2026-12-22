@@ -22,19 +22,22 @@ namespace PKISharp.WACS.Services
         internal IInputService _inputService;
         internal DueDateStaticService _dueDateService;
         internal IRenewalStoreBackend _backend;
+        private readonly Lazy<ICacheService> _cache;
 
         public RenewalStore(
             IRenewalStoreBackend backend,
             ISettings settings,
             ILogService log,
             IInputService input,
-            DueDateStaticService dueDateService)
+            DueDateStaticService dueDateService,
+            Lazy<ICacheService> cache)
         {
             _backend = backend;
             _log = log;
             _inputService = input;
             _settings = settings;
             _dueDateService = dueDateService;
+            _cache = cache;
         }
 
         public IReadOnlySet<string> UnavailableIds { get; private set; } = new HashSet<string>();
@@ -73,13 +76,36 @@ namespace PKISharp.WACS.Services
                 throw new RenewalPersistenceException(renewal.Id, ex);
             }
 
+            // A discarded edit or failed write must leave all previously reported
+            // certificates available. Cleanup errors cannot undo a committed save.
+            foreach (var order in result.OrderResults.Where(o => o.Missing == true))
+            {
+                try
+                {
+                    if (DeploymentHistory.Current(renewal.History, order.Name) == null)
+                    {
+                        _cache.Value.Delete(renewal, order.Name);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _log.Warning(ex, "Could not clean up the cache for missing order {order}", order.Name);
+                }
+            }
+
             if (result.Success == true && _dueDateService.DueDate(renewal) is { } date)
             {
                 _log.Information(LogType.All, "Next renewal due after {date}", _inputService.FormatDate(date.Start));
             }
         }
 
-        private async Task SaveResult(Renewal renewal, RenewResult result)
+        public async Task EnsureCanSave(Renewal renewal)
+        {
+            await CheckedList(renewal);
+            await _backend.EnsureCanWrite(renewal);
+        }
+
+        private async Task<List<Renewal>> CheckedList(Renewal renewal)
         {
             var renewalList = await List();
             if (UnavailableIds.Contains(renewal.Id) ||
@@ -88,6 +114,12 @@ namespace PKISharp.WACS.Services
             {
                 throw new InvalidOperationException($"Renewal {renewal.Id} is unavailable or has changed. Reload it before saving.");
             }
+            return renewalList;
+        }
+
+        private async Task SaveResult(Renewal renewal, RenewResult result)
+        {
+            var renewalList = await CheckedList(renewal);
             if (renewal.New)
             {
                 renewal.History = [];
@@ -95,6 +127,7 @@ namespace PKISharp.WACS.Services
                 _log.Information(LogType.All, "Adding renewal for {friendlyName}", renewal.LastFriendlyName);
             }
 
+            result.Operation ??= RenewalOperation.Renewal;
             renewal.History.Add(result);
             renewal.Updated = true;
             await _backend.Write(renewalList);

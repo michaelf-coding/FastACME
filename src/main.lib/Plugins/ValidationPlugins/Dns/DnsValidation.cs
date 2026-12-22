@@ -12,6 +12,13 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins
 {
+    // The provider committed its changes, but these individual TXT values did not propagate.
+    internal sealed class DnsPreValidationException(IReadOnlyList<(ValidationContext Context, string Domain)> failures)
+        : InvalidOperationException($"DNS pre-validation failed for {string.Join(", ", failures.Select(x => x.Domain))}.")
+    {
+        internal IReadOnlyList<(ValidationContext Context, string Domain)> Failures { get; } = failures;
+    }
+
     /// <summary>
     /// Base implementation for DNS-01 validation plugins
     /// </summary>
@@ -28,6 +35,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
 
         // Only providers that recheck ownership and guard against replay can retry a delete.
         protected virtual bool RetryFailedDeletes => false;
+        protected virtual bool CanRetryDelete(Exception error) => RetryFailedDeletes;
 
         // Pause before the second attempt, so that a transient provider error can pass.
         internal TimeSpan DeleteRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
@@ -83,16 +91,37 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
 
             // Verify that the record was created successfully and wait for possible
             // propagation/caching/TTL issues to resolve themselves naturally
+            if (_recordsCreated.IsEmpty)
+            {
+                return;
+            }
             if (_settings.Validation.Dns.PreValidation.Enabled)
             {
-                var validationTasks = _recordsCreated.Select(ValidateRecord);
-                await Task.WhenAll(validationTasks);
+                var checks = await Task.WhenAll(_recordsCreated.Select(async record =>
+                    (Record: record, Passed: await ValidateRecord(record))));
+                var failed = checks.Where(x => !x.Passed).Select(x =>
+                    (x.Record.Context, x.Record.Authority.Domain)).ToArray();
+                if (failed.Length > 0)
+                {
+                    if (failed.Length < checks.Length)
+                    {
+                        await WaitForPropagation(_log, _settings);
+                    }
+                    throw new DnsPreValidationException(failed);
+                }
             }
-            if (_settings.Validation.Dns.PropagationDelay > 0)
+            await WaitForPropagation(_log, _settings);
+        }
+
+        internal static Task WaitForPropagation(ILogService log, ISettings settings)
+        {
+            var seconds = settings.Validation.Dns.PropagationDelay;
+            if (seconds <= 0)
             {
-                _log.Information("Waiting {n} seconds for global DNS propagation...", _settings.Validation.Dns.PropagationDelay);
-                await Task.Delay(_settings.Validation.Dns.PropagationDelay * 1000);
+                return Task.CompletedTask;
             }
+            log.Information("Waiting {n} seconds for global DNS propagation...", seconds);
+            return Task.Delay(TimeSpan.FromSeconds(seconds));
         }
 
         /// <summary>
@@ -175,6 +204,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         public override sealed async Task CleanUp()
         {
             var failures = new List<Exception>();
+            var failedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             // Failed deletes belong to cleanup only. A later batch must not pre-validate them.
             var records = _pendingDeletes.Concat(_recordsCreated).ToArray();
             _pendingDeletes.Clear();
@@ -187,14 +218,14 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                     await DeleteRecord(record);
                     _log.Debug("[{identifier}] Completed DNS cleanup step for {domain}", record.Context.Label, record.Authority.Domain);
                 }
-                catch (Exception ex) when (RetryFailedDeletes)
+                catch (Exception ex) when (CanRetryDelete(ex))
                 {
                     _log.Debug("[{identifier}] DNS cleanup for {domain} will be retried: {message}", record.Context.Label, record.Authority.Domain, ex.Message);
                     retries.Add(record);
                 }
                 catch (Exception ex)
                 {
-                    _log.Warning(ex, "[{identifier}] DNS cleanup failed for {domain}", record.Context.Label, record.Authority.Domain);
+                    failedNames.Add(record.Authority.Domain);
                     failures.Add(ex);
                 }
             }
@@ -213,8 +244,11 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                     }
                     catch (Exception ex)
                     {
-                        _pendingDeletes.Add(record);
-                        _log.Warning(ex, "[{identifier}] DNS cleanup failed for {domain}", record.Context.Label, record.Authority.Domain);
+                        if (CanRetryDelete(ex))
+                        {
+                            _pendingDeletes.Add(record);
+                        }
+                        failedNames.Add(record.Authority.Domain);
                         failures.Add(ex);
                     }
                 }
@@ -229,7 +263,9 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             }
             if (failures.Count != 0)
             {
-                throw new AggregateException("DNS cleanup was incomplete. Check the affected TXT records.", failures);
+                // RenewalValidator logs the aggregate once, including the provider's instructions.
+                var names = failedNames.Count == 0 ? "the affected TXT records" : string.Join(", ", failedNames);
+                throw new AggregateException($"DNS cleanup was incomplete. Check {names}.", failures);
             }
             _log.Debug("DNS cleanup finished");
         }
@@ -243,39 +279,30 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         public virtual Task Finalize() => Task.CompletedTask;
 
         /// <summary>
-        /// Validate a record as being correctly created an sychronised, runs during/after the commit state
+        /// Return false only when strict TXT validation has exhausted its retries.
         /// </summary>
         /// <param name="record"></param>
         /// <returns></returns>
-        private async Task ValidateRecord(DnsValidationRecord record)
+        private async Task<bool> ValidateRecord(DnsValidationRecord record)
         {
-            var retry = 0;
-            var maxRetries = _settings.Validation.Dns.PreValidation.RetryCount;
-            var retrySeconds = _settings.Validation.Dns.PreValidation.RetryInterval;
-            while (true)
+            var policy = _settings.Validation.Dns.PreValidation;
+            for (var retry = 0; ; retry++)
             {
                 if (await PreValidate(record))
                 {
-                    break;
+                    return true;
                 }
-                else
+                if (retry >= policy.RetryCount)
                 {
-                    retry += 1;
-                    if (retry > maxRetries)
+                    if (policy.RequireSuccess)
                     {
-                        if (_settings.Validation.Dns.PreValidation.RequireSuccess)
-                        {
-                            throw new InvalidOperationException($"[{record.Context.Label}] DNS pre-validation failed for {record.Authority.Domain}. Challenge submission stopped.");
-                        }
-                        _log.Warning("[{identifier}] DNS pre-validation failed. Proceeding because RequireSuccess is disabled.", record.Context.Label);
-                        break;
+                        return false;
                     }
-                    else
-                    {
-                        _log.Information("[{identifier}] Will retry in {s} seconds (retry {i}/{j})...", record.Context.Label, retrySeconds, retry, maxRetries);
-                        await Task.Delay(retrySeconds * 1000);
-                    }
+                    _log.Warning("[{identifier}] DNS pre-validation failed. Proceeding because RequireSuccess is disabled.", record.Context.Label);
+                    return true;
                 }
+                _log.Information("[{identifier}] Will retry in {s} seconds (retry {i}/{j})...", record.Context.Label, policy.RetryInterval, retry + 1, policy.RetryCount);
+                await Task.Delay(TimeSpan.FromSeconds(policy.RetryInterval));
             }
         }
 

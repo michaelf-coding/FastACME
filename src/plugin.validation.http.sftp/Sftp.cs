@@ -52,6 +52,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
 
         protected override char PathSeparator => '/';
 
+        protected override string FolderKey(string path) => SshFtpClient.CreateUri(path).AbsoluteUri;
+
         protected override async Task DeleteFile(string path)
         {
             var client = await GetClient();
@@ -67,13 +69,19 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         protected override async Task<bool> IsEmpty(string path)
         {
             var client = await GetClient();
-            return client.GetFiles(path).Length == 0;
+            return client.IsEmpty(path);
         }
 
         protected override async Task WriteFile(string path, string content)
         {
             var client = await GetClient();
-            client.Upload(path, content);
+            client.Upload(path, content, RecordCreatedFolder);
+        }
+
+        protected override async Task<bool> TryCreateWebConfig(string path, string content)
+        {
+            var client = await GetClient();
+            return client.Upload(path, content, RecordCreatedFolder, createOnly: true);
         }
     }
 }

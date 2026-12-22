@@ -25,10 +25,14 @@ using PKISharp.WACS.UnitTests.Mock.Clients;
 using PKISharp.WACS.UnitTests.Mock.Services;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Net;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Net = System.Security.Cryptography.X509Certificates;
 
 namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
 {
@@ -291,6 +295,276 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
 
             Assert.IsTrue(client.GetSite(1).Bindings.Any(b => b.Secure && b.Host == second.Host));
             Assert.IsFalse(result);
+        }
+
+        private static Dictionary<Type, StoreInfo> Stores => new()
+        {
+            [typeof(CertificateStore)] = new() { Path = "WebHosting" }
+        };
+
+        [TestMethod]
+        public async Task MissingExplicitDestinationFailsBeforeUpdatingUnrelatedSites()
+        {
+            var name = new DnsIdentifier("test.example.com");
+            var previous = new MockCertificateInfo([1], [name]);
+            iis.MockSites = [iis.GetSite(1)];
+            iis.GetSite(1).Bindings.Add(new MockBinding(new BindingOptions(
+                host: name.Host, thumbprint: previous.GetHash(), store: "WebHosting")));
+            IInstallationPlugin installer = new IIS(new() { SiteId = 2 }, iis,
+                new MockSettingsService(), log, new Target(name));
+
+            Assert.IsFalse(await installer.Install(Stores, new MockCertificateInfo([2], [name]), previous));
+            CollectionAssert.AreEqual(previous.GetHash(), iis.GetSite(1).Bindings.Single(b => b.Secure).CertificateHash!.ToArray());
+        }
+
+        [TestMethod]
+        public async Task DuplicateOnAnotherSiteDoesNotConfirmExplicitDestination()
+        {
+            var name = new DnsIdentifier("test.example.com");
+            var cert = new MockCertificateInfo([2], [name]);
+            iis.GetSite(1).Bindings.Add(new MockBinding(new BindingOptions(
+                host: name.Host, thumbprint: cert.GetHash(), store: "WebHosting")));
+            IInstallationPlugin installer = new IIS(new() { SiteId = 2 }, iis,
+                new MockSettingsService(), log, new Target(name));
+
+            Assert.IsFalse(await installer.Install(Stores, cert, null));
+            Assert.IsFalse(iis.GetSite(2).Bindings.Any(b => b.Secure));
+        }
+
+        [TestMethod]
+        public async Task ExplicitDestinationCreatesBindingWithoutChangingSourceMetadata()
+        {
+            var name = new DnsIdentifier("test.example.com");
+            var target = new Target(name);
+            target.Parts[0].SiteId = 1;
+            target.Parts[0].SiteType = IISSiteType.Web;
+            var cert = new MockCertificateInfo([2], [name]);
+            IInstallationPlugin installer = new IIS(new() { SiteId = 2 }, iis, new MockSettingsService(), log, target);
+
+            Assert.IsTrue(await installer.Install(Stores, cert, null));
+            Assert.IsFalse(iis.GetSite(1).Bindings.Any(b => b.Secure));
+            var binding = iis.GetSite(2).Bindings.Single(b => b.Secure);
+            Assert.AreEqual(name.Host, binding.Host);
+            CollectionAssert.AreEqual(cert.GetHash(), binding.CertificateHash!.ToArray());
+            Assert.AreEqual(1L, target.Parts[0].SiteId);
+            Assert.IsTrue(await installer.Install(Stores, cert, cert));
+            Assert.AreEqual(1, iis.GetSite(2).Bindings.Count(b => b.Secure));
+        }
+
+        [TestMethod]
+        public async Task ExplicitDestinationStillUpdatesLinkedBindingsOnOtherSites()
+        {
+            var name = new DnsIdentifier("test.example.com");
+            var target = new Target(name);
+            target.Parts[0].SiteId = 1;
+            target.Parts[0].SiteType = IISSiteType.Web;
+            var previous = new MockCertificateInfo([1], [name]);
+            var current = new MockCertificateInfo([2], [name]);
+            iis.GetSite(1).Bindings.Add(new MockBinding(new BindingOptions(
+                host: name.Host, port: 8443, thumbprint: previous.GetHash(), store: "WebHosting")));
+            IInstallationPlugin installer = new IIS(new() { SiteId = 2 }, iis, new MockSettingsService(), log, target);
+
+            Assert.IsTrue(await installer.Install(Stores, current, previous));
+            foreach (var site in iis.Sites)
+            {
+                var binding = site.Bindings.Single(b => b.Secure);
+                Assert.AreEqual(site.Id == 1 ? 8443 : 443, binding.Port);
+                CollectionAssert.AreEqual(current.GetHash(), binding.CertificateHash!.ToArray());
+            }
+        }
+
+        [TestMethod]
+        public async Task NewBindingDestinationDoesNotRedirectExistingNameMatches()
+        {
+            var name = new DnsIdentifier("test.example.com");
+            var target = new Target(name);
+            target.Parts[0].SiteId = 1;
+            target.Parts[0].SiteType = IISSiteType.Web;
+            var current = new MockCertificateInfo([2], [name]);
+            iis.GetSite(1).Bindings.Add(new MockBinding(new BindingOptions(
+                host: name.Host, port: 8443, thumbprint: new byte[] { 1 }, store: "WebHosting")));
+            iis.GetSite(2).Bindings.Add(new MockBinding(new BindingOptions(
+                host: name.Host, port: 9443, thumbprint: new byte[] { 3 }, store: "WebHosting")));
+            IInstallationPlugin installer = new IIS(new() { SiteId = 2 }, iis, new MockSettingsService(), log, target);
+
+            Assert.IsTrue(await installer.Install(Stores, current, null));
+            CollectionAssert.AreEqual(current.GetHash(), iis.GetSite(1).Bindings.Single(b => b.Port == 8443).CertificateHash!.ToArray());
+            CollectionAssert.AreEqual(current.GetHash(), iis.GetSite(2).Bindings.Single(b => b.Port == 443).CertificateHash!.ToArray());
+            CollectionAssert.AreEqual(new byte[] { 3 }, iis.GetSite(2).Bindings.Single(b => b.Port == 9443).CertificateHash!.ToArray());
+        }
+
+        [TestMethod]
+        public async Task LostBindingAfterCommitFailsInstallation()
+        {
+            var name = new DnsIdentifier("test.example.com");
+            IInstallationPlugin installer = new IIS(new() { SiteId = 1 }, new LostBindingClient(log),
+                new MockSettingsService(), log, new Target(name));
+
+            Assert.IsFalse(await installer.Install(Stores, new MockCertificateInfo([2], [name]), null));
+        }
+
+        private sealed class LostBindingClient(ILogService log) : MockIISClient(log), IIISClient
+        {
+            void IIISClient.Refresh() => GetSite(1).Bindings.RemoveAll(b => b.Secure);
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void CleanupChecksConfiguredCertificatesEvenWhenSiteIsStopped(bool anotherSiteRunning)
+        {
+            var client = new StoppedSiteClient(log);
+            client.MockSites = anotherSiteRunning ? [client.GetSite(1)] : [];
+            Assert.IsFalse(client.Sites.Any(s => s.Bindings.Any(b => b.Secure)));
+            Assert.IsTrue(CertificateStore.IsBoundInIIS(client, "AB", "WebHosting"));
+            Assert.IsTrue(CertificateStore.IsBoundInIIS(client, "cd", "My"));
+            Assert.IsFalse(CertificateStore.IsBoundInIIS(client, "AB", "My"));
+            Assert.IsFalse(CertificateStore.IsBoundInIIS(client, "EF", "WebHosting"));
+        }
+
+        private sealed class StoppedSiteClient(ILogService log) : MockIISClient(log), IIISClient
+        {
+            IEnumerable<IISCertificateBinding> IIISClient.GetConfiguredCertificates() =>
+                [new("ab", "webhosting"), new("CD", null)];
+        }
+
+        [TestMethod]
+        [DataRow("192.0.2.10")]
+        [DataRow("2001:db8::1")]
+        public async Task ManualIpCreatesHttpsBindingOnSelectedSite(string value)
+        {
+            var ip = new IpIdentifier(value);
+            var target = new Target(ip);
+            var cert = new MockCertificateInfo([2], [ip]);
+            IInstallationPlugin installer = new IIS(new() { SiteId = 1 }, iis, new MockSettingsService(), log, target);
+
+            Assert.IsTrue(await installer.Install(Stores, cert, null));
+            var binding = iis.GetSite(1).Bindings.Single(b => b.Secure);
+            Assert.AreEqual(value, binding.IP);
+            Assert.AreEqual(443, binding.Port);
+            Assert.IsTrue(binding.Host.IsEmpty);
+            Assert.AreEqual(SSLFlags.None, binding.SSLFlags);
+            CollectionAssert.AreEqual(cert.GetHash(), binding.CertificateHash!.ToArray());
+            Assert.IsNull(target.Parts[0].SiteId);
+        }
+
+        [TestMethod]
+        public async Task CentralSslRejectsCertificateWithoutDnsNames()
+        {
+            var root = Directory.CreateTempSubdirectory("fastacme-central-");
+            try
+            {
+                using var scope = MockContainer.TestScope();
+                var store = new CentralSsl(log, new MockSettingsService(), new() { Path = root.FullName }, scope.Resolve<SecretServiceManager>());
+                var ip = new IpIdentifier("192.0.2.10");
+                var input = Certificate(root, ip);
+                var order = new Order(new Renewal(), new Target(ip));
+
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => store.Save(input, order));
+                StringAssert.Contains(error.Message, "DNS");
+                Assert.AreEqual(1, root.GetFiles().Length);
+            }
+            finally
+            {
+                root.Delete(true);
+            }
+        }
+
+        private static CertificateInfoCache Certificate(DirectoryInfo root, Identifier identifier)
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var request = new Net.CertificateRequest($"CN={identifier.Value}", key, HashAlgorithmName.SHA256);
+            var names = new Net.SubjectAlternativeNameBuilder();
+            if (identifier is IpIdentifier)
+            {
+                names.AddIpAddress(IPAddress.Parse(identifier.Value));
+            }
+            else
+            {
+                names.AddDnsName(identifier.Value);
+            }
+            request.CertificateExtensions.Add(names.Build());
+            var now = DateTimeOffset.UtcNow;
+            using var certificate = request.CreateSelfSigned(now.AddDays(-1), now.AddDays(1));
+            var path = Path.Combine(root.FullName, "source.pfx");
+            File.WriteAllBytes(path, certificate.Export(Net.X509ContentType.Pfx, "test"));
+            return new CertificateInfoCache(new FileInfo(path), "test");
+        }
+
+        [TestMethod]
+        public async Task FailedSecondStoreRetryReconcilesFtpWithCachedLeaf()
+        {
+            var root = Directory.CreateTempSubdirectory("fastacme-ftp-");
+            try
+            {
+                using var scope = MockContainer.TestScope();
+                var settings = new MockSettingsService();
+                var name = new DnsIdentifier("ftp.example.test");
+                var order = new Order(new Renewal(), new Target(name));
+                var next = Certificate(root, name);
+                var first = new PfxFile(log, settings, new() { Path = root.FullName }, scope.Resolve<SecretServiceManager>());
+                var second = new P7bFile(log, settings, new() { Path = root.FullName });
+                var blocked = root.CreateSubdirectory(name.Value + ".p7b");
+                var live = new IISCertificateBinding("01", "WebHosting");
+                var pending = live;
+                var changes = new IISFtpBindingUpdater(log,
+                    () => [new(3, "ftp", live, binding => pending = binding)],
+                    () => live = pending);
+
+                Assert.IsNotNull(await first.Save(next, order));
+                var error = await Assert.ThrowsAsync<Exception>(() => second.Save(next, order));
+                Assert.IsTrue(error is IOException or UnauthorizedAccessException);
+                Assert.AreEqual("01", live.Thumbprint);
+
+                blocked.Delete();
+                var cached = new CertificateInfoCache(next.CacheFile, "test");
+                Assert.IsNotNull(await first.Save(cached, order));
+                Assert.IsNotNull(await second.Save(cached, order));
+                var desired = new IISCertificateBinding(cached.Thumbprint, "WebHosting");
+                var retry = changes.Update(3, desired, cached.Thumbprint);
+                Assert.IsFalse(retry.Failed);
+                Assert.AreEqual(1, retry.TouchedBindings);
+                Assert.AreEqual(desired, live);
+                Assert.AreEqual(0, changes.Update(3, desired, cached.Thumbprint).TouchedBindings);
+            }
+            finally
+            {
+                root.Delete(true);
+            }
+        }
+
+        [TestMethod]
+        public void FtpRetryChecksStoreAndReadsBackCommittedState()
+        {
+            var live = new IISCertificateBinding("02", "My");
+            var desired = new IISCertificateBinding("02", "WebHosting");
+            var changes = new IISFtpBindingUpdater(log,
+                () => [new(3, "ftp", live, _ => { }), new(null, "default", live, _ => Assert.Fail("Touched default"))],
+                () => { });
+
+            var result = changes.Update(3, desired, "02");
+            Assert.IsTrue(result.Failed);
+            Assert.AreEqual(1, result.TouchedBindings);
+            Assert.IsTrue(changes.Update(4, desired, "02").Failed);
+        }
+
+        [TestMethod]
+        public async Task UnconfirmedFtpRetryFailsInstallation()
+        {
+            var name = new DnsIdentifier("ftp.example.test");
+            var target = new Target(name);
+            target.Parts[0].SiteId = 3;
+            target.Parts[0].SiteType = IISSiteType.Ftp;
+            var retry = new MockCertificateInfo([2], [name]);
+            IInstallationPlugin installer = new IIS(new(), new FailingFtpClient(log), new MockSettingsService(), log, target);
+
+            Assert.IsFalse(await installer.Install(Stores, retry, retry));
+        }
+
+        private sealed class FailingFtpClient(ILogService log) : MockIISClient(log), IIISClient
+        {
+            IISBindingUpdaterContext IIISClient.UpdateFtpSite(long? id, string? store, ICertificateInfo current, ICertificateInfo? previous) =>
+                new() { Failed = true };
         }
 
         private sealed class FailingIISClient(ILogService log) : MockIISClient(log), IIISClient<MockSite, MockBinding>

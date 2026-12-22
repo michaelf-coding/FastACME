@@ -1,7 +1,7 @@
-﻿using PKISharp.WACS.Services;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Services;
 using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
+using System.Net.Http.Json;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Linode
 {
@@ -20,67 +20,64 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Linode
             _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         }
 
-        public async Task<int> GetDomainId(string domain)
+        internal async Task<Dictionary<string, DomainItem>> GetDomains()
         {
-            var apiUrl = $"v4/domains";
-            var response = await _httpClient.GetAsync(apiUrl);
-            var json = await response.Content.ReadAsStringAsync();
-            var domainList = Newtonsoft.Json.JsonConvert.DeserializeObject<DomainListResponse>(json);
-
-            var domainId = domainList?.Data?.FirstOrDefault(x => x.Domain == domain)?.Id ?? 0;
-            if (domainId == 0)
+            var zones = new Dictionary<string, DomainItem>(StringComparer.OrdinalIgnoreCase);
+            int? pages = null, results = null;
+            for (var page = 1; ; page++)
             {
-                _log.Error($"Linode did not return record on first page for domain: {domain}");
+                var list = await _httpClient.GetFromJsonAsync<DomainListResponse>($"v4/domains?page={page}");
+                if (list == null || list.Page != page || list.Pages < page || list.Data is not { Count: > 0 } ||
+                    (pages ??= list.Pages) != list.Pages || (results ??= list.Results) != list.Results)
+                {
+                    throw new InvalidDataException("Linode returned an incomplete domain list.");
+                }
+                foreach (var zone in list.Data)
+                {
+                    if (zone.Id <= 0 || string.IsNullOrWhiteSpace(zone.Domain) || !zones.TryAdd(zone.Domain.TrimEnd('.'), zone))
+                    {
+                        throw new InvalidDataException("Linode returned an invalid or ambiguous domain.");
+                    }
+                }
+                if (zones.Count > results || (page == pages) != (zones.Count == results))
+                {
+                    throw new InvalidDataException("Inconsistent Linode domain pagination.");
+                }
+                if (page == pages)
+                {
+                    return zones;
+                }
             }
-
-            _log.Information($"Linode found Domain ID: {domainId}");
-            return domainId;
         }
 
         public async Task<int> CreateRecord(int domainId, string identifier, string value)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(domainId);
-            var apiUrl = $"v4/domains/{domainId}/records";
-            var postData = new
+            using var response = await _httpClient.PostAsJsonAsync($"v4/domains/{domainId}/records",
+                new { type = "TXT", name = identifier, target = value, ttl_sec = 1 });
+            response.EnsureSuccessStatusCode();
+            var record = await response.Content.ReadFromJsonAsync<DomainRecordCreateResponse>();
+            if (record is not { Id: > 0, Errors: null })
             {
-                type = "TXT",
-                name = identifier,
-                target = value,
-                ttl_sec = 1
-            };
-            var jsonContent = JsonSerializer.Serialize(postData);
-            var response = await _httpClient.PostAsync(apiUrl, new StringContent(jsonContent, Encoding.UTF8, "application/json"));
-            if (!response.IsSuccessStatusCode)
-            {
-                _log.Error($"Linode did not create record. Request Failure.");
-                return 0;
+                throw new InvalidDataException("Linode did not confirm the new TXT record.");
             }
-
-            //Get new Record ID - used for deleting
-            var jsonResponse = await response.Content.ReadAsStringAsync();
-            var createResponse = Newtonsoft.Json.JsonConvert.DeserializeObject<DomainRecordCreateResponse>(jsonResponse);
-            if ((createResponse?.Id ?? 0) == 0)
-            {
-                _log.Error($"Linode did not create record: {jsonResponse}");
-                return 0;
-            }
-            _log.Information($"Linode created TXT Record with ID: {createResponse?.Id}");
-            return createResponse?.Id ?? 0;
+            _log.Information("Linode created TXT record {id}.", record.Id);
+            return record.Id;
         }
 
-        public async Task<bool> DeleteRecord(int domainId, int recordId)
+        internal async Task DeleteRecord(int domainId, int recordId, string host, string value)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(domainId);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(recordId);
-            var apiUrl = $"v4/domains/{domainId}/records/{recordId}";
-            var response = await _httpClient.DeleteAsync(apiUrl);
-            if (!response.IsSuccessStatusCode)
+            var path = $"v4/domains/{domainId}/records/{recordId}";
+            var record = await _httpClient.GetFromJsonAsync<DomainRecordCreateResponse>(path);
+            if (record?.Id != recordId || record.Type != "TXT" || record.Target != value ||
+                !string.Equals(record.Name, host, StringComparison.OrdinalIgnoreCase))
             {
-                _log.Error($"Linode did not delete record. Request Failure.");
-                return false;
+                throw new InvalidOperationException("The confirmed Linode TXT record is missing or changed.");
             }
-            _log.Information($"Linode successfully deleted TXT Record");
-            return true;
+            using var response = await _httpClient.DeleteAsync(path);
+            response.EnsureSuccessStatusCode();
         }
     }
 }

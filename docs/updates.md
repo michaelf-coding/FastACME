@@ -37,14 +37,26 @@ The update runs in this order:
 
 1. The manifest must be signed with a FastACME release key. Every archive must have the size and SHA-256 checksum listed in the manifest.
 2. FastACME waits up to 15 minutes for running renewals to finish and prevents new ones from starting.
-3. The files to be replaced are copied to `updates/previous` in the configuration folder.
-4. The [reporter service](collector.md) is stopped if it is running from this folder. The client and the installed plugins are replaced together.
-5. The new version is started once to load the settings, plugins and renewals. It must find at least as many plugins and renewals as before. It does not renew certificates or send messages.
-6. The reporter service is started again and observed for 10 seconds.
+3. The files to be replaced are copied to `updates/<installation-id>/previous` in the configuration folder. The ID comes from the full program path. Installations that share a configuration folder keep separate downloads and backups.
+4. FastACME records the installation folders and [reporter service](collector.md) state before stopping the reporter. The client and the installed plugins are replaced together.
+5. The new version loads the settings, plugins and renewals for the same ACME endpoint as the original check, including one selected with `--baseuri`. It must find at least as many plugins and renewals as before. It does not renew certificates or send messages.
+6. FastACME restarts previously running services and observes them for 10 seconds. On Linux, the reporter and action queue retain their individual enabled and running states.
 
-If a step fails, FastACME restores the previous version and starts its service. If the update is interrupted, for example by a power failure, the previous version is restored the next time FastACME starts as administrator or root. This includes the scheduled renewal run.
+If a step fails, FastACME normally restores the previous version. Once a release that forbids rollback reaches reporter startup, the new version stays installed because it may have converted its data. If FastACME cannot restart the intended service even after recovery, it reports an error and leaves the update pending.
 
 Your `settings.json`, renewals, certificates, pairing, and scheduled task or cron job stay as they are. Files that are part of the release, such as `settings_default.json`, `Web_Config.xml` and `Scripts/README.txt` (a link to external examples), are replaced. Keep your own changes in files with other names.
+
+If two installations share a configuration folder, their default `plugins` directory is shared too. An update or rollback can replace plugins used by both programs. Set a separate `Client.PluginPath` for each installation if they need to run different plugin versions.
+
+### Recover an interrupted update
+
+The next administrator or root run, including a scheduled renewal, checks `update-in-progress.json` in the program folder. FastACME stops the current reporter, restores the previous version when safe or resumes the new version when rollback is unsafe, verifies the executable and restarts the saved services. A busy updater or a failed recovery stops that run before renewals start. Retry after the other process finishes or the service problem has been corrected.
+
+If the program cannot start or automatic recovery keeps failing, pause scheduled jobs and stop the reporter and action queue. Preserve the journal, the configuration and the entire `updates` directory. The journal's `folder` field identifies the directory containing `previous`. Check that `programFolder` and `pluginFolder` match the installation being repaired. Older backups in `updates/previous` without folder bindings remain available for manual recovery.
+
+- If the scheduled executable is missing, restore the matching executable from a verified release archive to its original path and retry recovery. Windows needs a filesystem that supports hard links to replace a running executable.
+- If the journal or backup is incomplete, restore a complete, verified copy of the client and matching plugins. Use the new version if rollback is unsafe or uncertain. To downgrade in that case, also restore the corresponding pre-update configuration backup.
+- After a manual repair, archive the pending journal outside the program folder so that FastACME no longer attempts automatic recovery. Check the installed version, renewal list and `wacs --collector status`. Restore the previous service settings and resume scheduled jobs only when those checks pass.
 
 ### When a manual update is needed
 
@@ -78,6 +90,6 @@ A host that [reports to a collector](collector.md) can also let the collector st
 wacs --rollback
 ```
 
-This restores the program files that the last update replaced and restarts the reporter service if it was running. One previous version is kept. Settings, renewals and certificates are not changed.
+This restores the program files that the last update replaced and restarts the reporter service if it was running. FastACME keeps one previous version per installation. Before starting a rollback it checks that the backup belongs to the same program and plugin folders and that every required file exists. A missing file prevents a new rollback and leaves scheduled renewals available. If a rollback was already interrupted, repair the backup before retrying recovery. Settings, renewals and certificates are not changed.
 
 A rollback is refused when the older version cannot read data written by the newer one. FastACME shows this before such an update is installed. Back up the configuration folder before you continue, and follow the [rollback instructions](renewals.md#switch-over-or-roll-back) if you need to return.

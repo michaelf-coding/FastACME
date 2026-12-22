@@ -50,7 +50,7 @@ internal sealed class UpdateService(
     {
         CheckInstallation(checkOnly);
         var manifest = await GetManifest(folder);
-        var host = new UpdateHost(Executable);
+        var host = new UpdateHost(Executable, settings.BaseUri);
         var installer = new UpdateInstaller(Installation(), host, log);
         var plan = installer.Plan(manifest);
         if (plan == null)
@@ -69,9 +69,10 @@ internal sealed class UpdateService(
         {
             input.Show("Collector", $"A paired collector needs version {collector} or later. Update it first.");
         }
+        input.Show("Before installing", "Back up this installation and its configuration. The reporter will pause during the update.");
         if (!manifest.RollbackSafe)
         {
-            input.Show("Rollback", "Not possible after this update. Back up the configuration folder first.");
+            input.Show("Rollback", "Automatic rollback is unavailable. Keep the previous binaries and matching backup.");
         }
         if (checkOnly)
         {
@@ -120,12 +121,21 @@ internal sealed class UpdateService(
         {
             return Rejected("update-unavailable", ex);
         }
-        var host = new UpdateHost(Executable);
+        var host = new UpdateHost(Executable, settings.BaseUri);
         var installer = new UpdateInstaller(Installation(), host, log);
         UpdatePlan? plan = null;
         if (rollback)
         {
-            if (installer.Previous() is not { } previous || previous.From != request.Version)
+            UpdateJournal? previous;
+            try
+            {
+                previous = installer.Previous();
+            }
+            catch (UpdateException ex)
+            {
+                return Rejected("no-previous", ex);
+            }
+            if (previous == null || previous.From != request.Version)
             {
                 return Rejected("no-previous");
             }
@@ -183,6 +193,7 @@ internal sealed class UpdateService(
             return Failed(ex switch
             {
                 UpdateException { Busy: true } => "busy",
+                UpdateException { ServiceFailure: true } => "service-failed",
                 UpdateException { Incomplete: true } => "update-incomplete",
                 _ => "update-failed"
             }, ex);
@@ -193,7 +204,7 @@ internal sealed class UpdateService(
     internal async Task<bool> Rollback(bool confirmed = false)
     {
         CheckInstallation(false);
-        var installer = new UpdateInstaller(Installation(), new UpdateHost(Executable), log);
+        var installer = new UpdateInstaller(Installation(), new UpdateHost(Executable, settings.BaseUri), log);
         var previous = installer.Previous() ?? throw new UpdateException("There is no previous version to restore.");
         if (!confirmed && !await Confirm($"Restore FastACME {previous.From} and remove {previous.To}?"))
         {
@@ -209,18 +220,9 @@ internal sealed class UpdateService(
     internal static async Task<InstallationHealth> Health(IPluginService plugins, IRenewalStore renewals) =>
         new(VersionService.DisplayVersion, (await renewals.List()).Count, ExternalPlugins(plugins).Length);
 
-    /// <summary>Restore the previous version when the last update of this installation was interrupted.</summary>
-    internal static Task<bool> Recover(ILogService log) =>
-        UpdateInstaller.Recover(ProgramFolder, journal => new(new Installation
-        {
-            ProgramFolder = ProgramFolder,
-            PluginFolder = ProgramFolder,
-            UpdateFolder = journal.Folder,
-            ConfigurationRoot = Path.GetDirectoryName(journal.Folder)!,
-            Version = VersionService.SoftwareVersion,
-            DisplayVersion = VersionService.DisplayVersion,
-            Pluggable = VersionService.Pluggable
-        }, new UpdateHost(Executable), log));
+    internal static UpdateInstaller RecoveryInstaller(ISettings settings, ILogService log) =>
+        settings.Valid ? new(Describe(settings), new UpdateHost(Executable, settings.BaseUri), log)
+            : throw new UpdateException("Unable to load the settings for the interrupted update.");
 
     // Libraries on disk that contain a plugin. The built-in plugins have no location.
     private static string[] ExternalPlugins(IPluginService plugins) =>
@@ -229,17 +231,22 @@ internal sealed class UpdateService(
             .Concat(plugins.GetNotificationTargets().Select(p => p.Backend))
             .Select(type => type.Assembly.Location).Where(path => path.Length > 0).Distinct()];
 
-    private Installation Installation() => new()
+    private Installation Installation() => Describe(settings) with
     {
+        OtherPlugins = [.. ExternalPlugins(plugins).Select(path => Path.GetFileName(path)!)
+            .Where(file => !UpdateInstaller.IsPluginLibrary(file))]
+    };
+
+    private static Installation Describe(ISettings settings) => new()
+    {
+        BaseUri = settings.BaseUri,
         ProgramFolder = ProgramFolder,
         PluginFolder = settings.Client.PluginPath,
         UpdateFolder = Path.Combine(settings.Client.ConfigRoot, "updates"),
         ConfigurationRoot = settings.Client.ConfigRoot,
         Version = VersionService.SoftwareVersion,
         DisplayVersion = VersionService.DisplayVersion,
-        Pluggable = VersionService.Pluggable,
-        OtherPlugins = [.. ExternalPlugins(plugins).Select(path => Path.GetFileName(path)!)
-            .Where(file => !UpdateInstaller.IsPluginLibrary(file))]
+        Pluggable = VersionService.Pluggable
     };
 
     private void CheckInstallation(bool checkOnly)

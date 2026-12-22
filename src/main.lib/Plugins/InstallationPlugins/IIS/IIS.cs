@@ -52,36 +52,24 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
             // Determine installation site which is used
             // to create new bindings if needed. This may
             // be an FTP site or a web site
-            var installationSite = default(IIISSite);
+            IISSiteType? installationType = null;
             if (options.SiteId != null)
             {
-                try 
+                try
                 {
-                    installationSite = iisClient.GetSite(options.SiteId.Value);
+                    iisClient.Refresh();
+                    installationType = iisClient.GetSite(options.SiteId.Value).Type;
                 }
                 catch (Exception ex)
                 {
-                    // Site may have been stopped or removed
-                    // after initial renewal setup. This means
-                    // we don't know where to create new bindings
-                    // anymore, but that's not a fatal error.
-                    log.Warning(ex, "Installation site {id} not found running in IIS, only existing bindings will be updated", options.SiteId);
+                    log.Error(ex, "Cannot confirm IIS installation site {id}. Check that it exists and is running.", options.SiteId);
+                    return Task.FromResult(false);
                 }
             }
-            foreach (var part in target.Parts)
-            {
-                // Use source plugin provided ID
-                // with override by installation site ID (for non-IIS source)
-                // for missing site the value might stay null, which means
-                // only pre-existing bindings will be updated an no new
-                // bindings can be created.
-                part.SiteId ??= installationSite?.Id;
 
-                // Use source plugin provided type
-                // with override by installation site type (for non-IIS source)
-                // with override by plugin variant (for missing installation sites)
-                part.SiteType ??= installationSite?.Type ?? (options is IISFtpOptions ? IISSiteType.Ftp : IISSiteType.Web);
-            }
+            // Preserve the source metadata for other installation steps.
+            IISSiteType DestinationType(TargetPart part) => installationType ?? part.SiteType ??
+                (options is IISFtpOptions ? IISSiteType.Ftp : IISSiteType.Web);
 
             if (centralSsl)
             {
@@ -94,10 +82,16 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
                     supported = false;
                     centralSslForHttp = false;
                 }
-                if (target.Parts.Any(p => p.SiteType == IISSiteType.Ftp)) 
+                if (target.Parts.Any(p => DestinationType(p) == IISSiteType.Ftp))
                 {
                     reason = "CentralSsl store is not supported for FTP sites";
                     supported = false;
+                }
+                if (target.Parts.Any(p => p.Identifiers.OfType<IpIdentifier>().Any()))
+                {
+                    reason = "IIS IP bindings require CertificateStore. CentralSsl requires a DNS name.";
+                    supported = false;
+                    centralSslForHttp = false;
                 }
                 if (!supported && !certificateStore)
                 {
@@ -129,8 +123,13 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
             var failed = false;
             foreach (var part in target.Parts)
             {
-                var httpIdentifiers = part.Identifiers.OfType<DnsIdentifier>();
-                var bindingOptions = new BindingOptions().WithFlags(bindingFlags);
+                var siteId = options.SiteId ?? part.SiteId;
+                var httpIdentifiers = part.Identifiers.Where(i => i is DnsIdentifier or IpIdentifier).ToList();
+                var siteType = DestinationType(part);
+                var bindingOptions = new BindingOptions(bindingFlags)
+                {
+                    SourceSiteId = siteType == IISSiteType.Web ? part.SiteId : null
+                };
 
                 // Pick between CentralSsl and CertificateStore
                 bindingOptions = centralSslForHttp
@@ -140,7 +139,7 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
                         WithThumbprint(newCertificate.GetHash()).
                         WithStore(certificateStoreName);
 
-                switch (part.SiteType)
+                switch (siteType)
                 {
                     case IISSiteType.Web:
                         // Optionaly overrule the standard IP for new bindings 
@@ -155,20 +154,40 @@ namespace PKISharp.WACS.Plugins.InstallationPlugins
                             bindingOptions = bindingOptions.
                                 WithPort(options.NewBindingPort.Value);
                         }
-                        if (part.SiteId != null)
+                        if (siteId != null)
                         {
                             bindingOptions = bindingOptions.
-                                WithSiteId(part.SiteId.Value);
+                                WithSiteId(siteId);
                         }
                         failed |= iisClient.UpdateHttpSite(httpIdentifiers, bindingOptions, oldCertificate?.GetHash(), newCertificate.SanNames).Failed;
+                        if (siteId != null || httpIdentifiers.Any(i => i is IpIdentifier))
+                        {
+                            iisClient.Refresh();
+                            var bindings = iisClient.Sites
+                                .Where(s => s.Type == IISSiteType.Web && (siteId == null || siteId == s.Id))
+                                .SelectMany(s => s.Bindings)
+                                .Where(b => IISBindingMatch.UsesCertificate(b, bindingOptions))
+                                .ToList();
+                            if (httpIdentifiers.Count == 0 ||
+                                httpIdentifiers.Any(i => !bindings.Any(b => IISBindingMatch.Fits(b, i, bindingOptions.Flags) > 0)))
+                            {
+                                log.Error("Unable to confirm the new certificate on the requested HTTPS bindings in IIS site {id}", siteId);
+                                failed = true;
+                            }
+                        }
                         if (certificateStore) 
                         {
-                            iisClient.UpdateFtpSite(0, certificateStoreName, newCertificate, oldCertificate);
+                            failed |= iisClient.UpdateFtpSite(null, certificateStoreName, newCertificate, oldCertificate).Failed;
                         }
                         break;
                     case IISSiteType.Ftp:
                         // Update FTP site
-                        iisClient.UpdateFtpSite(part.SiteId!.Value, certificateStoreName, newCertificate, oldCertificate);
+                        if (siteId == null)
+                        {
+                            log.Error("FTP installation requires an IIS site ID");
+                            return Task.FromResult(false);
+                        }
+                        failed |= iisClient.UpdateFtpSite(siteId, certificateStoreName, newCertificate, oldCertificate).Failed;
                         failed |= iisClient.UpdateHttpSite(httpIdentifiers, bindingOptions, oldCertificate?.GetHash(), newCertificate.SanNames).Failed;
                         break;
                     default:

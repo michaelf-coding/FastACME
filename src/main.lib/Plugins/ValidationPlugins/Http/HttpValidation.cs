@@ -8,6 +8,7 @@ using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -32,6 +33,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         where TOptions : HttpValidationOptions
     {
         private readonly List<string> _filesWritten = [];
+        private readonly HashSet<string> _createdFolders = [];
 
         protected TOptions _options = options;
         protected IInputService _input = pars.InputService;
@@ -59,7 +61,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         /// <summary>
         /// Where to find the template for the web.config that's copied to the webroot
         /// </summary>
-        protected static string TemplateWebConfig => Path.Combine(VersionService.ResourcePath, "web_config.xml");
+        protected static string TemplateWebConfig => Path.Combine(VersionService.ResourcePath, "Web_Config.xml");
 
         /// <summary>
         /// Character to separate folders, OS specific in the general case
@@ -205,10 +207,9 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
                     if (!_filesWritten.Contains(destination))
                     {
                         var content = HttpValidation<TOptions>.GetWebConfig().Value;
-                        if (content != null)
+                        if (content != null && await TryCreateWebConfig(destination, content))
                         {
-                            log.Debug("Writing web.config");
-                            await WriteFile(destination, content);
+                            log.Debug("Created web.config");
                             _filesWritten.Add(destination);
                         }
                     }
@@ -250,23 +251,38 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         }
 
         /// <summary>
-        /// Delete folder if it's empty
+        /// Only the two folders appended to a web root are cleanup candidates.
+        /// A configured challenge root and its ancestors always belong to the operator.
         /// </summary>
-        /// <param name="path"></param>
-        /// <returns></returns>
-        private async Task<bool> DeleteFolderIfEmpty(string path)
+        protected IEnumerable<string> ChallengeFolders
         {
-            if (await IsEmpty(path))
+            get
             {
-                await DeleteFolder(path);
-                return true;
-            }
-            else
-            {
-                log.Debug("Not deleting {path} because it doesn't exist or it's not empty.", path);
-                return false;
+                if (_options.IsRootPath != false && _path != null)
+                {
+                    var folder = CombinePath(_path, Http01ChallengeValidationDetails.HttpPathPrefix);
+                    yield return folder[..folder.LastIndexOf(PathSeparator)];
+                    yield return folder;
+                }
             }
         }
+
+        protected virtual string FolderKey(string path) => path;
+
+        /// <summary>
+        /// Called only after the transport confirms a new directory was created.
+        /// Some transports also create missing ancestors of the configured root.
+        /// </summary>
+        protected void RecordCreatedFolder(string path)
+        {
+            var key = FolderKey(path);
+            if (ChallengeFolders.Any(folder => FolderKey(folder) == key))
+            {
+                _createdFolders.Add(path);
+            }
+        }
+
+        protected bool CreatedFolder(string path) => _createdFolders.Contains(path);
 
         /// <summary>
         /// Write file with content to a specific location
@@ -275,6 +291,12 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         /// <param name="path"></param>
         /// <param name="content"></param>
         protected abstract Task WriteFile(string path, string content);
+
+        /// <summary>
+        /// Only transports that can avoid replacing an existing template may opt in.
+        /// Return true only if this batch created the file.
+        /// </summary>
+        protected virtual Task<bool> TryCreateWebConfig(string path, string content) => Task.FromResult(false);
 
         /// <summary>
         /// Delete file from specific location
@@ -291,7 +313,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         protected abstract Task<bool> IsEmpty(string path);
 
         /// <summary>
-        /// Delete folder if not empty
+        /// Delete an empty folder created by this batch
         /// </summary>
         /// <param name="root"></param>
         /// <param name="path"></param>
@@ -310,7 +332,6 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         public override async Task CleanUp()
         {
             var failures = new List<Exception>();
-            var folders = new List<string>();
             var written = _filesWritten.ToArray();
             _filesWritten.Clear();
             foreach (var file in written)
@@ -318,11 +339,6 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
                 try
                 {
                     await DeleteFile(file);
-                    var folder = file[..file.LastIndexOf(PathSeparator)];
-                    if (!folders.Contains(folder))
-                    {
-                        folders.Add(folder);
-                    }
                 }
                 catch (Exception ex)
                 {
@@ -330,19 +346,16 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
                     failures.Add(ex);
                 }
             }
-            if (folders.Count > 0 && _settings.Validation.Http.CleanupFolders)
+            if (_settings.Validation.Http.CleanupFolders)
             {
-                foreach (var folder in folders)
+                // Children must be removed before their parents.
+                foreach (var folder in _createdFolders.OrderByDescending(x => x.Length))
                 {
                     try
                     {
-                        if (await DeleteFolderIfEmpty(folder))
+                        if (await IsEmpty(folder))
                         {
-                            var idx = folder.LastIndexOf(PathSeparator);
-                            if (idx >= 0)
-                            {
-                                await DeleteFolderIfEmpty(folder[..idx]);
-                            }
+                            await DeleteFolder(folder);
                         }
                     }
                     catch (Exception ex)
@@ -352,6 +365,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
                     }
                 }
             }
+            _createdFolders.Clear();
             if (failures.Count > 0)
             {
                 throw new AggregateException("HTTP cleanup was incomplete. Check the affected files and folders.", failures);

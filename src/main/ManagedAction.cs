@@ -19,6 +19,12 @@ namespace PKISharp.WACS.Host
 
         internal static async Task<ManagedOutcome> RunAsync(ManagedActionRequest request)
         {
+            // Collector commands bypass the normal startup recovery gate. Wait for the
+            // updater to finish before dispatching work against this installation.
+            if (UpdateInstaller.Pending(VersionService.ResourcePath))
+            {
+                return new(CommandResult.Failed, "busy");
+            }
             if (request.Action != ManagementState.Renew)
             {
                 using var program = Autofac.Container(["--update"], false, false);

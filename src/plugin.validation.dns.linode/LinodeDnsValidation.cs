@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
@@ -18,69 +19,46 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         LookupClientProvider dnsClient,
         ILogService logService,
         ISettings settings,
-        DomainParseService domainParser,
         LinodeOptions options,
         SecretServiceManager ssm,
         IProxyService proxyService) : DnsValidation<LinodeDnsValidation, DnsManagementClient>(dnsClient, logService, settings, proxyService)
     {
-        private readonly Dictionary<string, int> _domainIds = [];
-        private readonly ConcurrentDictionary<int, List<int>> _recordIds = new();
+        private readonly ConcurrentDictionary<DnsValidationRecord, (int ZoneId, int RecordId, string Host)> _created = new();
+        protected override bool RetryAtParent => false;
 
-        protected override async Task<DnsManagementClient> CreateClient(HttpClient client) => new(await ssm.EvaluateSecret(options.ApiToken) ?? "",  _log, client);
+        protected override async Task<DnsManagementClient> CreateClient(HttpClient client) =>
+            new(await ssm.EvaluateSecret(options.ApiToken) ?? "", _log, client);
 
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
             try
             {
                 var client = await GetClient();
-                var domain = domainParser.GetRegisterableDomain(record.Authority.Domain);
-                var domainId = await client.GetDomainId(domain);
-                if (domainId == 0)
+                var zone = FindBestMatch(await client.GetDomains(), record.Authority.Domain);
+                if (zone?.Domain == null)
                 {
-                    throw new InvalidDataException("Linode did not return a valid domain id.");
+                    return false;
                 }
-                _ = _domainIds.TryAdd(record.Authority.Domain, domainId);
-
-                var recordName = RelativeRecordName(domain, record.Authority.Domain);
-                var recordId = await client.CreateRecord(domainId, recordName, record.Value);
-                if (recordId == 0)
-                {
-                    throw new InvalidDataException("Linode did not return a valid domain record id.");
-                }
-                _ = _recordIds.AddOrUpdate(
-                    domainId,
-                    [recordId], 
-                    (b, s) => [.. s, recordId]);
+                var name = RelativeRecordName(zone.Domain, record.Authority.Domain);
+                var host = name == "@" ? "" : name;
+                var recordId = await client.CreateRecord(zone.Id, host, record.Value);
+                _created[record] = (zone.Id, recordId, host);
                 return true;
             }
             catch (Exception ex)
             {
-                _log.Warning(ex, $"Unable to create record at Linode");
+                _log.Warning(ex, "Unable to create TXT record at Linode.");
                 return false;
             }
         }
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            var client = await GetClient();
-            if (_domainIds.TryGetValue(record.Authority.Domain, out var domainId))
+            if (_created.TryRemove(record, out var created))
             {
-                if (_recordIds.TryGetValue(domainId, out var recordIds))
-                {
-                    foreach (var recordId in recordIds)
-                    {
-                        try
-                        {
-                            _ = await client.DeleteRecord(domainId, recordId);
-                        }
-                        catch (Exception ex)
-                        {
-                            _log.Warning(ex, "Unable to delete record {recordId} from Linode domain {domainId}", recordId, domainId);
-                        }
-                    }
-                }
+                var client = await GetClient();
+                await client.DeleteRecord(created.ZoneId, created.RecordId, created.Host, record.Value);
             }
         }
-
     }
 }

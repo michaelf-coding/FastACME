@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
@@ -46,6 +47,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             internal Action? BeforeWrite { get; set; }
             internal bool FailPropagation { get; set; }
             internal bool StayPending { get; set; }
+            internal Func<CancellationToken, Task<GetChangeResponse>>? Poll { get; set; }
             internal int Polls { get; private set; }
             internal bool OmitId { get; set; }
             internal Route53ZoneChanges Zone => new((IAmazonRoute53)this, new LogService(), ZoneId);
@@ -75,6 +77,10 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                         });
                     case GetChangeRequest change:
                         Assert.AreEqual("change", change.Id);
+                        if (Poll != null)
+                        {
+                            return Poll((CancellationToken)args[1]!);
+                        }
                         if (StayPending)
                         {
                             Polls++;
@@ -288,6 +294,33 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             var error = await Assert.ThrowsExactlyAsync<TimeoutException>(zone.SaveChanges);
             StringAssert.Contains(error.Message, client.ZoneId);
             Assert.IsGreaterThan(1, client.Polls);
+
+            client.Reads.Enqueue([Txt(Name, 1, "\"token\"")]);
+            await zone.CleanUp();
+            AssertSet(client.Writes[1].Single(), ChangeAction.DELETE, Name, 1, "\"token\"");
+        }
+
+        [TestMethod]
+        public async Task LatePropagationConfirmationCannotSucceed()
+        {
+            var client = FakeRoute53.Create();
+            client.FailPropagation = true;
+            var zone = new Route53ZoneChanges((IAmazonRoute53)client, new LogService(), client.ZoneId)
+            {
+                PropagationTimeout = TimeSpan.FromMilliseconds(50)
+            };
+            // A poll may ignore cancellation and still return INSYNC after the deadline.
+            CancellationToken received = default;
+            client.Poll = async token =>
+            {
+                received = token;
+                await Task.Delay(150);
+                return new GetChangeResponse { ChangeInfo = new ChangeInfo { Id = "change", Status = ChangeStatus.INSYNC } };
+            };
+            client.Reads.Enqueue(null);
+            zone.Add(Name, "token");
+            await Assert.ThrowsExactlyAsync<TimeoutException>(zone.SaveChanges);
+            Assert.IsTrue(received.IsCancellationRequested);
 
             client.Reads.Enqueue([Txt(Name, 1, "\"token\"")]);
             await zone.CleanUp();

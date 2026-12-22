@@ -1,7 +1,10 @@
-﻿using System;
-using System.Net;
+﻿// Modified by the FastACME project from simple-acme.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Net.Http;
-using System.Text;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -28,89 +31,64 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             _httpClient = httpClient;
         }
 
-        /// <summary>
-        /// Get Zone by domain name, as per https://docs.bunny.net/api-reference/core/dns-zone/list-dns-zones.
-        /// Additionally get the Records for the zone, this will be used for delete validation.
-        /// </summary>
-        /// <param name="domain"></param>
-        /// <returns></returns>
-        internal async Task<BunnyZone> GetZone(string domain)
+        internal async Task<Dictionary<string, BunnyZone>> GetZones()
         {
-            var response = await GetRequest<BunnyZoneList>($"dnszone?page=1&perPage=1000&search={WebUtility.UrlEncode(domain.ToLowerInvariant())}", "retrieve zone list");
-            var item = response?.Items?.Find(i => string.Equals(i.Domain, domain.ToLowerInvariant(), StringComparison.OrdinalIgnoreCase));
-            return item == null
-                ? throw new Exception($"Unable to retrieve zone id for {domain}")
-                : new BunnyZone { Id = item.Id, Domain = item.Domain, Records = item.Records };
+            var zones = new Dictionary<string, BunnyZone>(StringComparer.OrdinalIgnoreCase);
+            int? total = null;
+            for (var page = 1; ; page++)
+            {
+                // Lite responses omit records. Cleanup reads only the confirmed zone.
+                var list = await _httpClient.GetFromJsonAsync<BunnyZoneList>($"dnszone?page={page}&perPage=1000&view=1");
+                if (list == null || list.CurrentPage != page || list.Items is not { Count: > 0 } ||
+                    (total ??= list.TotalItems) != list.TotalItems)
+                {
+                    throw new InvalidDataException("Bunny returned an incomplete zone list.");
+                }
+                foreach (var zone in list.Items)
+                {
+                    if (zone.Id <= 0 || string.IsNullOrWhiteSpace(zone.Domain) || !zones.TryAdd(zone.Domain.TrimEnd('.'), zone))
+                    {
+                        throw new InvalidDataException("Bunny returned an invalid or ambiguous zone.");
+                    }
+                }
+                if (zones.Count > total || list.HasMoreItems != (zones.Count < total))
+                {
+                    throw new InvalidDataException("Inconsistent Bunny zone pagination.");
+                }
+                if (!list.HasMoreItems)
+                {
+                    return zones;
+                }
+            }
         }
 
-        /// <summary>
-        /// Common handler for GET requests to the Bunny API
-        /// Note that the custom HttpClient already handles 
-        /// request and response logging, so we don't need to do 
-        /// that here, we only catch errors and throw exceptions if
-        /// needed.
-        /// </summary>
-        /// <typeparam name="T"></typeparam>
-        /// <param name="url"></param>
-        /// <param name="log"></param>
-        /// <returns></returns>
-        /// <exception cref="Exception"></exception>
-        private async Task<T> GetRequest<T>(string url, string log)
+        internal async Task<long> CreateTxtRecord(long zoneId, string host, string value)
         {
-            using var response = await _httpClient.GetAsync(url);
-            if (!response.IsSuccessStatusCode)
+            using var response = await _httpClient.PutAsJsonAsync($"dnszone/{zoneId}/records",
+                new { Type = 3, Name = host, Value = value, Ttl = 60 }, JsonSerializerOptions.Default);
+            response.EnsureSuccessStatusCode();
+            var created = await response.Content.ReadFromJsonAsync<BunnyRecords>();
+            if (created == null || created.Id <= 0 || !Matches(created, host, value))
             {
-                throw new Exception($"Unable to {log}: {response.ReasonPhrase}");
+                throw new InvalidDataException("Bunny did not confirm the new TXT record.");
             }
-            await using var stream = await response.Content.ReadAsStreamAsync();
-            var zones = await JsonSerializer.DeserializeAsync<T>(stream);
-            return zones ?? throw new Exception($"Unable to {log}");
+            return created.Id;
         }
 
-        /// <summary>
-        /// Create a TXT record in the specified zone with the validation value, as per https://docs.bunny.net/api-reference/core/dns-zone/add-dns-record
-        /// </summary>
-        /// <param name="zone"></param>
-        /// <param name="host"></param>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        internal async Task CreateTxtRecord(BunnyZone zone, string host, string value)
-        {
-            var json = JsonSerializer.Serialize(new
-            {
-                Type = 3, /// TXT
-                Name = host,
-                Value = value,
-                TTL = 60
-            });
-            var content = new StringContent(json, Encoding.UTF8, "application/json");
-            var url = $"dnszone/{zone.Id}/records";
-            using var response = await _httpClient.PutAsync(url, content);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new Exception($"Unable to create TXT record: {response.ReasonPhrase}");
-            }
-            return;
-        }
+        private static bool Matches(BunnyRecords record, string host, string value) =>
+            record.Type == 3 && record.Value == value &&
+            string.Equals(record.Name == "" ? "@" : record.Name, host, StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>
-        /// Check Zone Record List if the TXT record with the specified host and value exists
-        /// than delete it, as per https://docs.bunny.net/api-reference/core/dns-zone/delete-dns-record
-        /// </summary>
-        /// <param name="zone"></param>
-        /// <param name="host"></param>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        internal async Task DeleteTxtRecord(BunnyZone zone, string host, string value)
+        internal async Task DeleteTxtRecord(long zoneId, long recordId, string host, string value)
         {
-            var record = zone.Records.Find(r => r.Type == 3 && r.Name == host && r.Value == value) ?? throw new Exception($"Unable to find exact record for deletion");
-            var url = $"dnszone/{zone.Id}/records/{record.Id}";
-            using var response = await _httpClient.DeleteAsync(url);
-            if (!response.IsSuccessStatusCode)
+            var zone = await _httpClient.GetFromJsonAsync<BunnyZone>($"dnszone/{zoneId}");
+            var current = zone?.Records?.SingleOrDefault(r => r.Id == recordId);
+            if (zone?.Id != zoneId || current == null || !Matches(current, host, value))
             {
-                throw new Exception($"Unable to delete TXT record: {response.ReasonPhrase}");
+                throw new InvalidOperationException("The confirmed Bunny TXT record is missing or changed.");
             }
-            return;
+            using var response = await _httpClient.DeleteAsync($"dnszone/{zoneId}/records/{recordId}");
+            response.EnsureSuccessStatusCode();
         }
     }
 }

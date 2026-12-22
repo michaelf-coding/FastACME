@@ -1,12 +1,15 @@
-﻿using System.Collections.Generic;
-using System.Text.Json.Serialization;
+﻿// Modified by the FastACME project from simple-acme.
+using System.Collections.Generic;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins
 {
 
     class BunnyZoneList
     {
-        public List<BunnyZone> Items { get; set; } = new();
+        public required List<BunnyZone> Items { get; set; }
+        public required int CurrentPage { get; set; }
+        public required int TotalItems { get; set; }
+        public required bool HasMoreItems { get; set; }
     }
 
     class BunnyZone

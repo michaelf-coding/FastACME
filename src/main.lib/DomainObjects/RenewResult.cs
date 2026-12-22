@@ -6,8 +6,23 @@ using System.Text.Json.Serialization;
 
 namespace PKISharp.WACS.DomainObjects
 {
+    [JsonConverter(typeof(JsonStringEnumConverter<RenewalOperation>))]
+    public enum RenewalOperation
+    {
+        Renewal,
+        Revocation
+    }
+
     public class RenewResult
     {
+        public RenewalOperation? Operation { get; set; }
+
+        // Older entries have no operation marker. Only recognize unambiguous
+        // revocations, since mixed history can include actual renewal results.
+        [JsonIgnore]
+        internal bool IsRevocation => Operation == RenewalOperation.Revocation ||
+            (Operation == null && OrderResultsJson is { Count: > 0 } orders && orders.All(o => o.Revoked == true));
+
         /// <summary>
         /// Date the renewal was run
         /// </summary>

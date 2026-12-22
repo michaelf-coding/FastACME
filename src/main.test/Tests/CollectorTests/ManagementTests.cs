@@ -532,6 +532,32 @@ public sealed class ManagementTests
     }
 
     [TestMethod]
+    public async Task FourthActionRequiresAFullReportAfterRestart()
+    {
+        Pair(Managed(ManagementState.Renew));
+        for (ulong i = 1; i <= 4; i++)
+        {
+            _replies.Enqueue(Reply(Renew(i, renewalId: $"renewal-{i}")));
+        }
+        Reporter Create() => NewReporter(snapshot: () => [Row with { RenewalId = $"renewal-{_actions.Count}" }]);
+
+        var first = await Create().CheckAsync(false, default);
+        Assert.AreEqual(4, _requests.Count);
+        Assert.AreEqual(4, _actions.Count);
+        Assert.AreEqual(4UL, Saved().Results.Single().Sequence);
+        Assert.AreEqual(_clock.Now, first.Next);
+
+        Assert.IsTrue((await Create().CheckAsync(false, default)).Sent);
+        Assert.AreEqual(5, _requests.Count);
+        var refresh = _requests[^1];
+        Assert.AreEqual(ManagedRequest.Report, refresh.Kind);
+        Assert.AreEqual(4UL, refresh.Results.Single().Sequence);
+        Assert.AreEqual("renewal-4", refresh.Certificates!.Single().RenewalId);
+        Assert.AreEqual(0, Saved().Results.Length);
+        Assert.AreEqual(4, _actions.Count);
+    }
+
+    [TestMethod]
     public async Task InterruptedActionIsNotRepeatedAfterRestart()
     {
         Pair(Managed(ManagementState.Renew));
@@ -547,13 +573,14 @@ public sealed class ManagementTests
         Assert.AreEqual(1, _actions.Count);
         Assert.AreEqual(7UL, Saved().LastSequence);
 
-        // After a restart the next poll carries the provisional result, and the
+        CollectionAssert.AreEqual(new[] { _clock.Now }, Saved().RenewalAttempts["renewal-1"]);
+        // After a restart the next report carries the provisional result, and the
         // collector delivers the command once more because it had no result yet.
         _outcome = _ => new(CommandResult.Applied, "renewed");
-        _clock.Now = _clock.Now.AddMinutes(15);
         _replies.Enqueue(Reply(command));
         await NewReporter().CheckAsync(false, default);
         Assert.AreEqual(1, _actions.Count);
+        Assert.AreEqual(ManagedRequest.Report, _requests[^1].Kind);
         Assert.AreEqual(new CommandResult(7, CommandResult.Failed, "interrupted", ManagedOutcome.Describe("interrupted")),
             _requests[^1].Results.Single());
     }
@@ -791,6 +818,53 @@ public sealed class ManagementTests
     }
 
     [TestMethod]
+    public async Task OversizedReportPollsWithPendingResultAndKeepsTheInventoryDue()
+    {
+        var pending = new CommandResult(7, CommandResult.Applied, "renewed", ManagedOutcome.Describe("renewed"));
+        Pair(Managed(ManagementState.Renew) with
+        {
+            LastSequence = 7, Results = [pending], SilentExchanges = 2, NextPoll = _clock.Now.AddMinutes(15)
+        });
+        var previous = _clock.Now;
+        _clock.Now = _clock.Now.AddMinutes(1);
+        var reporter = new Reporter(Store, () => Enumerable.Repeat(Row, 4097).ToArray(),
+            (_, _, _, _, _, _) => { _legacyReports++; return Task.FromResult(new ReportOutcome(true)); },
+            _clock, (target, key, version, request, ct) =>
+            {
+                if (request.Kind == ManagedRequest.Report)
+                {
+                    // The row limit is checked locally before any network activity.
+                    return CollectorTransport.ExchangeAsync(target, key, version, request, ct);
+                }
+                _requests.Add(request);
+                return Task.FromResult<CollectorReply?>(Reply());
+            }, log: new ReporterLog(Store.Root, _clock));
+
+        var result = await reporter.CheckAsync(true, default);
+        Assert.IsFalse(result.Sent);
+        Assert.AreEqual(0, _legacyReports);
+        var poll = _requests.Single();
+        Assert.AreEqual(ManagedRequest.Poll, poll.Kind);
+        Assert.IsNull(poll.Certificates);
+        Assert.AreEqual(pending, poll.Results.Single());
+        Assert.AreEqual(0, Saved().Results.Length);
+        Assert.AreEqual(0, Saved().SilentExchanges);
+        Assert.AreEqual(_clock.Now.AddMinutes(15), result.Next);
+        using (var state = Store.Read())
+        {
+            Assert.AreEqual(previous, state.LastSuccess);
+            Assert.AreEqual(result.Next, state.NextAttempt);
+        }
+        StringAssert.Contains(File.ReadAllText(Path.Combine(Store.Root, ReporterLog.FileName)),
+            "report failed protocol=2 reason=report-too-large");
+
+        _clock.Now = result.Next;
+        Assert.IsTrue((await NewReporter().CheckAsync(false, default)).Sent);
+        Assert.AreEqual(ManagedRequest.Report, _requests[^1].Kind);
+        Assert.AreEqual(0, _requests[^1].Results.Count);
+    }
+
+    [TestMethod]
     public async Task MissingPostActionSnapshotSendsResultAsPollAndReportsIncompleteRefresh()
     {
         Pair(Managed(ManagementState.Renew) with { PollMinutes = 1440 });
@@ -915,6 +989,26 @@ public sealed class ManagementTests
     }
 
     [TestMethod]
+    [DoNotParallelize]
+    public async Task StatusShowsSeparateFullReportAndPollDeadlines()
+    {
+        Pair(Managed(ManagementState.Renew) with { NextPoll = _clock.Now.AddMinutes(15) });
+        var original = Console.Out;
+        using var output = new StringWriter();
+        try
+        {
+            Console.SetOut(output);
+            Assert.AreEqual(0, await CollectorCommand.ExecuteAsync(["--collector", "status", "--data", _root.FullName]));
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+        StringAssert.Contains(output.ToString(), $"Next full report {_clock.Now.AddDays(1):u}");
+        StringAssert.Contains(output.ToString(), $"Next management poll {_clock.Now.AddMinutes(15):u}");
+    }
+
+    [TestMethod]
     public async Task PollsFollowTheConfiguredIntervalAndReportsStayDaily()
     {
         Pair(Managed(ManagementState.Renew) with { PollMinutes = 5 });
@@ -1007,6 +1101,41 @@ public sealed class ManagementTests
         Assert.AreEqual(new CommandResult(1, CommandResult.Applied, "updated", ManagedOutcome.Describe("updated")), _requests[1].Results.Single());
         Assert.AreEqual(2UL, _actions.Single().Sequence);
         Assert.IsNull(Saved().RunningUpdate);
+    }
+
+    [TestMethod]
+    public async Task ManagementOffPreservesInFlightUpdateForTheSameKey()
+    {
+        Pair(Managed(ManagementState.Update));
+        _replies.Enqueue(Reply(Program(1, "2.10.0")));
+        var first = await NewReporter().CheckAsync(false, default);
+        var running = Saved().RunningUpdate;
+        Assert.IsNotNull(running);
+        Assert.AreEqual(0, Manage(true));
+        Assert.IsFalse(Saved().Enabled);
+        Assert.AreEqual(running, Saved().RunningUpdate);
+
+        _clock.Now = first.Next;
+        var waiting = await NewReporter().CheckAsync(false, default);
+        Assert.AreEqual(_clock.Now.AddSeconds(5), waiting.Next);
+        _clock.Now = waiting.Next;
+        _updates.Outcome = new(CommandResult.Applied, "updated");
+        await NewReporter().CheckAsync(false, default);
+        Assert.AreEqual(1, _requests.Count);
+        Assert.IsNull(Saved().RunningUpdate);
+        var result = new CommandResult(1, CommandResult.Applied, "updated", ManagedOutcome.Describe("updated"));
+        Assert.AreEqual(result, Saved().Results.Single());
+        Assert.AreEqual(0, Manage(false, "fam1." + PinnedKey, "y", "n", "y", "n", ""));
+
+        _replies.Enqueue(Reply(Program(1, "2.10.0")));
+        Assert.IsTrue((await NewReporter().CheckAsync(false, default)).Sent);
+        Assert.AreEqual(result, _requests[1].Results.Single());
+        Assert.AreEqual(1UL, _requests[1].LastSequence);
+        Assert.AreEqual(0, Saved().Results.Length);
+        Assert.AreEqual(1, _updates.Started.Count);
+        _clock.Now = Saved().NextPoll;
+        await NewReporter().CheckAsync(false, default);
+        Assert.AreEqual(0, _requests[^1].Results.Count);
     }
 
     [TestMethod]

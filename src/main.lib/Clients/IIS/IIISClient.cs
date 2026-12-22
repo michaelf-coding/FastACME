@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using System;
 using System.Collections.Generic;
@@ -16,6 +17,9 @@ namespace PKISharp.WACS.Clients.IIS
     {
         void Refresh();
         IEnumerable<IIISSite> Sites { get; }
+        // Cleanup needs the full configuration, even when the running site list is empty.
+        internal IEnumerable<IISCertificateBinding> GetConfiguredCertificates() =>
+            throw new NotSupportedException("Cannot check the configured IIS certificate bindings.");
         IIISSite GetSite(long id, IISSiteType? type = null);
         bool HasFtpSites { get; }
         bool HasWebSites { get; }

@@ -113,7 +113,7 @@ Run these commands from the same installation with administrative privileges. Us
 
 | Command | Effect |
 | --- | --- |
-| `wacs --collector status` | Show the client ID, last acknowledgment, next scheduled attempt, management settings and service status. |
+| `wacs --collector status` | Show the client ID, last acknowledgment, next full report, next management poll when scheduled, management settings and service status. |
 | `wacs --collector once` | Send immediately and update the saved schedule. |
 | `wacs --collector run` | Follow the schedule in the foreground until stopped with Ctrl+C. |
 | `wacs --collector install` or `enable` | Install or update the service, enable automatic startup and start it. |
@@ -130,7 +130,9 @@ Only a running service or foreground process follows the schedule. Successful sn
 | Managed report (v2) | Up to two, starting near 0 and 5 seconds | Retry at the polling interval or after one hour, whichever is sooner. |
 | Managed poll (v2) | Up to two, starting near 0 and 5 seconds | Retry on the polling schedule. |
 
-Three silent managed exchanges trigger fallback to v1. The host attempts v2 recovery after 24 hours, independently of successful v1 reports. If a fresh inventory cannot be built after a command, the reporter can still send the result in a poll. A manual report returns a failure while the requested refresh is incomplete.
+Three silent managed exchanges trigger fallback to v1. The host attempts v2 recovery after 24 hours, independently of successful v1 reports.
+
+The reporter saves an immediate full report deadline with each command result. If the inventory is unavailable or exceeds the report limit, the reporter can still poll and deliver pending results. A successful poll leaves the previous inventory in place and the full report scheduled for retry. A manual report returns a failure while the requested refresh is incomplete.
 
 Uninstall before moving the executable. To retire a client, also use the collector's `status` command to identify it, then `revoke ID` to remove its authorization and snapshot. Protect or securely remove the local reporter state separately.
 
@@ -194,7 +196,7 @@ Run `manage` again to change the key, the allowed actions or the interval. Pairi
 sudo ./wacs --collector manage --off
 ```
 
-The host discards the management key, stops accepting new commands and sends ordinary reports again. It keeps the last sequence number, so pinning the same key later cannot replay an old command.
+The host discards the management key, stops accepting new commands and sends ordinary reports again. It keeps the last sequence number, so pinning the same key later cannot replay an old command. If an update or rollback has already started, the reporter waits for its outcome. It keeps the result for delivery when you enable management again with the same key.
 
 ### How a command runs
 
@@ -261,6 +263,8 @@ Cancelling a queued command on the collector stops its delivery only. A command 
 ### Reporter log
 
 The reporter records reports, polls and commands in `%ProgramData%\FastACME-Reporter\reporter.log` on Windows or `/var/lib/fastacme-reporter/reporter.log` on Linux. Lines carry times, sequence numbers, renewal IDs and result codes. They never carry keys or renewal output. The file is limited to 1 MiB and one older copy.
+
+Two local failures can prevent a report from leaving the host. For `reason=snapshot-unavailable`, check the renewal files, certificate cache and service account permissions. For `reason=report-too-large`, the managed report exceeds the [inventory limits](#what-the-collector-receives).
 
 When the collector sends an encrypted refusal, the log shows `result=rejected reason=CODE` for an ordinary report or `reply=rejected reason=CODE` for a managed request. The refusal ends the current exchange. A paired reporter retries on its normal failure schedule. An expired pairing key or a transfer outside the clock window can result in no reply (`no-acknowledgement` or `reply=none`).
 

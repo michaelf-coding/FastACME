@@ -1,9 +1,11 @@
-﻿using PKISharp.WACS.Clients.DNS;
+// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dnsexit;
 using PKISharp.WACS.Services;
+using System.Collections.Concurrent;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins
 {
@@ -29,36 +31,38 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
                 httpClient);
         }
 
+        private readonly ConcurrentDictionary<DnsValidationRecord, string> _created = new();
+        protected override bool RetryAtParent => false;
+
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
             try
             {
                 var client = await GetClient();
-                var domain = domainParser.GetRegisterableDomain(record.Authority.Domain);
-                var recordName = RelativeRecordName(domain, record.Authority.Domain);
-                await client.CreateRecord(domain, recordName, RecordType.TXT, record.Value);
+                // DNSExit appends the zone to relative names unless they already end
+                // in that suffix. A full name avoids ambiguity for repeated labels.
+                var name = record.Authority.Domain.TrimEnd('.').ToLowerInvariant();
+                var domain = domainParser.GetRegisterableDomain(name);
+                await client.CreateRecord(domain, name, RecordType.TXT, record.Value);
+                _created[record] = name;
                 return true;
             }
             catch (Exception ex)
             {
-                _log.Warning(ex, $"Unable to create record at DnsExit");
+                _log.Warning(ex, "DNSExit did not confirm the TXT addition. Check the delegated record before retrying.");
                 return false;
             }
         }
 
-        public override async Task DeleteRecord(DnsValidationRecord record)
+        public override Task DeleteRecord(DnsValidationRecord record)
         {
-            try
+            // DNSExit documents deletion by name and type only.
+            if (_created.TryRemove(record, out var name))
             {
-                var client = await GetClient();    
-                var domain = domainParser.GetRegisterableDomain(record.Authority.Domain);
-                var recordName = RelativeRecordName(domain, record.Authority.Domain);
-                await client.DeleteRecord(domain, recordName, RecordType.TXT);
+                throw new InvalidOperationException(
+                    $"DNSExit cannot delete one TXT value. Manually remove only the challenge value at {name} and preserve any other values.");
             }
-            catch (Exception ex)
-            {
-                _log.Warning(ex, $"Unable to delete record from DnsExit");
-            }
+            return Task.CompletedTask;
         }
     }
 }

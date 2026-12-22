@@ -6,6 +6,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using static PKISharp.WACS.Clients.IIS.IISBindingMatch;
 
 namespace PKISharp.WACS.Clients.IIS
 {
@@ -40,21 +41,7 @@ namespace PKISharp.WACS.Clients.IIS
             // re-used a identifier from cache, or because the installation plugin
             // issues multiple calls to this function for multiple parts (sites).
             var matchedBindings = ctx.AllBindings.
-                Where(sb =>
-                {
-                    if (sb.binding.Protocol != "https")
-                    {
-                        return false;
-                    }
-                    if (sb.binding.CertificateHash == null)
-                    {
-                        return sb.binding.SSLFlags.HasFlag(SSLFlags.CentralCertStore);
-                    }
-                    else
-                    {
-                        return StructuralComparisons.StructuralEqualityComparer.Equals(sb.binding.CertificateHash, ctx.BindingOptions.Thumbprint);
-                    }
-                }).
+                Where(sb => UsesCertificate(sb.binding, ctx.BindingOptions)).
                 ToList();
 
             // Choose which bindings to replace
@@ -191,9 +178,10 @@ namespace PKISharp.WACS.Clients.IIS
             }
             
             var filteredBindings = ctx.AllBindings.Where(b => b.binding.Protocol == "https");
-            if (ctx.BindingOptions.SiteId != null)
+            var existingSiteId = ctx.BindingOptions.SourceSiteId ?? ctx.BindingOptions.SiteId;
+            if (existingSiteId != null)
             {
-                filteredBindings = filteredBindings.Where(sb => sb.site.Id == ctx.BindingOptions.SiteId.Value);
+                filteredBindings = filteredBindings.Where(sb => sb.site.Id == existingSiteId);
             }
             foreach (var identifier in ctx.PartIdentifiers)
             {
@@ -474,6 +462,27 @@ namespace PKISharp.WACS.Clients.IIS
             }
         }
 
+        private IEnumerable<(IIISSite site, IIISBinding binding)> GetAllSites() => [.. client.Sites.SelectMany(site => site.Bindings, (site, binding) => (site, binding))];
+    }
+
+    internal static class IISBindingMatch
+    {
+        internal static bool UsesCertificate(IIISBinding binding, BindingOptions options)
+        {
+            if (binding.Protocol != "https")
+            {
+                return false;
+            }
+            if (options.Flags.HasFlag(SSLFlags.CentralCertStore))
+            {
+                return binding.SSLFlags.HasFlag(SSLFlags.CentralCertStore);
+            }
+            return !binding.SSLFlags.HasFlag(SSLFlags.CentralCertStore) &&
+                options.Thumbprint != null &&
+                binding.CertificateHash?.SequenceEqual(options.Thumbprint) == true &&
+                (options.Store == null || string.Equals(binding.CertificateStoreName, options.Store, StringComparison.OrdinalIgnoreCase));
+        }
+
         private static int FitsIp(IIISBinding binding, IpIdentifier ip)
         {
             if (binding.Host.IsEmpty)
@@ -551,7 +560,7 @@ namespace PKISharp.WACS.Clients.IIS
         /// <param name=""></param>
         /// <param name=""></param>
         /// <returns></returns>
-        private static int Fits(IIISBinding binding, Identifier identifier, SSLFlags flags)
+        internal static int Fits(IIISBinding binding, Identifier identifier, SSLFlags flags)
         {
             return identifier switch
             {
@@ -561,10 +570,5 @@ namespace PKISharp.WACS.Clients.IIS
             };
         }
 
-        /// <summary>
-        /// Get all sites and their bindings
-        /// </summary>
-        /// <returns></returns>
-        private IEnumerable<(IIISSite site, IIISBinding binding)> GetAllSites() => [.. client.Sites.SelectMany(site => site.Bindings, (site, binding) => (site, binding))];
     }
 }

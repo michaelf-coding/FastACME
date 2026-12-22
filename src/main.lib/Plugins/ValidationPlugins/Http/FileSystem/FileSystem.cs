@@ -27,10 +27,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         /// </summary>
         private readonly HashSet<string> _writtenFiles = new(PathComparer);
 
-        /// <summary>
-        /// Folders created by this instance
-        /// </summary>
-        private readonly HashSet<string> _createdFolders = new(PathComparer);
+        protected override string FolderKey(string path) => Path.GetFullPath(path);
 
         /// <summary>
         /// Test applied to links below the root folder. Replaceable for unit tests.
@@ -95,7 +92,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
                 }
                 log.Verbose("Creating folder {path}", current);
                 folder.Create();
-                _createdFolders.Add(current);
+                RecordCreatedFolder(current);
             }
         }
 
@@ -124,7 +121,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         protected override Task DeleteFolder(string path)
         {
             var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-            if (!_createdFolders.Contains(full))
+            if (!CreatedFolder(full))
             {
                 log.Verbose("Not deleting {path} because it was not created by this validation", path);
                 return Task.CompletedTask;
@@ -149,7 +146,6 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
             {
                 log.Warning("Folder {path} already deleted", path);
             }
-            _createdFolders.Remove(full);
             return Task.CompletedTask;
         }
 
@@ -159,7 +155,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
             return Task.FromResult(x.Exists && !x.EnumerateFileSystemInfos().Any());
         }
 
-        protected override async Task WriteFile(string path, string content)
+        private FileInfo PrepareFile(string path)
         {
             var root = RootPath();
             var full = FullPathBelowRoot(root, path);
@@ -169,9 +165,31 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
             {
                 throw new InvalidOperationException($"The file {full} is a link");
             }
-            log.Verbose("Writing file to {path}", full);
+            return fi;
+        }
+
+        protected override async Task WriteFile(string path, string content)
+        {
+            var fi = PrepareFile(path);
+            log.Verbose("Writing file to {path}", fi.FullName);
             await fi.SafeWrite(content);
-            _writtenFiles.Add(full);
+            _writtenFiles.Add(fi.FullName);
+        }
+
+        protected override async Task<bool> TryCreateWebConfig(string path, string content)
+        {
+            var fi = PrepareFile(path);
+            if (fi.Exists)
+            {
+                return false;
+            }
+            // CreateNew also protects a template installed after the existence check.
+            await using (var writer = new StreamWriter(fi.Open(FileMode.CreateNew, FileAccess.Write, FileShare.None)))
+            {
+                await writer.WriteAsync(content);
+            }
+            _writtenFiles.Add(fi.FullName);
+            return true;
         }
 
         /// <summary>

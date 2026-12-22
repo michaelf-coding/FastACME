@@ -1,9 +1,11 @@
-﻿using PKISharp.WACS.Clients.DNS;
+// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns.NS1;
 using PKISharp.WACS.Services;
-using System.Collections.Generic;
+using System;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -28,51 +30,33 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             await ssm.EvaluateSecret(options.ApiKey) ?? "",
             httpClient);
 
-        private static readonly Dictionary<string, string> _zonesMap = [];
+        private readonly ConcurrentDictionary<DnsValidationRecord, DnsManagementClient.CreatedRecord> _created = new();
+        protected override bool RetryAtParent => false;
 
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
-            var client = await GetClient();
-            var zones = await client.GetZones();
-            if (zones == null)
+            try
             {
-                _log.Error("Failed to get DNS zones list for account. Aborting.");
+                var client = await GetClient();
+                var name = record.Authority.Domain.TrimEnd('.');
+                var zones = await client.GetZones();
+                var zone = FindBestMatch(zones.ToDictionary(x => x), name)
+                    ?? throw new InvalidOperationException("No matching zone found in the NS1 account.");
+                _created[record] = await client.CreateRecord(zone, name, record.Value);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(ex, "NS1 did not confirm the TXT addition. Check the delegated record before retrying.");
                 return false;
             }
-
-            var zone = FindBestMatch(zones.ToDictionary(x => x), record.Authority.Domain);
-            if (zone == null)
-            {
-                _log.Error("No matching zone found in NS1 account. Aborting");
-                return false;
-            }
-            _zonesMap[record.Authority.Domain] = zone;
-
-            var result = await client.CreateRecord(zone, record.Authority.Domain, "TXT", record.Value);
-            if (!result)
-            {
-                _log.Error("Failed to create DNS record. Aborting");
-                return false;
-            }
-
-            return true;
         }
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            var client = await GetClient();
-            string zone;
-            if (!_zonesMap.TryGetValue(record.Authority.Domain, out zone!))
+            if (_created.TryRemove(record, out var created))
             {
-                _log.Warning($"No record with name {record.Authority.Domain} was created");
-                return;
-            }
-            _ = _zonesMap.Remove(record.Authority.Domain);
-            var result = await client.DeleteRecord(zone, record.Authority.Domain, "TXT");
-            if (!result)
-            {
-                _log.Error("Failed to delete DNS record");
-                return;
+                await (await GetClient()).CheckCleanup(created);
             }
         }
     }

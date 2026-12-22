@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
@@ -46,22 +47,39 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             log.Information("Waiting for DNS changes propagation");
             var request = new GetChangeRequest(change.Id);
             var waited = Stopwatch.StartNew();
-            while (change.Status == ChangeStatus.PENDING)
+            using var deadline = new CancellationTokenSource(PropagationTimeout);
+            try
             {
-                change = (await client.GetChangeAsync(request)).ChangeInfo;
-                if (change.Status == ChangeStatus.PENDING)
+                while (change.Status == ChangeStatus.PENDING)
                 {
+                    // A delayed timer or a non-cooperative SDK must not turn a late response into success.
                     if (waited.Elapsed >= PropagationTimeout)
                     {
-                        throw new TimeoutException($"Route 53 did not confirm propagation in zone {zone} within {PropagationTimeout.TotalSeconds:0} seconds.");
+                        throw Timeout();
                     }
-                    await Task.Delay(PollInterval);
+                    var result = await client.GetChangeAsync(request, deadline.Token).WaitAsync(deadline.Token);
+                    if (waited.Elapsed >= PropagationTimeout || deadline.IsCancellationRequested)
+                    {
+                        throw Timeout();
+                    }
+                    change = result.ChangeInfo;
+                    if (change.Status == ChangeStatus.PENDING)
+                    {
+                        await Task.Delay(PollInterval, deadline.Token);
+                    }
                 }
+            }
+            catch (OperationCanceledException ex) when (deadline.IsCancellationRequested)
+            {
+                throw Timeout(ex);
             }
             if (change.Status != ChangeStatus.INSYNC)
             {
                 throw new InvalidOperationException($"Could not confirm propagation in Route 53 zone {zone}.");
             }
+
+            TimeoutException Timeout(Exception? inner = null) =>
+                new($"Route 53 did not confirm propagation in zone {zone} within {PropagationTimeout.TotalSeconds:0.###} seconds.", inner);
         }
 
         internal async Task CleanUp()

@@ -114,7 +114,7 @@ namespace PKISharp.WACS.Collector
                 if (command == Refresh)
                 {
                     // Started by the updater after the program files were replaced
-                    return ReporterService.Manage(command, store.Configured ? Pin(store) : null);
+                    return ReporterService.Manage(command, store.Configured ? Pin(store) : null, updating: true);
                 }
                 if (command is "disable" or "uninstall")
                 {
@@ -128,8 +128,12 @@ namespace PKISharp.WACS.Collector
                         using var state = store.Read();
                         Console.WriteLine($"Client ID {state.Target.ClientId}");
                         Console.WriteLine($"Last acknowledgment {state.LastSuccess:u}");
-                        Console.WriteLine($"Next scheduled attempt {state.NextAttempt:u}");
+                        Console.WriteLine($"Next full report {state.NextAttempt:u}");
                         Console.WriteLine(Describe(state.Management));
+                        if (state.Management?.RunningUpdate is { } update)
+                        {
+                            Console.WriteLine($"Running since {update.StartedAt:u}: {update.Action} to version {update.Version}");
+                        }
                     }
                     else
                     {
@@ -226,14 +230,14 @@ namespace PKISharp.WACS.Collector
                 .AppendLine($"Allowed actions: {(management.Capabilities.Length == 0 ? "none" : string.Join(", ", management.Capabilities))}")
                 .AppendLine($"Poll interval {management.PollInterval.TotalMinutes:0} minutes")
                 .Append($"Last consumed sequence {management.LastSequence}");
-            if (management.RunningUpdate is { } update)
-            {
-                text.AppendLine().Append($"Running since {update.StartedAt:u}: {update.Action} to version {update.Version}");
-            }
             if (management.FallingBack)
             {
                 text.AppendLine().Append("The collector does not answer version 2 messages. Commands are not received. " +
                     $"Next version 2 attempt after {management.RetryAt:u}");
+            }
+            else if (management.Capabilities.Length > 0 && management.RunningUpdate == null)
+            {
+                text.AppendLine().Append($"Next management poll {management.NextPoll:u}");
             }
             return text.ToString();
         }
@@ -248,8 +252,8 @@ namespace PKISharp.WACS.Collector
             var current = state.Management ?? new ManagementState();
             if (off)
             {
-                // Keep the sequence so that pinning the same key again cannot replay a command.
-                store.Save(state with { Management = current with { Key = null, Capabilities = [], RunningUpdate = null } });
+                // Keep the sequence and any in-flight outcome for the same key.
+                store.Save(state with { Management = current with { Key = null, Capabilities = [] } });
                 output.WriteLine("Remote management is off. The management key was discarded.");
                 return 0;
             }

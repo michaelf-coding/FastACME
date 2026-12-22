@@ -1,3 +1,4 @@
+<!-- Modified by the FastACME project from simple-acme. -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -14,10 +15,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Published plugins share the same dependency directory. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="AlibabaCloud.SDK.Alidns20150109" Version="4.6.0" />
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="wacs.test" />
     <ProjectReference Include="..\main.lib\wacs.lib.csproj" />
   </ItemGroup>
 

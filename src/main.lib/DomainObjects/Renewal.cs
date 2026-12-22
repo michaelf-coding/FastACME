@@ -104,6 +104,13 @@ namespace PKISharp.WACS.DomainObjects
         /// </summary>
         public List<RenewResult> History { get; set; } = [];
 
+        [JsonIgnore]
+        internal IEnumerable<RenewResult> RenewalHistory =>
+            History.Where(result => result.Success.HasValue && !result.IsRevocation);
+
+        [JsonIgnore]
+        internal bool LastRenewalFailed => RenewalHistory.LastOrDefault()?.Success == false;
+
         /// <summary>
         /// Which ACME account is associated with the renewal (null = default)
         /// </summary>
@@ -114,6 +121,14 @@ namespace PKISharp.WACS.DomainObjects
         /// both global settings and settings defined at the server level
         /// </summary>
         public Settings? Settings { get; set; }
+
+        // Older PFX names do not identify the requested profile. After an
+        // effective profile edit, never fall back to them, even on a later retry.
+        [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        internal bool UseProfileSpecificPfxCache { get; set; }
+
+        internal string? EffectiveProfile(ISettings settings) =>
+            (Settings == null ? settings : settings.Merge(Settings, null)).Acme.CertificateProfile;
 
         /// <summary>
         /// Pretty format
@@ -127,8 +142,8 @@ namespace PKISharp.WACS.DomainObjects
         /// <returns></returns>
         public string ToString(DueDateStaticService? dueDateService, IInputService? inputService)
         {
-            var success = History.FindAll(x => x.Success == true).Count;
-            var errors = History.AsEnumerable().Reverse().TakeWhile(x => x.Success == false);
+            var success = RenewalHistory.Count(x => x.Success == true);
+            var errors = RenewalHistory.Reverse().TakeWhile(x => x.Success == false).Count();
             var ret = $"{LastFriendlyName} - {success} renewal{(success != 1 ? "s" : "")}";
             var orders = dueDateService?.CurrentOrders(this).Count ?? 0;
             if (orders > 1)
@@ -170,9 +185,9 @@ namespace PKISharp.WACS.DomainObjects
                     ret += ", due now";
                 }
             }
-            if (errors.Any())
+            if (errors > 0)
             {
-                ret += $", {errors.Count()} error{(errors.Count() != 1 ? "s" : "")}";
+                ret += $", {errors} error{(errors != 1 ? "s" : "")}";
             }
             return ret;
         }

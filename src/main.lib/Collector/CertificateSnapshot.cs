@@ -65,18 +65,39 @@ public static class CertificateSnapshot
         catch (DirectoryNotFoundException) { return null; }
     }
 
+    internal static FileStream OpenSnapshot(FileInfo file) =>
+        file.Open(FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+
+    private static FileStream? ReadLease(FileInfo file)
+    {
+        try
+        {
+            RequireRegularPath(file);
+            return file.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+        catch (FileNotFoundException) { return null; }
+    }
+
     private static IReadOnlyList<CertificateStatus> ReadDirectory(string rootPath, string cachePath)
     {
         var root = new DirectoryInfo(rootPath);
         RequireRegularPath(root);
+        // A running renewal owns this file exclusively. Defer the report rather
+        // than combine history and cache from different stages of a deployment.
+        // First enrollment and older endpoints need no write access or new file.
+        var lockFile = new FileInfo(Path.Combine(rootPath, RenewalLock.FileName));
+        using var lease = ReadLease(lockFile);
         var rules = SnapshotRule.Load(root);
         var results = new List<CertificateStatus>();
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         FileInfo[]? cache = null;
         foreach (var file in RenewalFiles(root))
         {
-            using var stream = file.OpenRead();
-            var renewal = JsonSerializer.Deserialize(stream, SnapshotJson.Default.SnapshotRenewal);
+            SnapshotRenewal? renewal;
+            using (var stream = OpenSnapshot(file))
+            {
+                renewal = JsonSerializer.Deserialize(stream, SnapshotJson.Default.SnapshotRenewal);
+            }
             if (renewal == null || string.IsNullOrWhiteSpace(renewal.Id) ||
                 renewal.Id != file.Name[..^RenewalSuffix.Length] || !ids.Add(renewal.Id) || renewal.History == null)
             {
@@ -109,6 +130,10 @@ public static class CertificateSnapshot
             }
         }
 
+        if (lease == null && lockFile.Exists)
+        {
+            throw new IOException("Renewals started during the snapshot. Retry the report.");
+        }
         return [.. results.OrderBy(x => x.Website, StringComparer.Ordinal).ThenBy(x => x.ExpiresAt)];
     }
 
@@ -192,9 +217,9 @@ public static class CertificateSnapshot
         }
     }
 
-    internal static HashSet<string> CurrentThumbprints(List<RenewResult> history)
+    internal static HashSet<string> CurrentThumbprints(List<RenewResult> history, bool forInstallation = false)
     {
-        var orders = new Dictionary<string, string?[]>(StringComparer.OrdinalIgnoreCase);
+        var deployments = new DeploymentHistory(forInstallation);
         foreach (var entry in history.OrderBy(h => DueDateRuntimeService.Utc(h.Date)))
         {
             if ((entry.OrderResultsJson == null && entry.Success == null) ||
@@ -202,41 +227,9 @@ public static class CertificateSnapshot
             {
                 throw new InvalidDataException("Incomplete renewal history.");
             }
-            if (entry.OrderResultsJson == null && entry.Success == true)
-            {
-                // Legacy history replaced all orders at once and stored only a list of fingerprints.
-                orders.Clear();
-                orders.Add("main", [entry.Thumbprints.FirstOrDefault()]);
-                if (entry.Thumbprints.Count > 1)
-                {
-                    orders.Add("legacy", [.. entry.Thumbprints.Skip(1)]);
-                }
-                continue;
-            }
-            foreach (var order in entry.OrderResults)
-            {
-                if (string.IsNullOrWhiteSpace(order.Name))
-                {
-                    throw new InvalidDataException("Missing order name.");
-                }
-                if (order.Missing == true || order.Revoked == true)
-                {
-                    orders.Remove(order.Name);
-                }
-                else if (order.Success == true)
-                {
-                    // An order may succeed while a sibling fails. A failed retry
-                    // must not replace the last successfully installed certificate.
-                    orders[order.Name] = [order.Thumbprint];
-                }
-                else if (entry.Success == true)
-                {
-                    throw new InvalidDataException("Incomplete order history.");
-                }
-            }
+            deployments.Apply(entry);
         }
-        return new HashSet<string>(orders.Values.SelectMany(x => x).Select(x => !string.IsNullOrWhiteSpace(x)
-            ? x : throw new InvalidDataException("A successful order has no fingerprint.")), StringComparer.OrdinalIgnoreCase);
+        return deployments.Thumbprints();
     }
 
     // Only decode the local cache password. Never instantiate a secret provider
@@ -262,11 +255,12 @@ public static class CertificateSnapshot
 
     /// <summary>
     /// The latest run of a renewal that recorded a result, as FastACME shows it in the renewal list.
-    /// Runs without a result, such as a successful revocation, are skipped.
+    /// Skip revocation attempts and runs without a result.
     /// </summary>
     internal static LastRenewal? LatestResult(List<RenewResult> history)
     {
-        var runs = history.Where(h => h.Success != null).OrderBy(h => DueDateRuntimeService.Utc(h.Date)).ToList();
+        var runs = history.Where(h => h.Success != null && !h.IsRevocation)
+            .OrderBy(h => DueDateRuntimeService.Utc(h.Date)).ToList();
         if (runs.Count == 0)
         {
             return null;

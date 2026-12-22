@@ -105,6 +105,132 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
         }
 
         [TestMethod]
+        [DataRow("")]
+        [DataRow(" ")]
+        [DataRow("\r\n\t")]
+        public async Task ValidationMigrationRecognizesLegacyList(string prefix)
+        {
+            var path = Path.Combine(_directory, "validation.json");
+            var json = _scope.Resolve<WacsJson>();
+            var options = new GlobalValidationPluginOptions
+            {
+                Pattern = "*.example.test", Priority = 1, ValidationPluginOptions = new SelfHostingOptions { Port = 8080 }
+            };
+            File.WriteAllText(path, prefix + JsonSerializer.Serialize([options], json.ListGlobalValidationPluginOptions));
+            await _scope.Resolve<IValidationOptionsService>().Encrypt();
+            AssertOwnerOnly(path);
+            var migrated = JsonSerializer.Deserialize(File.ReadAllText(path), json.GlobalValidationPluginOptionsCollection)!.Options!.Single();
+            Assert.AreEqual(options.Pattern, migrated.Pattern);
+            Assert.AreEqual(8080, ((SelfHostingOptions)migrated.ValidationPluginOptions!).Port);
+        }
+
+        [TestMethod]
+        [DataRow("{")]
+        [DataRow("null")]
+        [DataRow("""{"Other":[]}""")]
+        [DataRow("""{"Options":[null]}""")]
+        [DataRow("""[{"ValidationPluginOptions":{"Plugin":"00000000-0000-0000-0000-000000000001","Data":"fixture"}}]""")]
+        public async Task ValidationMigrationPreservesUnreadableOrUnknownRecords(string content)
+        {
+            var path = Path.Combine(_directory, "validation.json");
+            var service = _scope.Resolve<IValidationOptionsService>();
+            File.WriteAllText(path, content, System.Text.Encoding.UTF8);
+            var before = File.ReadAllBytes(path);
+            await Assert.ThrowsAsync<InvalidDataException>(service.Encrypt);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(path));
+        }
+
+        [TestMethod]
+        [DataRow("clear-fixture", true)]
+        [DataRow("invalid encoding", false)]
+        public async Task ValidationMigrationRequiresReadablePluginSettings(string password, bool readable)
+        {
+            using var scope = _scope.BeginLifetimeScope(builder =>
+            {
+                builder.RegisterType<WebDavJson>();
+                builder.Register(c => (Autofac.Core.ISharingLifetimeScope)c.Resolve<ILifetimeScope>()).ExternallyOwned();
+                WacsJson.Configure(builder);
+                builder.RegisterType<ValidationOptionsService>();
+            });
+            var path = Path.Combine(_directory, "validation.json");
+            File.WriteAllText(path, $$$"""
+                [{"Pattern":"example.test","ValidationPluginOptions":{
+                    "Plugin":"7e191d0e-30d1-47b3-ae2e-442499d33e16",
+                    "Credential":{"UserName":"fixture","PasswordSafe":"{{{password}}}"}
+                }}]
+                """);
+            var service = scope.Resolve<ValidationOptionsService>();
+            if (readable)
+            {
+                await service.Encrypt();
+                var migrated = JsonSerializer.Deserialize(File.ReadAllText(path),
+                    scope.Resolve<WacsJson>().GlobalValidationPluginOptionsCollection);
+                var options = (WebDavOptions)migrated!.Options!.Single().ValidationPluginOptions!;
+                Assert.AreEqual("fixture", options.Credential!.Password!.Value);
+                Assert.DoesNotContain(password, File.ReadAllText(path));
+            }
+            else
+            {
+                var before = File.ReadAllBytes(path);
+                await Assert.ThrowsAsync<InvalidDataException>(service.Encrypt);
+                CollectionAssert.AreEqual(before, File.ReadAllBytes(path));
+            }
+        }
+
+        [TestMethod]
+        [DataRow("[]")]
+        [DataRow("""{"Options":[]}""")]
+        public async Task ValidationMigrationLeavesEmptyCollectionsIntact(string content)
+        {
+            var path = Path.Combine(_directory, "validation.json");
+            File.WriteAllText(path, content);
+            await _scope.Resolve<IValidationOptionsService>().Encrypt();
+            Assert.AreEqual(content, File.ReadAllText(path));
+        }
+
+        [TestMethod]
+        public async Task ValidationMigrationPreservesTheWholeFileIfOnePluginIsMissing()
+        {
+            var path = Path.Combine(_directory, "validation.json");
+            var json = _scope.Resolve<WacsJson>();
+            var known = JsonSerializer.Serialize(new GlobalValidationPluginOptions
+            {
+                Pattern = "*.example.test", ValidationPluginOptions = new SelfHostingOptions()
+            }, json.GlobalValidationPluginOptions);
+            File.WriteAllText(path, $$$"""
+                {"Options":[{{{known}}},{"Pattern":"other.test","ValidationPluginOptions":{
+                    "Plugin":"00000000-0000-0000-0000-000000000002","Unrecognized":42
+                }}]}
+                """);
+            var before = File.ReadAllBytes(path);
+            await Assert.ThrowsAsync<InvalidDataException>(_scope.Resolve<IValidationOptionsService>().Encrypt);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(path));
+        }
+
+        [TestMethod]
+        public async Task ValidationMigrationDoesNotReusePreviouslyLoadedData()
+        {
+            var path = Path.Combine(_directory, "validation.json");
+            var service = _scope.Resolve<IValidationOptionsService>();
+            File.WriteAllText(path, JsonSerializer.Serialize(
+                [new GlobalValidationPluginOptions { ValidationPluginOptions = new SelfHostingOptions() }],
+                _scope.Resolve<WacsJson>().ListGlobalValidationPluginOptions));
+            await service.Encrypt();
+            var before = File.ReadAllBytes(path);
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                await Assert.ThrowsAsync<InvalidDataException>(service.Encrypt);
+            }
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(path));
+            File.WriteAllText(path, "[");
+            await Assert.ThrowsAsync<InvalidDataException>(service.Encrypt);
+            Assert.AreEqual("[", File.ReadAllText(path));
+            File.Delete(path);
+            await service.Encrypt();
+            Assert.IsFalse(File.Exists(path));
+        }
+
+        [TestMethod]
         public async Task ValidationSettingsFileIsRestrictedOnItsNextWrite()
         {
             var path = Path.Combine(_directory, "validation.json");

@@ -220,19 +220,11 @@ namespace PKISharp.WACS
             }
 
             // Check missing orders
-            var missingOrders = previousOrders.Where(x => !orderContexts.Any(c => c.OrderCacheKey == x.Key));
-            if (missingOrders.Any())
+            var currentKeys = orderContexts.Select(c => c.OrderCacheKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var order in previousOrders.Where(x => !currentKeys.Contains(x.Key)))
             {
-                foreach (var order in missingOrders)
-                {
-                    // This order was previously included in the set
-                    // but has now disappeared, i.e. because bindings
-                    // in IIS have changed or a new CSR was placed.
-                    // We will note this in the renewal history, so that
-                    // we won't take them into account anymore in the
-                    // DueDateStaticService.
-                    result.OrderResults.Add(new OrderResult(order.Key) { Missing = true });
-                }
+                // The store cleans the cache only after persisting this transition.
+                result.OrderResults.Add(new OrderResult(order.Key) { Missing = true });
             }
 
             // Only process orders that are due. 
@@ -288,9 +280,6 @@ namespace PKISharp.WACS
             {
                 await scriptClient.RunScript(postScript, "{RenewalId}", new() { ["RenewalId"] = renewal.Id });
             }
-
-            // Handle missing order (clear cache)
-            orderProcessor.HandleMissing(renewal, missingOrders.Select(m => m.Key));
 
             // Return final result
             result.Success = runnableContexts.All(o => o.OrderResult.Success == true);

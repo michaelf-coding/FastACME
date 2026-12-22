@@ -1,6 +1,6 @@
 # DNS-01 operations and upgrade notes
 
-This document covers FastACME 2.9.0. Test each combination of plugin, account permissions, resolver and scheduled identity against a staging CA before using it for production renewals.
+This document describes the client and plugins in this checkout. Test each combination of plugin, account permissions, resolver and scheduled identity against a staging CA before using it for production renewals.
 
 ## Moving an existing renewal
 
@@ -30,16 +30,25 @@ To continue existing renewals, stop the old scheduled job and copy the old data 
 | Provider | Before the first run | Cleanup behavior |
 | --- | --- | --- |
 | acme-dns | Use a direct HTTPS endpoint without a query or fragment. Supply credentials separately. Fix legacy HTTP URLs before renewal. Redirects are refused. | Verify the registration and CNAME delegation. Protect the registration file as a credential. |
+| Aliyun and Tencent DNSPod | Allow zone listing, record creation and deletion, and reading individual records by ID (`DescribeDomainRecordInfo` or `DescribeRecord`). | The plugin verifies the returned ID, name, type and value before deleting a record it created. |
 | Amazon Route 53 | Include `route53:ListResourceRecordSets` and allow the required `CREATE` and `DELETE` actions for the challenge TXT names. Review policies that allow only UPSERT. | Changes compare the current set and preserve other values and the existing TTL. Unsupported routing policies are rejected. |
 | Azure DNS | Allow zone lookup and reading, writing and deleting challenge TXT sets. | Conditional updates preserve unrelated TXT values, metadata and TTL. Cleanup removes confirmed additions only. The plugin retries conflicts against the latest set. |
+| Bunny, Cloudflare and Linode | Allow reading every page of the zone list, reading records and editing TXT records. The most specific matching zone wins. | Cleanup rechecks the original record ID and value in the selected zone. |
 | DNS Made Easy | Allow domain lookup, record listing, creation and deletion. | The plugin adds only missing values. Before deleting a record it created, it rechecks the name, type, ID and value. Avoid editing the same ID during cleanup. |
+| DNSExit | Use a dedicated challenge name. The plugin requests an addition with overwriting disabled. | **Manual cleanup.** The [documented delete operation](https://api.dnsexit.com/dns/dns-api/) does not identify a single TXT value. |
+| DreamHost | Replace [legacy API keys](https://help.dreamhost.com/hc/en-us/articles/17950447865480-creating-and-managing-api-keys) with a current key that has full access to DNS. The plugin waits up to 15 minutes per [API task](https://developers.dreamhost.com/). | The plugin reads the original zone again and removes the exact TXT value after a confirmed addition. |
 | Google Cloud DNS | Allow reading the current TXT set, including `dns.resourceRecordSets.get`, and managing changes in the target zone. | Changes conditionally replace the exact set, preserving unrelated values. |
 | GoDaddy v3 | Use the `--godaddytoken` option with a personal access token scoped for `domains.domain:read` and `domains.dns:update`. | The plugin rechecks the returned record ID and value before deletion. Avoid concurrent edits to that same ID between the read and delete. |
 | GoDaddy legacy | Existing API key and secret deployments can add records. | The legacy API can only delete every TXT value at a name. The plugin removes the challenge record when its own value is the only one left there. Otherwise it logs a warning and the expired value must be removed manually. Avoid concurrent edits to that name during cleanup. |
+| Hetzner Cloud | Allow zone and record set reads, changes to individual records and reading zone actions. | The plugin checks its record comment and uses the add and remove actions for individual values. Leave the comment intact until cleanup. |
+| Huawei Cloud and IBM NS1 | Use a dedicated name with no existing TXT set. Allow zone listing, record set creation and reads. | **Manual cleanup.** A set ID can cover multiple values. FastACME refuses to replace an existing set or delete the whole set. |
+| Simply | Allow product and DNS record reads, creation and deletion. | Cleanup checks the returned record ID, full owner and exact TXT value, including at the zone apex. |
+
+For providers requiring manual cleanup, remove the challenge value after each validation, including a failed attempt. Leaving it in place can block the next renewal. For unattended renewals, choose a provider with automatic value-specific cleanup or delegate the challenge name to one. Avoid editing a record between the plugin's ownership check and deletion.
 
 If the provider may have accepted a write but the client never received confirmation, inspect the exact TXT name and remove only the stale challenge value after validation ends. Keep other values, including pending tokens for other orders. A cleanup error warrants a check even after an order succeeds.
 
-The Google Cloud DNS and GoDaddy plugins repeat a failed delete once after a short pause. The Route 53 plugin waits up to five minutes for a change to reach `INSYNC` and then fails the validation, after which cleanup removes the record.
+Google Cloud DNS and GoDaddy retry eligible cleanup failures once after a short pause. If Google Cloud DNS does not acknowledge a submitted change, check the TXT record manually. Repeating that delete could remove a recreated value. The Route 53 plugin allows up to five minutes for propagation polling and retains confirmed changes for cleanup after a timeout.
 
 ## Resolver policy
 
@@ -48,6 +57,11 @@ FastACME follows at most 16 CNAME links and rejects cycles. CNAME discovery asks
 - `Validation.Dns.PreValidation.RetryCount` and `RetryInterval` control the retry budget and interval in seconds.
 - `Validation.Dns.PreValidation.RequireSuccess = false` keeps checks advisory and allows submission after a warning.
 - `Validation.Dns.PreValidation.Enabled = false` skips this check entirely. The CA still performs its own validation.
+- `Validation.Dns.PropagationDelay` applies once per DNS batch, including confirmed manual DNS changes with pre-validation disabled.
+
+An interactive renewal retry refreshes cached delegation and CNAME answers. When a delegated zone has no reachable IPv4 or IPv6 name server, FastACME uses the configured recursive resolver. A failed script at a delegated destination stops preparation. Verify that destination before retrying.
+
+If one TXT value fails strict pre-validation, only its order stops. Other orders in the batch can proceed. A failed shared provider write stops the whole batch.
 
 ## Stored credentials
 

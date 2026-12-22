@@ -1,6 +1,7 @@
-﻿using System.Net;
+// Modified by the FastACME project from simple-acme.
+using System.Net.Http.Json;
 using System.Net.Http.Headers;
-using System.Text;
+using System.Text.Json;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dnsexit
 {
@@ -21,62 +22,26 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dnsexit
 
         public async Task CreateRecord(string domain, string identifier, RecordType type, string value)
         {
-           
             var postData = new
             {
                 apikey = apiKey,
                 domain,
-                add = new {
-                    type = type.ToString(),
-                    name = identifier,
-                    content = value,
-                    ttl = 600,
-                    overwrite = true
-                }
-            };
-
-            var serializedPost = Newtonsoft.Json.JsonConvert.SerializeObject(postData);
-
-            //Record successfully created
-            // Wrap our JSON inside a StringContent which then can be used by the HttpClient class
-            using var httpContent = new StringContent(serializedPost, Encoding.UTF8, "application/json");
-            using var response = await httpClient.PostAsync("", httpContent);
-            if (response.StatusCode == HttpStatusCode.OK || response.StatusCode == HttpStatusCode.NoContent)
-            {
-                _ = await response.Content.ReadAsStringAsync();
-            }
-            else
-            {
-                var content = await response.Content.ReadAsStringAsync();
-                throw new Exception(content);
-            }
-        }
-
-        public async Task DeleteRecord(string domain, string identifier, RecordType type)
-        {
-            // BaseAddress and Accept headers are configured in the constructor
-            var postData = new
-            {
-                apikey = apiKey,
-                domain,
-                delete = new
+                add = new
                 {
                     type = type.ToString(),
                     name = identifier,
+                    content = value,
+                    ttl = 0,
+                    overwrite = false
                 }
             };
 
-            var serializedObject = Newtonsoft.Json.JsonConvert.SerializeObject(postData);
-            using var httpContent = new StringContent(serializedObject, Encoding.UTF8, "application/json");
-            using var response = await httpClient.PostAsync("", httpContent);
-            if (response.StatusCode == HttpStatusCode.OK || response.StatusCode == HttpStatusCode.NoContent)
+            using var response = await httpClient.PostAsJsonAsync("", postData);
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+            if (result.GetProperty("code").GetInt32() != 0)
             {
-                _ = await response.Content.ReadAsStringAsync();
-            }
-            else
-            {
-                var content = await response.Content.ReadAsStringAsync();
-                throw new Exception(content);
+                throw new InvalidOperationException("DNSExit did not confirm the TXT addition.");
             }
         }
     }

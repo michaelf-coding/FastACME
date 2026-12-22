@@ -181,11 +181,11 @@ namespace PKISharp.WACS.Clients
         /// </summary>
         /// <param name="sftpPathWithHost">full path as string</param>
         /// <param name="content">content as string</param>
-        public void Upload(string sftpPathWithHost, string content)
+        public bool Upload(string sftpPathWithHost, string content, Action<string> folderCreated, bool createOnly = false)
         {
             // Directory has to exist
             var uri = CreateUri(sftpPathWithHost);
-            EnsureDirectories(uri);
+            EnsureDirectories(uri, folderCreated);
 
             // Start upload process
             var stream = new MemoryStream();
@@ -196,28 +196,30 @@ namespace PKISharp.WACS.Clients
             stream.Position = 0;
 
             // Setup connection
-            var client = Connect(uri);
+            using var client = Connect(uri);
+            if (createOnly && client.Exists(uri.AbsolutePath))
+            {
+                return false;
+            }
 
             // Copy data onto sftp
-            client.UploadFile(stream, uri.AbsolutePath);
+            client.UploadFile(stream, uri.AbsolutePath, !createOnly);
 
-            // Log for debugging
-            var statusDescription = client.Exists(uri.AbsolutePath) ? "Completed" : "Failed";
-            log.Verbose("Upload {sftpPath} status {StatusDescription}", sftpPathWithHost, statusDescription);
-
-            // Close connection
-            client.Disconnect();
-            client.Dispose();
+            if (!client.Exists(uri.AbsolutePath))
+            {
+                throw new IOException($"Could not confirm SFTP upload of {sftpPathWithHost}.");
+            }
+            log.Verbose("Upload {sftpPath} completed", sftpPathWithHost);
+            return true;
         }
 
         /// <summary>
         /// Ensures that the directory exists, if not, it will be created
         /// </summary>
-        /// <param name="sftpPathWithHost">full path as string</param>
-        private void EnsureDirectories(Uri uri)
+        private void EnsureDirectories(Uri uri, Action<string> folderCreated)
         {
             // Setup connection
-            var client = Connect(uri);
+            using var client = Connect(uri);
 
             // Get Directories
             var directories = uri.AbsolutePath.Split('/');
@@ -239,6 +241,7 @@ namespace PKISharp.WACS.Clients
                     {
                         // Create directory, to ensure it exists
                         client.CreateDirectory(directories[i]);
+                        folderCreated(new Uri(uri, string.Join('/', directories, 0, i + 1)).AbsoluteUri);
 
                         // Log for debugging
                         var statusDescription = client.Exists(directories[i]) ? "Exists" : "Does not exist";
@@ -248,39 +251,16 @@ namespace PKISharp.WACS.Clients
                     client.ChangeDirectory(directories[i]);
                 }
             }
-
-            // Close connection
-            client.Disconnect();
-            client.Dispose();
         }
 
         /// <summary>
-        /// Get a list of files from a path.
+        /// All entries other than the directory itself and its parent prevent removal.
         /// </summary>
-        /// <param name="sftpPathWithHost">SFTP Path</param>
-        /// <returns>Strings separated by comma (e.g. "File.txt, File2.txt").</returns>
-        public string GetFiles(string sftpPathWithHost)
+        public bool IsEmpty(string sftpPathWithHost)
         {
-            // Setup connection
             var uri = CreateUri(sftpPathWithHost);
-            var client = Connect(uri);
-
-            // Get file list
-            client.ChangeDirectory(uri.AbsolutePath);
-            var fileList = client.ListDirectory(client.WorkingDirectory).Where(it => it.IsRegularFile).Select(it => it.FullName);
-
-            // Close connection
-            client.Disconnect();
-            client.Dispose();
-
-            // Create appropriate return value
-            var returnValue = string.Join(", ", fileList).Trim();
-
-            // Log for debugging
-            log.Verbose("Files in path {sftpPath}: {@returnValue}", sftpPathWithHost, returnValue);
-
-            // Return necessary values
-            return returnValue;
+            using var client = Connect(uri);
+            return !client.ListDirectory(uri.AbsolutePath).Any(entry => entry.Name is not "." and not "..");
         }
 
         /// <summary>

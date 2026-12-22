@@ -105,7 +105,6 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
             using var regular = await proxy.GetHttpClient();
             using var insecure = await proxy.GetHttpClient(false);
             using var sensitive = await proxy.GetSensitiveHttpClient();
-            Assert.AreEqual(Limit, PKISharp.WACS.Services.ProxyService.MaxResponseContentBufferSize);
             Assert.AreEqual(Limit, regular.MaxResponseContentBufferSize);
             Assert.AreEqual(Limit, insecure.MaxResponseContentBufferSize);
             Assert.AreEqual(Limit, sensitive.MaxResponseContentBufferSize);

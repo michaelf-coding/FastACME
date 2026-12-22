@@ -15,12 +15,17 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Published plugins share the same dependency directory. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <!-- The SDK still requests YamlDotNet 13.3.1. Keep the patched dependency explicit. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="HuaweiCloud.SDK.Dns" Version="3.1.216" />
     <!-- This DLL is also shipped by both Azure plugins. -->
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.10" />
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="wacs.test" />
     <ProjectReference Include="..\main.lib\wacs.lib.csproj" />
   </ItemGroup>
 

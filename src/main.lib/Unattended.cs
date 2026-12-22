@@ -33,7 +33,7 @@ namespace PKISharp.WACS
             await input.WritePagedList(
                  renewals.Select(x => Choice.Create<Renewal?>(x,
                     description: x.ToString(dueDate, input),
-                    color: x.History.LastOrDefault()?.Success != false ?
+                    color: !x.LastRenewalFailed ?
                             dueDate.IsDue(x) ?
                                 ConsoleColor.DarkYellow :
                                 ConsoleColor.Green :

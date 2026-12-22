@@ -4,7 +4,6 @@ using Org.BouncyCastle.X509;
 using PKISharp.WACS.Context;
 using PKISharp.WACS.DomainObjects;
 using System;
-using System.Linq;
 
 namespace PKISharp.WACS.Services
 {
@@ -33,16 +32,20 @@ namespace PKISharp.WACS.Services
             logService.Verbose("{name}: previous thumbprint {thumbprint}", order.OrderFriendlyName, previous.Thumbprint);
             logService.Verbose("{name}: previous expires {thumbprint}", order.OrderFriendlyName, input.FormatDate(previousCert.NotAfter));
 
-            // An interrupted installation can retry with its new leaf. A sibling's
-            // successful deployment does not establish success for this order.
-            var installed = order.Renewal.History.Any(h => h.OrderResults.Any(o =>
-                o.Success == true &&
-                (h.OrderResultsJson == null || string.Equals(o.Name, order.OrderCacheKey, StringComparison.OrdinalIgnoreCase)) &&
-                string.Equals(o.Thumbprint, previous.Thumbprint, StringComparison.OrdinalIgnoreCase)));
+            if (DeploymentHistory.WasRevoked(order.Renewal.History, previous.Thumbprint))
+            {
+                order.ReplaceCertificate = true;
+                return true;
+            }
+
+            // A cached leaf may be a pending retry, or match a target that has
+            // returned since another leaf was deployed. Installation is required
+            // in either case, independently of whether the leaf needs replacing.
+            var current = DeploymentHistory.Current(order.Renewal.History, order.OrderCacheKey);
+            var installed = string.Equals(current, previous.Thumbprint, StringComparison.OrdinalIgnoreCase);
             if (!installed)
             {
-                logService.Verbose("{name}: no historic success found", order.OrderFriendlyName);
-                return true;
+                logService.Verbose("{name}: cached certificate is not the current deployment", order.OrderFriendlyName);
             }
 
             var range = ComputeDueDate(previousCert, order.RenewalInfo);
@@ -61,7 +64,7 @@ namespace PKISharp.WACS.Services
 
             // Keep the result of the single randomized scheduling decision for both caches.
             order.ReplaceCertificate = ShouldRunCommon(range, order.OrderFriendlyName);
-            return order.ReplaceCertificate;
+            return !installed || order.ReplaceCertificate;
         }
 
         /// <summary>

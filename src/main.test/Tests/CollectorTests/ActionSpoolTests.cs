@@ -19,6 +19,7 @@ namespace PKISharp.WACS.UnitTests.Tests.CollectorTests;
 public sealed class ActionSpoolTests
 {
     private static readonly string ClientId = Base64Url.EncodeToString(new byte[16]);
+    private static readonly string SecondClient = Base64Url.EncodeToString(Convert.FromHexString("000102030405060708090a0b0c0d0e0f"));
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
     private readonly ECDsa _management = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private readonly List<ManagedActionRequest> _requests = [];
@@ -49,11 +50,12 @@ public sealed class ActionSpoolTests
     private void Pin(params string[] capabilities) =>
         NewSpool().SavePin(new ActionPin(PinnedKey, capabilities.Length == 0 ? [ManagementState.Renew] : capabilities, ClientId));
 
-    private SignedCommand Renew(ulong sequence, string renewalId = "renewal-1", ECDsa? key = null)
+    private SignedCommand Renew(ulong sequence, string renewalId = "renewal-1", ECDsa? key = null,
+        string? clientId = null)
     {
         var now = DateTimeOffset.UtcNow;
         var payload = Encoding.UTF8.GetBytes(
-            $"{{\"v\":1,\"clientId\":\"{ClientId}\",\"sequence\":{sequence}," +
+            $"{{\"v\":1,\"clientId\":\"{clientId ?? ClientId}\",\"sequence\":{sequence}," +
             $"\"issuedAt\":\"{now.AddMinutes(-1):yyyy-MM-ddTHH:mm:ssZ}\"," +
             $"\"expiresAt\":\"{now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}\"," +
             $"\"action\":\"renew\",\"renewalId\":\"{renewalId}\",\"force\":false}}");
@@ -171,6 +173,61 @@ public sealed class ActionSpoolTests
         Assert.AreEqual("busy", (await ExchangeAsync(Renew(8, "renewal-3"))).Reason);
         _outcome = new(CommandResult.Applied, "renewed");
         Assert.AreEqual("renewed", (await ExchangeAsync(Renew(9, "renewal-3"))).Reason);
+    }
+
+    [TestMethod]
+    public async Task NewClientStartsAtOneButKeepsHostAttemptLimits()
+    {
+        Pin();
+        Assert.AreEqual("renewed", (await ExchangeAsync(Renew(5))).Reason);
+        NewSpool().SavePin(null);
+        Pin();
+        Assert.AreEqual("unavailable", (await ExchangeAsync(Renew(5, "renewal-2"))).Reason);
+
+        // Setup clears consent. The next opt-in uses the same collector and a new client ID.
+        NewSpool().SavePin(null);
+        NewSpool().SavePin(new(PinnedKey, [ManagementState.Renew], SecondClient));
+        Assert.AreEqual("renewed", (await ExchangeAsync(Renew(1, "renewal-2", clientId: SecondClient))).Reason);
+        Assert.AreEqual("unavailable", (await ExchangeAsync(Renew(1, "renewal-3", clientId: SecondClient))).Reason);
+        Assert.AreEqual("rate-limited", (await ExchangeAsync(Renew(2, clientId: SecondClient))).Reason);
+        Assert.AreEqual(2, _requests.Count);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task LegacySequenceStaysWithThePreviousPin(bool clearPinFirst)
+    {
+        Pin();
+        Assert.AreEqual("renewed", (await ExchangeAsync(Renew(5))).Reason);
+        // Previous releases recorded only the fingerprint and sequence.
+        File.WriteAllText(Path.Combine(StateFolder, "state.json"),
+            $$"""{"sequenceKey":"{{ManagementKey.Fingerprint(PinnedKey)}}","lastSequence":5}""");
+        Assert.AreEqual("unavailable", (await ExchangeAsync(Renew(4, "renewal-2"))).Reason);
+        if (clearPinFirst)
+        {
+            NewSpool().SavePin(null);
+        }
+        NewSpool().SavePin(new(PinnedKey, [ManagementState.Renew], SecondClient));
+        Assert.AreEqual("renewed", (await ExchangeAsync(Renew(1, "renewal-2", clientId: SecondClient))).Reason);
+        Assert.AreEqual(2, _requests.Count);
+    }
+
+    [TestMethod]
+    public async Task UnreadableHistoryDoesNotPreventRevocationOrResetALegacyCounter()
+    {
+        Pin();
+        Assert.AreEqual("renewed", (await ExchangeAsync(Renew(5))).Reason);
+        var path = Path.Combine(StateFolder, "state.json");
+        File.WriteAllText(path, "{");
+        NewSpool().SavePin(null);
+        Assert.IsFalse(File.Exists(PinPath));
+        Pin();
+        Assert.AreEqual("unavailable", (await ExchangeAsync(Renew(6, "renewal-2"))).Reason);
+        File.WriteAllText(path, $$"""{"sequenceKey":"{{ManagementKey.Fingerprint(PinnedKey)}}","lastSequence":5}""");
+        Assert.AreEqual("unavailable", (await ExchangeAsync(Renew(5, "renewal-2"))).Reason);
+        Assert.AreEqual("renewed", (await ExchangeAsync(Renew(6, "renewal-2"))).Reason);
+        Assert.AreEqual(2, _requests.Count);
     }
 
     [TestMethod]

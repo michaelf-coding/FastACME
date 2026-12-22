@@ -1,3 +1,4 @@
+// Modified by the FastACME project from simple-acme.
 using System.Text.Json.Serialization;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns.Internal.Models.Dto;
@@ -17,8 +18,8 @@ internal sealed class PaginationMetadata
     public int? NextPage { get; init; }
 
     [JsonPropertyName("last_page")]
-    public int LastPage { get; init; }
+    public int? LastPage { get; init; }
 
     [JsonPropertyName("total_entries")]
-    public int TotalEntries { get; init; }
+    public int? TotalEntries { get; init; }
 }

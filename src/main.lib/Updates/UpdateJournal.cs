@@ -13,7 +13,9 @@ internal sealed record UpdatedFile(string Path, string? Backup);
 /// <param name="Running">Names of the services that were running.</param>
 /// <param name="Units">Path and text of each systemd unit file.</param>
 /// <param name="Installed">False when no service runs this installation.</param>
-internal sealed record ServiceSnapshot(IReadOnlyList<string> Running, IReadOnlyDictionary<string, string> Units, bool Installed = true)
+/// <param name="Enabled">Independently enabled systemd units, when applicable.</param>
+internal sealed record ServiceSnapshot(IReadOnlyList<string> Running, IReadOnlyDictionary<string, string> Units,
+    bool Installed = true, IReadOnlyList<string>? Enabled = null)
 {
     internal static ServiceSnapshot None { get; } = new([], new Dictionary<string, string>(), false);
 }
@@ -30,8 +32,15 @@ internal sealed record UpdateJournal
     /// <summary>False when the previous version cannot read data written by the new version.</summary>
     public required bool RollbackSafe { get; init; }
 
-    /// <summary>Folder that holds the backup and the lock of the updater.</summary>
+    /// <summary>Per-installation folder that holds the backup.</summary>
     public required string Folder { get; init; }
+    public required string ProgramFolder { get; init; }
+    public required string PluginFolder { get; init; }
+    public required Uri BaseUri { get; init; }
+    public required Guid Transaction { get; init; }
+
+    /// <summary>Written before the replacement reporter can change data formats.</summary>
+    public required bool StartingServices { get; init; }
     public required IReadOnlyList<UpdatedFile> Files { get; init; }
     public required ServiceSnapshot Services { get; init; }
 }

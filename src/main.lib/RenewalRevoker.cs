@@ -30,30 +30,44 @@ namespace PKISharp.WACS
             var clearOrders = false;
             foreach (var renewal in renewals)
             {
+                var result = new RenewResult
+                {
+                    Operation = RenewalOperation.Revocation,
+                    OrderResults = []
+                };
                 try
                 {
                     log.Warning($"Revoke renewal {renewal.LastFriendlyName}");
-                    var orders = dueDate.CurrentOrders(renewal);
-                    Task<AcmeClient>? accountClient = null;
-                    var result = new RenewResult()
+                    var orders = dueDate.CurrentOrders(renewal).Where(x => !x.Revoked).ToList();
+                    if (orders.Count == 0)
                     {
-                        OrderResults = []
-                    };
-                    foreach (var order in orders.Where(x => !x.Revoked))
+                        continue;
+                    }
+                    await renewalStore.EnsureCanSave(renewal);
+                    Task<AcmeClient>? accountClient = null;
+                    var submitted = false;
+                    foreach (var order in orders)
                     {
                         try
                         {
+                            var deployed = DeploymentHistory.Current(renewal.History, order.Key)
+                                ?? throw new InvalidOperationException("Cannot identify the last successfully deployed certificate.");
                             var cache = cacheService.PreviousInfo(renewal, order.Key)
-                                ?? throw new InvalidOperationException("Certificate not found in cache.");
+                                ?? throw new InvalidOperationException($"Deployed certificate {deployed} was not found in the cache.");
+                            if (!deployed.Equals(cache.Thumbprint, StringComparison.OrdinalIgnoreCase))
+                            {
+                                throw new InvalidOperationException(
+                                    $"Cached certificate {cache.Thumbprint} differs from the last successful deployment {deployed}. Verify the installed certificate before retrying.");
+                            }
                             accountClient ??= clientManager.GetClient(RunLevel.Unattended, renewal.Account);
                             var client = await accountClient;
                             var certificate = cache.Leaf.GetEncoded();
-                            clearOrders = true;
+                            submitted = clearOrders = true;
                             if (!await client.RevokeCertificate(certificate))
                             {
                                 throw new InvalidOperationException("The server did not confirm revocation.");
                             }
-                            result.OrderResults.Add(new OrderResult(order.Key) { Revoked = true });
+                            result.OrderResults.Add(new OrderResult(order.Key) { Revoked = true, Thumbprint = cache.Thumbprint });
                         }
                         catch (Exception ex)
                         {
@@ -63,17 +77,24 @@ namespace PKISharp.WACS
                         }
                     }
 
-                    if (result.OrderResults.Count == 0)
+                    if (submitted)
                     {
-                        continue;
+                        // Failure to rotate a key must not discard a confirmed revocation.
+                        try { cacheService.Revoke(renewal); }
+                        catch (Exception ex) { exceptionHandler.HandleException(ex, $"Error clearing keys for renewal {renewal.Id}"); }
                     }
-                    // Make sure private keys are not reused after this
-                    cacheService.Revoke(renewal);
                     await renewalStore.Save(renewal, result);
                 }
                 catch (Exception ex)
                 {
                     exceptionHandler.HandleException(ex);
+                    foreach (var order in result.OrderResults.Where(o => o.Revoked == true))
+                    {
+                        log.Error("The authority confirmed revocation of {thumbprint} for renewal {id}, order {order}. Reconcile the local history before retrying.",
+                            order.Thumbprint, renewal.Id, order.Name);
+                    }
+                    // A failed save invalidates the store snapshot and every pending selection.
+                    break;
                 }
             }
 

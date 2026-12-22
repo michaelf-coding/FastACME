@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -54,64 +55,69 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         public async Task Encrypt()
         {
-            await Load();
-            await Save();
+            // Never migrate an earlier cached copy, or treat an empty file as
+            // a request to delete all settings.
+            await Load(forMigration: true);
+            if (_data.Options is { Count: > 0 })
+            {
+                await Save();
+            }
         }
 
-        /// <summary>
-        /// Save to disk
-        /// </summary>
-        /// <returns></returns>
         private async Task Save()
         {
+            if (!_loaded || _data.Options?.Any(o => o.ValidationPluginOptions == null) == true)
+            {
+                throw new InvalidDataException($"Cannot update {Store.FullName}. Check the file and install any missing validation plugins.");
+            }
             if (_data.Options == null || _data.Options.Count == 0)
             {
-                if (Store.Exists)
-                {
-                    Store.Delete();
-                }
+                Store.Delete();
                 return;
             }
             var rawJson = JsonSerializer.Serialize(_data, wacsJson.GlobalValidationPluginOptionsCollection);
-            if (!string.IsNullOrWhiteSpace(rawJson))
-            {
-                await Store.SafeWrite(rawJson, ownerOnly: true);
-            }
+            await Store.SafeWrite(rawJson, ownerOnly: true);
         }
 
-        /// <summary>
-        /// Load from disk
-        /// </summary>
-        /// <returns></returns>
-        private async Task Load()
+        private async Task Load(bool forMigration = false)
         {
-            if (!Store.Exists)
-            {
-                return;
-            }
+            _loaded = false;
+            _data = new();
             try
             {
-                var rawJson = await File.ReadAllTextAsync(Store.FullName);
-                var data = default(GlobalValidationPluginOptionsCollection);
-                if (rawJson.StartsWith('['))
+                string rawJson;
+                try
                 {
-                    // Backwards compatible format with a list
-                    var list = JsonSerializer.Deserialize(rawJson, wacsJson.ListGlobalValidationPluginOptions) ?? throw new Exception("invalid data");
-                    data = new GlobalValidationPluginOptionsCollection() { Options = list };
+                    rawJson = await File.ReadAllTextAsync(Store.FullName, new UTF8Encoding(false, throwOnInvalidBytes: true));
                 }
-                else
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
                 {
-                    // Modern format with schema
-                    data = JsonSerializer.Deserialize(rawJson, wacsJson.GlobalValidationPluginOptionsCollection) ?? throw new Exception("invalid data");
-                }
-                if (data != null)
-                {
-                    _data = data;
                     _loaded = true;
+                    return;
                 }
+
+                using var document = JsonDocument.Parse(rawJson);
+                var root = document.RootElement;
+                GlobalValidationPluginOptionsCollection? ReadOptions() => root.ValueKind switch
+                {
+                    JsonValueKind.Array => new() { Options = root.Deserialize(wacsJson.ListGlobalValidationPluginOptions) },
+                    JsonValueKind.Object => root.Deserialize(wacsJson.GlobalValidationPluginOptionsCollection),
+                    _ => null
+                };
+                var data = forMigration ? ProtectedStringConverter.ReadForMigration(ReadOptions) : ReadOptions();
+                if (data?.Options == null || data.Options.Any(o => o == null))
+                {
+                    throw new JsonException("Expected a list of global validation settings.");
+                }
+                _data = data;
+                _loaded = true;
             }
             catch (Exception ex)
             {
+                if (forMigration)
+                {
+                    throw new InvalidDataException($"Unable to migrate global validation options from {Store.FullName}", ex);
+                }
                 log.Error(ex, "Unable to read global validation options from {path}", Store.FullName);
             }
         }

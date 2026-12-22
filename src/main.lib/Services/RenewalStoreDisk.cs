@@ -155,6 +155,13 @@ namespace PKISharp.WACS.Services
             return _renewalsCache;
         }
 
+        public async Task EnsureCanWrite(Renewal renewal)
+        {
+            // Write will repeat the checks after the authority responds.
+            var file = await Destination(renewal, RenewalFiles()[renewal.Id].SingleOrDefault());
+            file.EnsureWriteAvailable();
+        }
+
         /// <summary>
         /// Save only the files read for this snapshot. A new renewal starts at the root.
         /// </summary>

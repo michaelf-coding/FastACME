@@ -1,10 +1,10 @@
-﻿using PKISharp.WACS.Clients.IIS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.IIS;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -182,29 +182,25 @@ namespace PKISharp.WACS.Plugins.StorePlugins
         }
 
         /// <summary>
-        /// Delete certificate from the store, but only if it is not 
-        /// still active in IIS for some reason
+        /// Remove a certificate only after checking all configured IIS bindings.
         /// </summary>
         /// <param name="input"></param>
         /// <returns></returns>
         public Task Delete(ICertificateInfo input, IFriendlyNameInfo friendlyNameInfo)
         {
-            // Test if the user manually added the certificate to IIS
-            if (_iisClient.HasWebSites)
+            if (IsBoundInIIS(_iisClient, input.Thumbprint, _storeName))
             {
-                var hash = input.GetHash();
-                if (_iisClient.Sites.Any(site =>
-                    site.Bindings.Any(binding =>
-                    StructuralComparisons.StructuralEqualityComparer.Equals(binding.CertificateHash, hash) &&
-                    Equals(binding.CertificateStoreName, _storeName))))
-                {
-                    _log.Error("The previous certificate was detected in IIS. Configure the IIS installation step to auto-update bindings.");
-                    return Task.CompletedTask;
-                }
+                _log.Warning("Keeping the previous certificate because IIS still references it. Check HTTPS and FTP settings, including stopped sites.");
+                return Task.CompletedTask;
             }
             _storeClient.UninstallCertificate(input.Thumbprint);
             return Task.CompletedTask;
         }
+
+        internal static bool IsBoundInIIS(IIISClient client, string thumbprint, string store) =>
+            client.GetConfiguredCertificates().Any(binding =>
+                string.Equals(binding.Thumbprint, thumbprint, StringComparison.OrdinalIgnoreCase) &&
+                (string.IsNullOrWhiteSpace(binding.Store) || string.Equals(binding.Store, store, StringComparison.OrdinalIgnoreCase)));
 
         #region IDisposable
 

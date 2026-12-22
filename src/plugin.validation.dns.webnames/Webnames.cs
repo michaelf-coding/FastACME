@@ -1,10 +1,10 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
 using PKISharp.WACS.Services;
 using System;
-using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -55,6 +55,8 @@ internal class Webnames(
     SecretServiceManager ssm,
     DomainParseService domainParser) : DnsValidation<Webnames, WebnamesClient>(dnsClient, log, settings, proxy)
 {
+    protected override bool RetryAtParent => false;
+
     /// <summary>
     /// Create a new instance of your DNS accessor
     /// </summary>
@@ -103,21 +105,8 @@ internal class Webnames(
     /// </summary>
     public override async Task DeleteRecord(DnsValidationRecord record)
     {
-        try
-        {
-            var zone = domainParser.GetRegisterableDomain(record.Authority.Domain);
-            if (zone == null)
-            {
-                _log.Warning("Unable to find zone for {challengeDomain}", record.Authority.Domain);
-                return;
-            }
-
-            var client = await GetClient();
-            await client.DeleteTxtRecord(zone, record.Authority.Domain, record.Value);
-        }
-        catch (Exception ex)
-        {
-            _log.Warning(ex, $"Unable to delete record");
-        }
+        var zone = domainParser.GetRegisterableDomain(record.Authority.Domain);
+        var client = await GetClient();
+        await client.DeleteTxtRecord(zone, record.Authority.Domain, record.Value);
     }
 }

@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.Clients.DNS;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
@@ -24,6 +25,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         SecretServiceManager ssm,
         DreamhostOptions options) : DnsValidation<DreamhostDnsValidation, DnsManagementClient>(dnsClient, logService, settings, proxy)
     {
+        protected override bool RetryAtParent => false;
+
         protected override async Task<DnsManagementClient> CreateClient(HttpClient httpClient)
         {
             return new(await ssm.EvaluateSecret(options.ApiKey) ?? "", _log, httpClient);
@@ -46,15 +49,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            try
-            {
-                var client = await GetClient();
-                await client.DeleteRecord(record.Authority.Domain, RecordType.TXT, record.Value);
-            }
-            catch (Exception ex)
-            {
-                _log.Warning(ex, $"Unable to delete record from Dreamhost");
-            }
+            var client = await GetClient();
+            await client.DeleteRecord(record.Authority.Domain, RecordType.TXT, record.Value);
         }
     }
 }

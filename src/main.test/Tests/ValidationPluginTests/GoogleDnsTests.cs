@@ -24,7 +24,20 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         private static CloudDns.DnsValidationRecord Record(string value) =>
             new(null!, new DnsLookupResult(Owner.ToUpperInvariant(), []), value);
 
-        private sealed class Plugin(Provider provider) : CloudDns(null!, new LogService(), new ProxyService(), null!,
+        private static readonly MockSettingsService Settings = new(new Configuration.Settings.Settings
+        {
+            Validation = new()
+            {
+                Dns = new()
+                {
+                    Servers = ["192.0.2.1"], TryAuthoritativeServers = false,
+                    Substitution = new() { Enabled = false }, PreValidation = new() { Enabled = false }
+                }
+            }
+        });
+
+        private sealed class Plugin(Provider provider) : CloudDns(new LookupClientProvider(null!, new LogService(), Settings),
+            new LogService(), new ProxyService(), Settings,
             new CloudDnsOptions { ProjectId = "test" })
         {
             protected override Task<CloudDnsService> CreateClient(HttpClient httpClient) =>
@@ -224,6 +237,31 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             await plugin.DeleteRecord(record);
             Assert.AreEqual("\"other\"", provider.Current!.Rrdatas.Single());
             Assert.AreEqual(1200, provider.Current.Ttl);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task UnconfirmedCleanupRemainsVisibleWithoutReplayingTheChange(bool rejectFirst)
+        {
+            using var provider = new Provider();
+            using var plugin = new Plugin(provider) { DeleteRetryDelay = TimeSpan.Zero };
+            using var scope = DnsValidationTests.CreateContext(plugin, new AcmeOptions(), false, out var context);
+            context.ChallengeDetails = new ACMESharp.Authorizations.Dns01ChallengeValidationDetails
+            {
+                DnsRecordName = Owner, DnsRecordValue = "mine"
+            };
+            Assert.IsTrue(await plugin.PrepareChallenge(context));
+            await plugin.Commit();
+            provider.OmitAcknowledgment = true;
+            provider.BeforeChange = () => provider.Reject = rejectFirst && provider.Attempts == 2;
+            var error = await Assert.ThrowsExactlyAsync<AggregateException>(plugin.CleanUp);
+            Assert.IsInstanceOfType<CloudDnsService.UnconfirmedChangeException>(error.InnerExceptions.Single());
+            Assert.Contains(Owner, error.Message);
+            provider.Current = Set(600, "\"mine\"");
+            await plugin.CleanUp();
+            Assert.AreEqual(rejectFirst ? 3 : 2, provider.Attempts);
+            Assert.AreEqual("\"mine\"", provider.Current.Rrdatas.Single());
         }
 
         [TestMethod]
