@@ -19,13 +19,13 @@ namespace PKISharp.WACS.Host
         /// Load the settings, plugins and renewals, and print what was found.
         /// Nothing is renewed and no message is sent.
         /// </summary>
-        internal static async Task<int> RunAsync()
+        internal static async Task<int> RunAsync(string[] settingsArguments)
         {
             var result = Console.Out;
             Console.SetOut(TextWriter.Null);
             try
             {
-                using var container = Autofac.Container([], false, false);
+                using var container = Autofac.Container(settingsArguments, false, false);
                 if (!container.Resolve<ISettings>().Valid || !container.Resolve<ArgumentsParser>().Validate())
                 {
                     return 1;
@@ -41,41 +41,41 @@ namespace PKISharp.WACS.Host
             }
         }
 
-        /// <summary>
-        /// Returns the restored executable when an update was interrupted, otherwise null.
-        /// A limited user cannot restore files and continues with the current ones.
-        /// </summary>
-        internal static async Task<string?> RecoverAsync()
+        /// <summary>Only a privileged standalone process can complete an interrupted update.</summary>
+        internal static async Task<RecoveryResult> RecoverAsync()
         {
             if (!Environment.IsPrivilegedProcess || VersionService.DotNetTool)
             {
-                return null;
+                return RecoveryResult.None;
             }
-            var executable = VersionService.ExePath;
+            var folder = VersionService.ResourcePath;
+            if (!UpdateInstaller.Pending(folder))
+            {
+                UpdateInstaller.DeleteReplacedFiles(folder);
+                return RecoveryResult.None;
+            }
+            UpdateHost.LoadLibraries();
+            ILifetimeScope? container = null;
             try
             {
-                UpdateInstaller.DeleteReplacedFiles(VersionService.ResourcePath);
-                if (!File.Exists(Path.Combine(VersionService.ResourcePath, UpdateInstaller.JournalFile)))
+                return await UpdateInstaller.Recover(folder, journal =>
                 {
-                    return null;
-                }
-                UpdateHost.LoadLibraries();
-                using var container = Autofac.Container([], false, false);
-                return await UpdateService.Recover(container.Resolve<ILogService>()) ? executable : null;
+                    container = Autofac.Container(["--baseuri", journal.BaseUri.AbsoluteUri], false, false);
+                    return UpdateService.RecoveryInstaller(container.Resolve<ISettings>(), container.Resolve<ILogService>());
+                });
             }
-            catch (Exception ex)
+            finally
             {
-                Console.Error.WriteLine($" An interrupted update could not be undone: {ex.Message}");
-                return null;
+                container?.Dispose();
             }
         }
 
         /// <summary>
-        /// Run the restored version with the same arguments and return its exit code
+        /// Run the recovered version with the same arguments and return its exit code
         /// </summary>
         internal static async Task<int> RestartAsync(string executable, string[] args)
         {
-            Console.WriteLine(" An interrupted update was undone and the previous version was restored.");
+            Console.WriteLine(" An interrupted update was recovered. Restarting FastACME.");
             using var process = Process.Start(new ProcessStartInfo(executable, args) { UseShellExecute = false });
             if (process == null)
             {

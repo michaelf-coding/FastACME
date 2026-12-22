@@ -106,7 +106,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             Assert.AreEqual(0, fixture.Handler.RequestCount);
         }
 
-        private static IContainer CreateContext(IValidationPlugin plugin, AcmeOptions options,
+        internal static IContainer CreateContext(IValidationPlugin plugin, AcmeOptions options,
             bool wildcard, out ValidationContext context)
         {
             var auth = new AcmeAuthorization
@@ -186,7 +186,8 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             Assert.IsTrue(await provider.PrepareChallenge(context));
             if (stop)
             {
-                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.Commit());
+                var error = await Assert.ThrowsExactlyAsync<DnsPreValidationException>(provider.Commit);
+                Assert.AreSame(context, error.Failures.Single().Context);
             }
             else
             {
@@ -295,6 +296,35 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             var script = new PKISharp.WACS.Plugins.ValidationPlugins.Any.Script(options, new Resolver(_ => null),
                 log, new PKISharp.WACS.Clients.ScriptClient(log, Settings), null!, null!, null!, Settings);
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => script.Delete("example.com", "test.example.com", "value"));
+        }
+
+        [TestMethod]
+        public async Task DelegatedScriptFailureIsNotRetriedAtTheAlias()
+        {
+            var settings = new MockSettingsService(new Settings
+            {
+                Acme = new AcmeSettings { PublicSuffixListUri = "" },
+                Validation = new ValidationSettings { Dns = new DnsSettings { TryAuthoritativeServers = false } }
+            });
+            var log = new LogService();
+            var parser = new Services.DomainParseService(log, null!, settings);
+            await parser.Initialize();
+            const string delegated = "challenge.example.net";
+            var resolver = new Resolver(name => name == "_acme-challenge.example.com" ? delegated : null);
+            var names = new List<string>();
+            var plugin = new Plugins.ValidationPlugins.Any.Script(new() { Script = "fixture" },
+                resolver, log, null!, null!, parser, null!, settings)
+            {
+                ExecuteScript = (_, _, values, _) =>
+                {
+                    names.Add(values["RecordName"]!);
+                    return Task.FromResult(new Clients.ScriptResult { Success = names.Count > 1 });
+                }
+            };
+            using var scope = CreateContext(plugin, new AcmeOptions(), false, out var context);
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => plugin.PrepareChallenge(context));
+            await plugin.CleanUp();
+            CollectionAssert.AreEqual(new[] { delegated }, names);
         }
 
         [TestMethod]

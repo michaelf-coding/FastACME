@@ -33,6 +33,22 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
 
         protected override async Task<bool> IsEmpty(string path) => !(await _ftpClient.GetFiles(path)).Any();
 
-        protected override Task WriteFile(string path, string content) => _ftpClient.Upload(path, content);
+        protected override async Task WriteFile(string path, string content)
+        {
+            if (_settings.Validation.Http.CleanupFolders)
+            {
+                foreach (var folder in ChallengeFolders)
+                {
+                    if (!CreatedFolder(folder) && await _ftpClient.CreateFolder(folder))
+                    {
+                        RecordCreatedFolder(folder);
+                    }
+                }
+            }
+            await _ftpClient.Upload(path, content);
+        }
+
+        protected override Task<bool> TryCreateWebConfig(string path, string content) =>
+            _ftpClient.Upload(path, content, createOnly: true);
     }
 }

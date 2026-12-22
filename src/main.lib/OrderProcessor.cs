@@ -46,13 +46,13 @@ namespace PKISharp.WACS
                 // sub order regardless of the fact that it may have another
                 // shape (e.g. different SAN names or common name etc.). This
                 // means we cannot use the cache key for it.
-                order.PreviousCertificate = cacheService.PreviousInfo(order.Renewal, order.OrderCacheKey);
+                order.PreviousCertificate = cacheService.PreviousForInstallation(order.Renewal, order.OrderCacheKey);
                 if (order.PreviousCertificate != null)
                 {
                     log.Debug("Previous certificate found at {fi}", order.PreviousCertificate.CacheFile.FullName);
                 }
 
-                var orderInfo = orderInfos.Where(x => x.Key == order.OrderCacheKey).FirstOrDefault();
+                var orderInfo = orderInfos.FirstOrDefault(x => string.Equals(x.Key, order.OrderCacheKey, StringComparison.OrdinalIgnoreCase));
                 if (orderInfo != null)
                 {
                     if (orderInfo.Revoked)
@@ -519,17 +519,5 @@ namespace PKISharp.WACS
             return context.OrderResult.Success != false;
         }
 
-        /// <summary>
-        /// Handle missing orders
-        /// </summary>
-        /// <param name="missingOrders"></param>
-        /// <returns></returns>
-        internal void HandleMissing(Renewal renewal, IEnumerable<string> missingOrders)
-        {
-            foreach (var missing in missingOrders)
-            {
-                cacheService.Delete(renewal, missing);
-            }
-        }
     }
 }

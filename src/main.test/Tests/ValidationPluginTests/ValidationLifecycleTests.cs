@@ -34,18 +34,20 @@ using LogService = PKISharp.WACS.UnitTests.Mock.Services.LogService;
 namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
 {
     [TestClass]
-    public class ValidationLifecycleTests
+    public partial class ValidationLifecycleTests
     {
         private readonly LogService _log = new();
-        private readonly MockSettingsService _settings = new(new Settings
+        private readonly MockSettingsService _settings = ManualSettings();
+        private static MockSettingsService ManualSettings(int delay = 0, bool preValidate = false) => new(new Settings
         {
             Validation = new ValidationSettings
             {
                 Dns = new DnsSettings
                 {
+                    PropagationDelay = delay,
                     TryAuthoritativeServers = false,
                     Substitution = new SubstitutionSettings { Enabled = false },
-                    PreValidation = new PreValidationSettings { Enabled = false }
+                    PreValidation = new PreValidationSettings { Enabled = preValidate }
                 }
             }
         });
@@ -150,16 +152,11 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
 
         [TestMethod]
         [DataRow("1", true, 2)]
+        [DataRow("2", true, 1)]
         [DataRow("3", false, 1)]
         public async Task ManualDnsChecksOnlyOncePerAttemptAndKeepsConfirmedRecordForCleanup(string choice, bool success, int checks)
         {
-            var settings = new MockSettingsService(new Settings
-            {
-                Validation = new ValidationSettings
-                {
-                    Dns = new DnsSettings { TryAuthoritativeServers = false, Substitution = new SubstitutionSettings { Enabled = false } }
-                }
-            });
+            var settings = ManualSettings(preValidate: true);
             var input = new Input(choice);
             var dns = new OfflineDns(new LookupClientProvider(null!, _log, settings), _log, input, settings);
             using var scope = Scope(dns);
@@ -168,6 +165,59 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             Assert.AreEqual(checks, dns.Checks);
             Assert.HasCount(2, input.Prompts);
             Assert.Contains("deleted the record", input.Prompts.Last());
+        }
+
+        [TestMethod]
+        public async Task ManualDnsCommitRespectsRetryThenIgnore()
+        {
+            using var handler = new Handler(_ => "");
+            var input = new Input("1", "2");
+            var settings = ManualSettings(preValidate: true);
+            var resolver = new LookupClientProvider(null!, _log, settings);
+            var checks = 0;
+            resolver.GetSystemClient().QueryAsync = (_, _, _) =>
+            {
+                checks++;
+                throw new TimeoutException("Synthetic TXT timeout");
+            };
+            var plugin = new Manual(resolver, Parameters(handler, input), input, _log, settings);
+            using var scope = Scope(plugin);
+            Assert.IsTrue(await plugin.PrepareChallenge(Context(scope, "first", true)));
+            await plugin.Commit();
+            await plugin.CleanUp();
+            Assert.AreEqual(2, checks);
+            Assert.HasCount(2, input.Prompts);
+        }
+
+        [TestMethod]
+        public async Task ManualDnsWaitsOncePerConfirmedBatchWithoutPrevalidation()
+        {
+            using var handler = new Handler(name => $"{name}.answer");
+            var input = new Input();
+            var settings = ManualSettings(delay: 1);
+            var plugin = new Manual(new LookupClientProvider(null!, _log, settings), Parameters(handler, input), input, _log, settings);
+            using var scope = Scope(plugin);
+            int Delays() => _log.InfoMessages.Count(message => message.Contains("global DNS propagation"));
+
+            Assert.IsTrue(await plugin.PrepareChallenge(Context(scope, "first", true)));
+            Assert.IsTrue(await plugin.PrepareChallenge(Context(scope, "second", true)));
+            Assert.IsTrue(await plugin.PrepareChallenge(Context(scope, "third")));
+            Assert.AreEqual(0, Delays());
+            await plugin.Commit();
+            await plugin.Commit();
+            Assert.AreEqual(1, Delays());
+            await plugin.CleanUp();
+
+            Assert.IsTrue(await plugin.PrepareChallenge(Context(scope, "aborted", true)));
+            await plugin.CleanUp();
+            Assert.IsTrue(await plugin.PrepareChallenge(Context(scope, "fourth")));
+            await plugin.Commit();
+            await plugin.CleanUp();
+            input.Respond = _ => Task.FromResult(false);
+            Assert.IsFalse(await plugin.PrepareChallenge(Context(scope, "cancelled", true)));
+            await plugin.Commit();
+            await plugin.CleanUp();
+            Assert.AreEqual(1, Delays());
         }
 
         [TestMethod]
@@ -359,7 +409,12 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
         private sealed class UploadClient(LogService log) : Clients.FtpClient(null, null, null!, log, null!)
         {
             public FtpStatus Status;
-            internal override Task<FtpStatus> UploadStream(Uri uri, Stream stream) => Task.FromResult(Status);
+            public FtpRemoteExists Mode;
+            internal override Task<FtpStatus> UploadStream(Uri uri, Stream stream, FtpRemoteExists mode)
+            {
+                Mode = mode;
+                return Task.FromResult(Status);
+            }
         }
 
         private sealed class UploadPlugin(UploadClient client, HttpValidationParameters pars)

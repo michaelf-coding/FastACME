@@ -16,6 +16,7 @@ namespace PKISharp.WACS.Services
 
         CertificateInfoCache? CachedInfo(Order order);
         CertificateInfoCache? PreviousInfo(Renewal renewal, string order);
+        CertificateInfoCache? PreviousForInstallation(Renewal renewal, string order) => PreviousInfo(renewal, order);
 
         Task Encrypt();
         void Revoke(Renewal renewal);

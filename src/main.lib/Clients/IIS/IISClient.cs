@@ -1,4 +1,4 @@
-﻿using Autofac;
+﻿// Modified by the FastACME project from simple-acme.
 using Microsoft.Web.Administration;
 using Microsoft.Win32;
 using PKISharp.WACS.DomainObjects;
@@ -20,6 +20,7 @@ namespace PKISharp.WACS.Clients.IIS
         public Version Version { get; set; }
 
         private readonly ILogService _log;
+        private bool _iisInstalled;
         private ServerManager? _serverManager;
         private List<IISSiteWrapper>? _sites = null;
 
@@ -237,110 +238,77 @@ namespace PKISharp.WACS.Clients.IIS
 
         #region _ Ftps Install _
 
-        /// <summary>
-        /// Update binding for FTPS site
-        /// </summary>
-        /// <param name="id"></param>
-        /// <param name="newCertificate"></param>
-        /// <param name="oldCertificate"></param>
         public IISBindingUpdaterContext UpdateFtpSite(long? id, string? newStore, ICertificateInfo newCertificate, ICertificateInfo? oldCertificate)
         {
-            var context = new IISBindingUpdaterContext();
-            var ftpSites = Sites.Where(x => x.Type == IISSiteType.Ftp).ToList();
-            var oldThumbprint = oldCertificate?.Thumbprint;
-            var newThumbprint = newCertificate?.Thumbprint;
-            var updated = 0;
-
-            if (ServerManager == null)
-            {
-                return context;
-            }
-
-            var sslElement = ServerManager.SiteDefaults.
-                GetChildElement("ftpServer").
-                GetChildElement("security").
-                GetChildElement("ssl");
-            if (RequireUpdate(sslElement, false, oldThumbprint, newThumbprint, newStore))
-            {
-                sslElement.SetAttributeValue("serverCertHash", newThumbprint);
-                sslElement.SetAttributeValue("serverCertStoreName", newStore);
-                _log.Information(LogType.All, "Updating default ftp site setting");
-                updated += 1;
-                context.UpdatedBindings.Add("default");
-            } 
-            else
-            {
-                _log.Debug("No update needed for default ftp site settings");
-            }
-
-            foreach (var ftpSite in ftpSites)
-            {
-                sslElement = ftpSite.Site.
-                    GetChildElement("ftpServer").
-                    GetChildElement("security").
-                    GetChildElement("ssl");
-
-                if (RequireUpdate(sslElement, ftpSite.Id == id, oldThumbprint, newThumbprint, newStore))
-                {
-                    sslElement.SetAttributeValue("serverCertHash", newThumbprint);
-                    sslElement.SetAttributeValue("serverCertStoreName", newStore);
-                    _log.Information(LogType.All, "Updating ftp site {name}", ftpSite.Site.Name);
-                    updated += 1;
-                    context.UpdatedBindings.Add(ftpSite.Site.Name);
-                }
-                else
-                {
-                    _log.Debug("No update needed for ftp site {name}", ftpSite.Site.Name);
-                }
-            }
-
-            if (updated > 0)
-            {
-                _log.Information("Committing {count} {type} site changes to IIS", updated, "ftp");
-                Commit();
-            }
-            return context;
+            var updater = new IISFtpBindingUpdater(_log, ReadFtpBindings, Commit);
+            return updater.Update(id, new(newCertificate.Thumbprint, newStore), oldCertificate?.Thumbprint);
         }
 
-        /// <summary>
-        /// Test if FTP site needs a binding update
-        /// </summary>
-        /// <param name="element"></param>
-        /// <param name="installSite"></param>
-        /// <param name="oldThumbprint"></param>
-        /// <param name="newThumbprint"></param>
-        /// <param name="newStore"></param>
-        /// <returns></returns>
-        private static bool RequireUpdate(ConfigurationElement element, 
-            bool installSite, 
-            string? oldThumbprint, string? newThumbprint,
-            string? newStore)
+        internal static ConfigurationElement? FtpSsl(ConfigurationElement site) =>
+            site.Schema.ChildElementSchemas.Any(s => s.Name == "ftpServer")
+                ? site.GetChildElement("ftpServer").GetChildElement("security").GetChildElement("ssl")
+                : null;
+
+        private static IISCertificateBinding FtpCertificate(ConfigurationElement ssl) =>
+            new(ssl.GetAttributeValue("serverCertHash")?.ToString(), ssl.GetAttributeValue("serverCertStoreName")?.ToString());
+
+        private IEnumerable<IISFtpBinding> ReadFtpBindings()
         {
-            if (string.Equals(oldThumbprint, newThumbprint, StringComparison.CurrentCultureIgnoreCase))
+            static IISFtpBinding Binding(long? id, string name, ConfigurationElement ssl) =>
+                new(id, name, FtpCertificate(ssl), certificate =>
+                {
+                    ssl.SetAttributeValue("serverCertHash", certificate.Thumbprint);
+                    ssl.SetAttributeValue("serverCertStoreName", certificate.Store);
+                });
+
+            Refresh();
+            if (ServerManager == null)
             {
-                return false;
+                yield break;
             }
-            var currentThumbprint = element.GetAttributeValue("serverCertHash").ToString();
-            var currentStore = element.GetAttributeValue("serverCertStoreName").ToString();
-            bool update;
-            if (installSite)
+            if (FtpSsl(ServerManager.SiteDefaults) is { } defaults)
             {
-                // For the main installation target we want to replace
-                // any binding that doesn't match the exact thumbprint 
-                // and store of the new certificate
-                update =
-                    !string.Equals(currentThumbprint, newThumbprint, StringComparison.CurrentCultureIgnoreCase) ||
-                    !string.Equals(currentStore, newStore, StringComparison.CurrentCultureIgnoreCase);
+                yield return Binding(null, "default", defaults);
             }
-            else
+            foreach (var site in Sites.Where(s => s.Type == IISSiteType.Ftp))
             {
-                // For all other sites, we only want to update bindings
-                // that contain the old thumbprint, e.g. which were 
-                // at some point manually linked to the certificate by the 
-                // admin.
-                update = string.Equals(currentThumbprint, oldThumbprint, StringComparison.CurrentCultureIgnoreCase);
+                if (FtpSsl(site.Site) is { } ssl)
+                {
+                    yield return Binding(site.Id, site.Name, ssl);
+                }
             }
-            return update;
+        }
+
+        IEnumerable<IISCertificateBinding> IIISClient.GetConfiguredCertificates()
+        {
+            if (!_iisInstalled)
+            {
+                yield break;
+            }
+
+            // Use a fresh, unfiltered snapshot. The installation view omits
+            // stopped sites and can be empty while the services are stopped.
+            // Let read errors reach the caller so cleanup cannot remove a
+            // certificate when its configuration could not be checked.
+            using var manager = new ServerManager();
+            if (FtpSsl(manager.SiteDefaults) is { } defaults)
+            {
+                yield return FtpCertificate(defaults);
+            }
+            foreach (var site in manager.Sites)
+            {
+                foreach (var binding in site.Bindings.Where(b => b.Protocol == "https"))
+                {
+                    if (binding.CertificateHash is { Length: > 0 } hash)
+                    {
+                        yield return new(Convert.ToHexString(hash), binding.CertificateStoreName);
+                    }
+                }
+                if (FtpSsl(site) is { } ssl)
+                {
+                    yield return FtpCertificate(ssl);
+                }
+            }
         }
 
         #endregion
@@ -357,42 +325,40 @@ namespace PKISharp.WACS.Clients.IIS
                 return new Version(0, 0);
             }
 
-            // Get the W3SVC service
+            // A failed query cannot establish that IIS is absent.
+            _iisInstalled = true;
             try
             {
-                var anyService = false;
-                var allServices = ServiceController.GetServices();
-                var w3Service = allServices.FirstOrDefault(s => string.Equals(s.ServiceName, "W3SVC", StringComparison.OrdinalIgnoreCase));
-                if (w3Service == null)
+                var services = ServiceController.GetServices();
+                try
                 {
-                    _log.Verbose("No W3SVC detected");
+                    var installed = false;
+                    var running = false;
+                    foreach (var service in services)
+                    {
+                        var name = service.ServiceName;
+                        if (!name.Equals("W3SVC", StringComparison.OrdinalIgnoreCase) &&
+                            !name.Equals("FTPSVC", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+                        installed = true;
+                        var status = service.Status;
+                        _log.Verbose("{service} detected, status {status}", name, status);
+                        running |= status == ServiceControllerStatus.Running;
+                    }
+                    _iisInstalled = installed;
+                    if (!running)
+                    {
+                        return new Version(0, 0);
+                    }
                 }
-                else if (w3Service.Status != ServiceControllerStatus.Running)
+                finally
                 {
-                    _log.Verbose("W3SVC not running");
-                } 
-                else
-                {
-                    _log.Verbose("W3SVC detected and running");
-                    anyService = true;
-                }
-                var ftpService = allServices.FirstOrDefault(s => string.Equals(s.ServiceName, "FTPSVC", StringComparison.OrdinalIgnoreCase));
-                if (ftpService == null)
-                {
-                    _log.Verbose("No FTPSVC detected");
-                }
-                else if (ftpService.Status != ServiceControllerStatus.Running)
-                {
-                    _log.Verbose("FTPSVC not running");
-                }
-                else
-                {
-                    _log.Verbose("FTPSVC detected and running");
-                    anyService = true;
-                }
-                if (!anyService)
-                {
-                    return new Version(0, 0);
+                    foreach (var service in services)
+                    {
+                        service.Dispose();
+                    }
                 }
             }
             catch (Exception ex)

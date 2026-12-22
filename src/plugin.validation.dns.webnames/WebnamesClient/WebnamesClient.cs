@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Modified by the FastACME project from simple-acme.
+using System;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -47,7 +48,7 @@ class WebnamesClient
         host = System.Net.WebUtility.UrlEncode(host);
         value = System.Net.WebUtility.UrlEncode(value);
 
-        var response = await _httpClient.PostAsync($"{_baseURL}/domains/{domainName}/add-txt-record?hostName={host}&txt={value}&ttl={ttl}", null);
+        using var response = await _httpClient.PostAsync($"{_baseURL}/domains/{domainName}/add-txt-record?hostName={host}&txt={value}&ttl={ttl}", null);
         response.EnsureSuccessStatusCode();
     }
 
@@ -64,6 +65,7 @@ class WebnamesClient
         host = System.Net.WebUtility.UrlEncode(host);
         value = System.Net.WebUtility.UrlEncode(value);
 
-        await _httpClient.DeleteAsync($"{_baseURL}/domains/{domainName}/delete-txt-record?hostName={host}&txt={value}");
+        using var response = await _httpClient.DeleteAsync($"{_baseURL}/domains/{domainName}/delete-txt-record?hostName={host}&txt={value}");
+        response.EnsureSuccessStatusCode();
     }
 }

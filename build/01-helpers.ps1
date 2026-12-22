@@ -33,6 +33,9 @@ function Reset-Folder {
 
 function Compress-Folder {
 	param($Dir, $Target)
+	foreach ($notice in "LICENSE", "ATTRIBUTION.md") {
+		Copy-Item -LiteralPath (Join-Path $Root $notice) -Destination $Dir -ErrorAction Stop
+	}
 	if (Test-Path $Target) {
 		Remove-Item $Target -Force
 	}
@@ -49,7 +52,7 @@ function New-Archive {
 }
 
 # Plugin ZIPs share one directory and load context. A later extraction
-# must not replace an assembly with a different version or signing key.
+# must give the same result even for different builds with the same assembly name.
 function Assert-PluginAssemblyIdentities {
 	param($Plugins)
 	$owners = @{}
@@ -60,9 +63,9 @@ function Assert-PluginAssemblyIdentities {
 				$owners[$file] = $plugin
 				continue
 			}
-			$first = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $owner.Folder $file))
-			$next = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $plugin.Folder $file))
-			if ($first.FullName -ne $next.FullName) {
+			$first = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $owner.Folder $file)).Hash
+			$next = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $plugin.Folder $file)).Hash
+			if ($first -ne $next) {
 				throw "Conflicting $file in $($owner.Name) ($first) and $($plugin.Name) ($next). Align the plugin dependencies."
 			}
 		}

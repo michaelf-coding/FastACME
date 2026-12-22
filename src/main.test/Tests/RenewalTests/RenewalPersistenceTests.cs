@@ -17,9 +17,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.UnitTests.Tests.RenewalTests;
@@ -130,6 +132,52 @@ public sealed class RenewalPersistenceTests
         _scope.Resolve<RenewalCreator>().SetupRenewal(
             RunLevel.Interactive | RunLevel.Advanced | RunLevel.Force | RunLevel.NoTaskScheduler,
             Steps.Account, selected, wait ?? TimeSpan.Zero);
+
+    private sealed class ProfileDirectory : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage
+            {
+                Content = new StringContent("""{"newNonce":"https://ca.example/nonce","newAccount":"https://ca.example/account","meta":{"profiles":{"short":"Short","default":"Default"}}}""")
+            });
+    }
+
+    private sealed class ProfileProxy(HttpMessageHandler handler) : Mock.Services.ProxyService, IProxyService
+    {
+        public new Task<HttpClient> GetHttpClient(bool checkSsl = true) => Task.FromResult(new HttpClient(handler, false));
+    }
+
+    [TestMethod]
+    [DataRow(RunLevel.Interactive | RunLevel.Advanced, null)]
+    [DataRow(RunLevel.Unattended, "short")]
+    public async Task ProfileEditDistinguishesUnspecifiedFromSkipped(RunLevel mode, string? expected)
+    {
+        var path = Seed("site");
+        var record = Record("site");
+        record.Settings = new Settings { Acme = new AcmeSettings { CertificateProfile = "short", RetryCount = 8 } };
+        File.WriteAllText(path, JsonSerializer.Serialize(record, _scope.Resolve<WacsJson>().Renewal));
+        var settings = _scope.Resolve<ISettings>().Merge(
+            new Settings { Acme = new AcmeSettings { CertificateProfile = "default" } }, null);
+        using var directory = new ProfileDirectory();
+        using var scope = _scope.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterInstance(settings).As<ISettings>();
+            builder.RegisterInstance(new ProfileProxy(directory)).As<IProxyService>();
+            builder.RegisterInstance(new Mock.Services.InputService(["1"])).As<IInputService>();
+            builder.RegisterType<AcmeClientManager>().SingleInstance();
+            builder.RegisterType<RenewalCreator>();
+        });
+        await scope.Resolve<RenewalCreator>().SetupRenewal(mode | RunLevel.NoTaskScheduler, Steps.Profile,
+            (await Store.List()).Single(), TimeSpan.Zero);
+        Assert.HasCount(1, Executor.Calls);
+        using var reloaded = DiskScope();
+        var saved = (await reloaded.Resolve<IRenewalStore>().List()).Single().Settings;
+        Assert.IsNotNull(saved);
+        Assert.IsNotNull(saved.Acme);
+        Assert.AreEqual(8, saved.Acme.RetryCount);
+        Assert.AreEqual(expected, saved.Acme.CertificateProfile);
+        Assert.AreEqual(expected ?? "default", settings.Merge(saved, null).Acme.CertificateProfile);
+    }
 
     [TestMethod]
     public async Task WaitingEditPreservesManagedHistoryAndLatestConfiguration()

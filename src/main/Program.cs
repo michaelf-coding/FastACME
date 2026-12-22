@@ -30,16 +30,31 @@ namespace PKISharp.WACS.Host
             }
 
             // Started by the updater of the previous version, which holds the lock of this program
-            if (args is [UpdateHost.TestArgument])
+            if (args is [UpdateHost.TestArgument] or [UpdateHost.TestArgument, "--baseuri", _])
             {
-                Environment.ExitCode = await InstallationTest.RunAsync().ConfigureAwait(false);
+                Environment.ExitCode = await InstallationTest.RunAsync(args[1..]).ConfigureAwait(false);
                 return;
             }
 
-            // Restore the previous version when an update was interrupted, then start that version
-            if (await InstallationTest.RecoverAsync().ConfigureAwait(false) is { } executable)
+            // Never dispatch a scheduled renewal against a partially recovered installation.
+            try
             {
-                Environment.ExitCode = await InstallationTest.RestartAsync(executable, args).ConfigureAwait(false);
+                switch (await InstallationTest.RecoverAsync().ConfigureAwait(false))
+                {
+                    case RecoveryResult.Busy:
+                        Console.Error.WriteLine(" An update or renewal is still running. Try again later.");
+                        Environment.ExitCode = 1;
+                        return;
+                    case RecoveryResult.Restored:
+                    case RecoveryResult.Resumed:
+                        Environment.ExitCode = await InstallationTest.RestartAsync(VersionService.ExePath, args).ConfigureAwait(false);
+                        return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($" An interrupted update could not be recovered. {ex.Message}");
+                Environment.ExitCode = 1;
                 return;
             }
 

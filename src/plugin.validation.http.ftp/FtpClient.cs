@@ -10,6 +10,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Clients
@@ -157,26 +158,34 @@ namespace PKISharp.WACS.Clients
             return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? hex : null;
         }
 
-        public async Task Upload(string ftpPath, string content)
+        public async Task<bool> Upload(string ftpPath, string content, bool createOnly = false)
         {
-            var stream = new MemoryStream();
-            using var writer = new StreamWriter(stream);
-            writer.Write(content);
-            writer.Flush();
-            stream.Position = 0;
-
-            var status = await UploadStream(new Uri(ftpPath), stream);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
+            var mode = createOnly ? FtpRemoteExists.Skip : FtpRemoteExists.Overwrite;
+            var status = await UploadStream(new Uri(ftpPath), stream, mode);
+            if (createOnly && status == FtpStatus.Skipped)
+            {
+                return false;
+            }
             if (status != FtpStatus.Success)
             {
                 throw new IOException($"FTP upload did not succeed (status {status}).");
             }
             log.Debug("Upload {ftpPath} status {StatusDescription}", ftpPath, status);
+            return true;
         }
 
-        internal virtual async Task<FtpStatus> UploadStream(Uri uri, Stream stream)
+        internal virtual async Task<FtpStatus> UploadStream(Uri uri, Stream stream, FtpRemoteExists mode)
         {
             var client = await CreateClient(uri);
-            return await client.UploadStream(stream, uri.PathAndQuery, FtpRemoteExists.Overwrite, true);
+            return await client.UploadStream(stream, uri.PathAndQuery, mode, true);
+        }
+
+        public async Task<bool> CreateFolder(string ftpPath)
+        {
+            var uri = new Uri(ftpPath);
+            var client = await CreateClient(uri);
+            return await client.CreateDirectory(uri.PathAndQuery, true);
         }
 
         public async Task<IEnumerable<string>> GetFiles(string ftpPath)
@@ -195,7 +204,12 @@ namespace PKISharp.WACS.Clients
         {
             var uri = new Uri(ftpPath);
             var client = await CreateClient(uri);
-            await client.DeleteDirectory(uri.PathAndQuery);
+            // DeleteDirectory is recursive. RMD fails if another file arrived after the listing.
+            var result = await client.Execute($"RMD {uri.PathAndQuery}");
+            if (!result.Success)
+            {
+                throw new IOException($"FTP folder deletion failed ({result.Code}).");
+            }
             log.Debug("Delete folder {ftpPath}", ftpPath);
         }
 

@@ -274,6 +274,26 @@ public sealed class ReporterTests
     }
 
     [TestMethod]
+    public async Task SnapshotFailureIsLoggedWithoutClaimingAnUnansweredReport()
+    {
+        _ack = true;
+        Assert.IsTrue(await NewReporter().EnrollAsync(_target, "one-time-value", default));
+        _calls = 0;
+        var reporter = new Reporter(Store, () => throw new IOException("private fixture detail"),
+            (_, _, _, _, _, _) => { _calls++; return Task.FromResult(new ReportOutcome(true)); },
+            _clock, log: new ReporterLog(Store.Root, _clock));
+
+        var result = await reporter.CheckAsync(true, default);
+        Assert.IsFalse(result.Sent);
+        Assert.AreEqual(_clock.Now.AddHours(1), result.Next);
+        Assert.AreEqual(0, _calls);
+        StringAssert.Contains(Log, "report failed protocol=1 reason=snapshot-unavailable");
+        Assert.IsFalse(Log.Contains("report sent", StringComparison.Ordinal));
+        Assert.IsFalse(Log.Contains("no-acknowledgement", StringComparison.Ordinal));
+        Assert.IsFalse(Log.Contains("private fixture detail", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
     public void SystemdUnitDoesNotEmbedSecretsOrAcceptInjectedOptions()
     {
         var unit = ReporterService.LinuxUnit("/opt/fastacme/wacs");

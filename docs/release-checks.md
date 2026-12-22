@@ -53,7 +53,7 @@ foreach ($archive in $archives) {
 
 **Earlier releases.** FastACME 2.6.0 provides checksums only. Compare each archive's SHA-256 digest with the exact filename in that release's `SHA256SUMS.txt`.
 
-New builds include `LICENSE` and `ATTRIBUTION.md` in each client ZIP, plugin ZIP and tool package. These notices were absent from the 2.9.0 ZIPs. Run `python .github/release-checks/verify_archives.py out/release` to compare notices and distributed client files with this checkout.
+New builds include `LICENSE` and `ATTRIBUTION.md` in each client ZIP, plugin ZIP and tool package. These notices were absent from the 2.9.0 ZIPs. Plugin DLLs with a shared filename must match byte for byte. Run `python .github/release-checks/verify_archives.py out/release` to compare notices and distributed client files with this checkout.
 
 The [release workflow](../.github/workflows/release.yml) builds the archives on GitHub-hosted runners from the tagged commit and verifies the checksums before publishing.
 

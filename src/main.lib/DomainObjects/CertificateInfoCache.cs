@@ -15,6 +15,21 @@ namespace PKISharp.WACS.DomainObjects
     {
         private readonly CertificateInfo _inner;
 
+        /// <summary>
+        /// Reconstruct the deployed leaf from the public DER snapshot kept
+        /// while another certificate occupies the order's PFX path.
+        /// </summary>
+        internal CertificateInfoCache(FileInfo publicLeaf)
+        {
+            CacheFile = publicLeaf;
+            using var stream = publicLeaf.OpenRead();
+            var certificate = new X509CertificateParser().ReadCertificate(stream);
+            var wrapper = PfxService.GetPfx(PfxProtectionMode.Default);
+            // DER has no PKCS#12 friendly name. Leave OldCertFriendlyName empty.
+            wrapper.Store.SetCertificateEntry(string.Empty, new(certificate));
+            _inner = new CertificateInfo(wrapper);
+        }
+
         /// <param name="file"></param>
         /// <param name="password"></param>
         public CertificateInfoCache(FileInfo file, string? password)  

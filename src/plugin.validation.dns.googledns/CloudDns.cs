@@ -64,7 +64,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         }
 
         protected override bool RetryAtParent => false;
-        protected override bool RetryFailedDeletes => true;
+        protected override bool CanRetryDelete(Exception error) =>
+            error is not CloudDnsService.UnconfirmedChangeException;
 
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
@@ -107,7 +108,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                     var client = await GetClient();
                     await client.ChangeTxtRecord(txt, add: false);
                 }
-                catch (Exception ex) when (ex is not CloudDnsService.UnconfirmedChangeException)
+                catch (Exception ex) when (CanRetryDelete(ex))
                 {
                     // A failed read or rejected change is safe to retry. An unconfirmed
                     // deletion could have succeeded and the same value been recreated.

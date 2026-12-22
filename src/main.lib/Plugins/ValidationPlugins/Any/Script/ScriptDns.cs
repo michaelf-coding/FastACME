@@ -18,6 +18,9 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         internal const string DefaultPrepareArguments = "create {Identifier} {RecordName} {Token}";
         internal const string DefaultCleanupArguments = "delete {Identifier} {RecordName} {Token}";
 
+        // A script exit code cannot distinguish an unsupported zone from a partial write.
+        protected override bool RetryAtParent => false;
+
         public override async Task<bool> CreateRecord(DnsValidationRecord record) => 
             await parent.Create(record.Context.Identifier, record.Authority.Domain, record.Value);
 

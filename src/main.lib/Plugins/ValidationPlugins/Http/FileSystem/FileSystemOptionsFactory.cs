@@ -55,7 +55,6 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
                         "Automatic (target site)");
                     if (site != null)
                     {
-                        ret.Path = site.Path;
                         ret.SiteId = site.Id;
                     }
                 }

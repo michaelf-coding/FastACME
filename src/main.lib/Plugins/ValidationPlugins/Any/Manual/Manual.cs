@@ -28,6 +28,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         ISettings settings) : IValidationPlugin
     {
         private readonly ChallengeBatch _batch = new();
+        private bool _waitForDns;
 
         /// <summary>
         /// User can prepare multiple challenges before proceeding to validation
@@ -66,12 +67,14 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
         {
             try
             {
-                return context.ChallengeDetails switch
+                if (context.ChallengeDetails is Dns01ChallengeValidationDetails)
                 {
-                    Dns01ChallengeValidationDetails => await _batch.Prepare(new ManualDns(dnsClient, log, input, settings), context),
-                    Http01ChallengeValidationDetails => await _batch.Prepare(new ManualHttp(pars, input, context.Label), context),
-                    _ => false
-                };
+                    var prepared = await _batch.Prepare(new ManualDns(dnsClient, log, input, settings), context);
+                    _waitForDns |= prepared;
+                    return prepared;
+                }
+                return context.ChallengeDetails is Http01ChallengeValidationDetails &&
+                    await _batch.Prepare(new ManualHttp(pars, input, context.Label), context);
             }
             catch (OperationCanceledException)
             {
@@ -80,8 +83,21 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
             }
         }
 
-        public Task CleanUp() => _batch.CleanUp();
+        public Task CleanUp()
+        {
+            _waitForDns = false;
+            return _batch.CleanUp();
+        }
 
-        public Task Commit() => Task.CompletedTask;
+        public Task Commit()
+        {
+            // ManualDns already handled the user's retry, ignore or abort decision.
+            if (!_waitForDns)
+            {
+                return Task.CompletedTask;
+            }
+            _waitForDns = false;
+            return ManualDns.WaitForPropagation(log, settings);
+        }
     }
 }

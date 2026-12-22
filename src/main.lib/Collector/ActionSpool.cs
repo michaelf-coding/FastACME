@@ -23,6 +23,7 @@ internal sealed record SpooledOutcome(string Id, string Status, string Reason);
 internal sealed record ActionState
 {
     public string? SequenceKey { get; init; }
+    public string? SequenceClientId { get; init; }
     public ulong LastSequence { get; init; }
     public Dictionary<string, DateTimeOffset> ForcedRenewals { get; init; } = [];
     public Dictionary<string, DateTimeOffset[]> RenewalAttempts { get; init; } = [];
@@ -196,16 +197,25 @@ internal sealed class ActionSpool(string spool, string pinPath, string stateFold
 
     private async Task<ManagedOutcome> DecideAsync(SignedCommand signed, ManagedActionHandler? handler, TextWriter log)
     {
-        var pin = ReadPin();
         CreatePrivateFolder(stateFolder);
         var statePath = Path.Combine(stateFolder, "state.json");
+        using var lease = LockState(statePath);
+        var pin = ReadPin();
         var state = ReadState(statePath);
         ManagementState? management = null;
         if (pin != null)
         {
             var fingerprint = ManagementKey.Fingerprint(pin.Key);
-            // The sequence counter belongs to one management key.
-            state = state.SequenceKey == fingerprint ? state : state with { SequenceKey = fingerprint, LastSequence = 0 };
+            // Legacy history without a known client keeps its sequence for the same key.
+            // A new pairing resets only the sequence. Attempt limits apply to the host.
+            var samePairing = state.SequenceKey == fingerprint &&
+                (state.SequenceClientId == null || state.SequenceClientId == pin.ClientId);
+            state = state with
+            {
+                SequenceKey = fingerprint,
+                SequenceClientId = pin.ClientId,
+                LastSequence = samePairing ? state.LastSequence : 0
+            };
             management = new ManagementState
             {
                 Key = pin.Key,
@@ -298,6 +308,12 @@ internal sealed class ActionSpool(string spool, string pinPath, string stateFold
     /// <summary>Save or remove the opt-in. Called by service management with administrative rights.</summary>
     internal void SavePin(ActionPin? pin)
     {
+        // Setup clears consent before a new client opts in. This may be the last
+        // opportunity to associate a legacy counter with the previous trusted pin.
+        if (ReadPin() is { } previous && previous.ClientId != pin?.ClientId)
+        {
+            BindLegacySequence(previous);
+        }
         if (pin == null)
         {
             if (File.Exists(pinPath))
@@ -308,6 +324,36 @@ internal sealed class ActionSpool(string spool, string pinPath, string stateFold
         }
         CreatePrivateFolder(Path.GetDirectoryName(pinPath)!);
         WriteAtomic(pinPath, JsonSerializer.SerializeToUtf8Bytes(pin, ActionSpoolJson.Default.ActionPin));
+    }
+
+    private void BindLegacySequence(ActionPin previous)
+    {
+        var path = Path.Combine(stateFolder, "state.json");
+        try
+        {
+            if (!TrustedFolder(stateFolder) || !File.Exists(path)) return;
+            using var lease = LockState(path);
+            var state = ReadState(path);
+            if (state.SequenceClientId == null && state.SequenceKey == ManagementKey.Fingerprint(previous.Key))
+            {
+                SaveState(path, state with { SequenceClientId = previous.ClientId });
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            // Revoking consent must still work. Unattributed counters retain their high-water mark.
+        }
+    }
+
+    // Pin migration must never overwrite a sequence or attempt recorded by an active service.
+    private static FileStream LockState(string path)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = FileMode600;
+        }
+        return new FileStream(path + ".lock", options);
     }
 
     private ActionState ReadState(string path)

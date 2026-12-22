@@ -89,6 +89,7 @@ namespace PKISharp.WACS
             existing.StorePluginOptions = temp.StorePluginOptions;
             existing.ValidationPluginOptions = temp.ValidationPluginOptions;
             existing.InstallationPluginOptions = temp.InstallationPluginOptions;
+            existing.UseProfileSpecificPfxCache |= existing.EffectiveProfile(settings) != temp.EffectiveProfile(settings);
             existing.Settings = temp.Settings;
             return existing;
         }
@@ -134,10 +135,12 @@ namespace PKISharp.WACS
                         exceptionHandler.HandleException(message: $"Skipping selected renewal {editId} because it is missing or ambiguous.");
                         return;
                     }
+                    var previousProfile = current.EffectiveProfile(settings);
                     if (!await Configure(current, runLevel, steps))
                     {
                         return;
                     }
+                    current.UseProfileSpecificPfxCache |= previousProfile != current.EffectiveProfile(settings);
                     current.Updated = true;
                     renewal = current;
                 }
@@ -355,8 +358,8 @@ namespace PKISharp.WACS
             {
                 try
                 {
-                    var profile = await SetupCertificateProfile(runLevel);
-                    if (!string.IsNullOrWhiteSpace(profile))
+                    var (selected, profile) = await SetupCertificateProfile(runLevel);
+                    if (selected && profile != tempRenewal.Settings?.Acme?.CertificateProfile)
                     {
                         tempRenewal.Settings ??= new Settings();
                         tempRenewal.Settings.Acme ??= new AcmeSettings();
@@ -379,7 +382,7 @@ namespace PKISharp.WACS
         /// <param name="runLevel"></param>
         /// <returns></returns>
         /// <exception cref="Exception"></exception>
-        private async Task<string?> SetupCertificateProfile(RunLevel runLevel)
+        private async Task<(bool Selected, string? Profile)> SetupCertificateProfile(RunLevel runLevel)
         {
             var meta = await acmeClientManager.GetMetaData();
             if (meta?.Profiles != null && runLevel.HasFlag(RunLevel.Advanced | RunLevel.Interactive))
@@ -395,21 +398,17 @@ namespace PKISharp.WACS
                         Description = $"{x.Key}{(x.Key == "" ? "" : ": ")}{x.Value}",
                         Default = x.Key == defaultProfile
                     });
-                if (string.IsNullOrWhiteSpace(chosen))
-                {
-                    return null;
-                }
-                return chosen;
+                return (true, string.IsNullOrWhiteSpace(chosen) ? null : chosen);
             }
             else if (runLevel.HasFlag(RunLevel.Unattended))
             {
                 if (mainArgs.Profile == null)
                 {
-                    return null;
+                    return (false, null);
                 }
                 if (meta?.Profiles?.ContainsKey(mainArgs.Profile) ?? false)
                 {
-                    return mainArgs.Profile;
+                    return (true, mainArgs.Profile);
                 }
                 if (meta?.Profiles == null)
                 {
@@ -417,7 +416,7 @@ namespace PKISharp.WACS
                 }
                 throw new InvalidOperationException($"Certificate profile {mainArgs.Profile} not available (valid: {string.Join(", ", meta.Profiles.Keys)}).");
             }
-            return null;
+            return (false, null);
         }
 
         /// <summary>

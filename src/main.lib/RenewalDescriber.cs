@@ -177,7 +177,7 @@ namespace PKISharp.WACS
                     input.Show("FriendlyName", renewal.FriendlyName);
                 }
                 input.Show(".pfx password", renewal.PfxPassword?.Value);
-                var expires = renewal.History.LastOrDefault(x => x.Success == true)?.ExpireDate;
+                var expires = renewal.RenewalHistory.LastOrDefault(x => x.Success == true)?.ExpireDate;
                 if (expires == null)
                 {
                     input.Show("Expires", "Unknown");
@@ -203,7 +203,7 @@ namespace PKISharp.WACS
                         input.Show("Renewal due", input.FormatDate(dueDate.End));
                     }
                 }
-                input.Show("Renewed", $"{renewal.History.Where(x => x.Success == true).Count()} times");
+                input.Show("Renewed", $"{renewal.RenewalHistory.Count(x => x.Success == true)} times");
                 input.Show("Command", Describe(renewal));
 
                 input.CreateSpace();
@@ -262,6 +262,10 @@ namespace PKISharp.WACS
                 {
                     input.Show($"History {h--}/{renewal.History.Count}");
                     input.Show($"Date", input.FormatDate(history.Date), 1);
+                    if (history.IsRevocation)
+                    {
+                        input.Show("Operation", "Revocation", 1);
+                    }
                     foreach (var order in history.OrderResults)
                     {
                         input.Show($"Order", order.Name, 1);
@@ -277,6 +281,10 @@ namespace PKISharp.WACS
                         if (order.Revoked == true)
                         {
                             input.Show($"Revoked", "true", 2);
+                            if (order.Thumbprint != null)
+                            {
+                                input.Show("Thumbprint", order.Thumbprint, 2);
+                            }
                         }
                         if (order.ErrorMessages != null && order.ErrorMessages.Count != 0)
                         {

@@ -43,10 +43,8 @@ namespace PKISharp.WACS.Extensions
         {
             var fi = new FileInfo(path);
             // The archive can contain the private key
-            using var fs = FileInfoExtensions.CreateFile(fi.FullName, ownerOnly: true);
             using var stream = PfxStream(ci, password);
-            await stream.CopyToAsync(fs);
-            await fs.FlushAsync();
+            await fi.WriteBinary(stream, ownerOnly: true);
             fi.Refresh();
             return fi;
         }

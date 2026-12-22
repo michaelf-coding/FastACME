@@ -16,9 +16,10 @@ namespace PKISharp.WACS.Client
         ILogService log,
         IProxyService proxy,
         SecretServiceManager secretService,
-        bool allowInsecureTransport = false) : IDisposable
+        bool allowInsecureTransport = false,
+        WebDavClient? initialClient = null) : IDisposable
     {
-        private WebDavClient? _client;
+        private WebDavClient? _client = initialClient;
         private bool _insecureTransportLogged;
 
         private bool HasCredentials => options?.UserName != null;
@@ -87,7 +88,7 @@ namespace PKISharp.WACS.Client
                 Replace("\\", "/");
         }
 
-        public async Task Upload(string originalPath, string content)
+        public async Task<bool> Upload(string originalPath, string content, Action<string> folderCreated, bool createOnly = false)
         {
             try
             {
@@ -100,7 +101,7 @@ namespace PKISharp.WACS.Client
                 writer.Write(content);
                 writer.Flush();
                 stream.Position = 0;
-                var currentPath = $"{uri.Scheme}://{uri.Host}{(uri.IsDefaultPort ? "" : $":{uri.Port}")}";
+                var currentPath = $"{uri.Scheme}://{uri.Authority}";
                 var directories = uri.AbsolutePath.Trim('/').Split('/');
                 for (var i = 0; i < directories.Length - 1; i++)
                 {
@@ -112,15 +113,23 @@ namespace PKISharp.WACS.Client
                         {
                             throw new Exception($"path {currentPath} - {dirCreated.StatusCode} ({dirCreated.Description})");
                         }
+                        folderCreated(currentPath);
                     }
                 }
                 // Upload file
                 currentPath += $"/{directories[^1]}";
-                var fileUploaded = await client.PutFile(currentPath, stream);
+                var fileUploaded = createOnly
+                    ? await client.PutFile(currentPath, stream, new PutFileParameters { Headers = [new("If-None-Match", "*")] })
+                    : await client.PutFile(currentPath, stream);
+                if (createOnly && fileUploaded.StatusCode == (int)HttpStatusCode.PreconditionFailed)
+                {
+                    return false;
+                }
                 if (!fileUploaded.IsSuccessful)
                 {
                     throw new Exception($"{fileUploaded.StatusCode} ({fileUploaded.Description})");
                 }
+                return true;
             }
             catch (Exception ex)
             {
@@ -140,10 +149,13 @@ namespace PKISharp.WACS.Client
 
         internal async Task<bool> IsEmpty(string path)
         {
-            EnsureTransport(NormalizePath(path));
+            path = NormalizePath(path);
+            EnsureTransport(path);
             var client = await GetWebDavClientAsync();
             var exists = await client.Propfind(path);
-            return exists.IsSuccessful && exists.Resources.Count == 0;
+            var folder = new Uri(path);
+            return exists.IsSuccessful && exists.Resources.All(resource =>
+                resource.IsCollection && new Uri(folder, resource.Uri).AbsoluteUri.TrimEnd('/') == folder.AbsoluteUri.TrimEnd('/'));
         }
 
         public async Task Delete(string path)
@@ -151,13 +163,10 @@ namespace PKISharp.WACS.Client
             path = NormalizePath(path);
             EnsureTransport(path);
             var client = await GetWebDavClientAsync();
-            try
+            var deleted = await client.Delete(path);
+            if (!deleted.IsSuccessful)
             {
-                var x = client.Delete(path);
-            }
-            catch (Exception ex)
-            {
-                log.Warning(ex, "Error deleting file/folder {path}", path);
+                throw new IOException($"WebDAV delete failed for {path} - {deleted.StatusCode} ({deleted.Description})");
             }
         }
 

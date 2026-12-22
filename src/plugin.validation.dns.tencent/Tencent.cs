@@ -1,17 +1,19 @@
-﻿using Newtonsoft.Json.Linq;
+// Modified by the FastACME project from simple-acme.
+using Newtonsoft.Json.Linq;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using System;
-using System.Linq;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading.Tasks;
 using TencentCloud.Common;
 using TencentCloud.Common.Profile;
 
 //Api Key: http://console.cloud.tencent.com/cam/capi
-//Api Doc: https://cloud.tencent.com/document/api/1427/56166
+//Api Doc: https://cloud.tencent.com/document/api/1427/56180
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
     [IPlugin.Plugin1<TencentOptions, TencentOptionsFactory, DnsValidationCapability, TencentJson, TencentArguments>
@@ -22,147 +24,101 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         LookupClientProvider dnsClient, ILogService log, ISettings settings, IProxyService proxy,
         TencentOptions options) : DnsValidation<Tencent, CommonClient>(dnsClient, log, settings, proxy)
     {
+        private sealed record CreatedRecord(string Domain, string Name, long Id);
+        private readonly ConcurrentDictionary<DnsValidationRecord, CreatedRecord> _created = new();
+        protected override bool RetryAtParent => false;
+
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
             try
             {
-                var identifier = await GetDomain(record) ?? throw new($"The domain name cannot be found: {record.Context.Identifier}");
-                var domain = record.Authority.Domain;
-                var value = record.Value;
-                //Add Record
-                return await AddRecord(identifier, domain, value);
+                var domain = await GetDomain(record.Authority.Domain);
+                var name = RelativeRecordName(domain, record.Authority.Domain);
+                var added = await Request("CreateRecord", new
+                {
+                    Domain = domain,
+                    SubDomain = name,
+                    RecordType = "TXT",
+                    RecordLine = "默认",
+                    Value = record.Value
+                });
+                if (added["RecordId"]?.Type != JTokenType.Integer || (long)added["RecordId"]! <= 0)
+                {
+                    throw new InvalidOperationException("Tencent returned no valid record ID.");
+                }
+                _created[record] = new(domain, name, (long)added["RecordId"]!);
+                return true;
             }
             catch (Exception ex)
             {
-                Console.WriteLine(ex.Message);
-                //Out Error
-                _log.Error($"Unable to add TencentDNS record: {ex.Message}");
+                _log.Warning(ex, "Tencent did not confirm the TXT addition. Check the delegated record before retrying.");
+                return false;
             }
-            return false;
         }
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            try
+            if (!_created.TryRemove(record, out var created))
             {
-                var identifier = await GetDomain(record) ?? throw new($"The domain name cannot be found: {record.Context.Identifier}");
-                var domain = record.Authority.Domain;
-                //Delete Record
-                _ = await DelRecord(identifier, domain);
+                return;
             }
-            catch (Exception ex)
+            var parameters = new { created.Domain, RecordId = created.Id };
+            var response = await Request("DescribeRecord", parameters);
+            var current = response["RecordInfo"];
+            if (current?["Id"]?.Type != JTokenType.Integer || (long)current["Id"]! != created.Id ||
+                (string?)current["RecordType"] != "TXT" || (string?)current["Value"] != record.Value ||
+                !string.Equals((string?)current["SubDomain"], created.Name, StringComparison.OrdinalIgnoreCase))
             {
-                Console.WriteLine(ex.Message);
-                //Out Error
-                _log.Error($"Unable to delete TencentDNS record: {ex.Message}");
+                throw new InvalidOperationException("Tencent record details changed. Review the TXT record manually.");
+            }
+            await Request("DeleteRecord", parameters);
+        }
+
+        private async Task<string> GetDomain(string name)
+        {
+            var zones = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            while (true)
+            {
+                var page = await Request("DescribeDomainList", new { Offset = zones.Count, Limit = 100 });
+                if (page["DomainList"] is not JArray { Count: > 0 } domains ||
+                    page["DomainCountInfo"]?["DomainTotal"] is not { Type: JTokenType.Integer } total)
+                {
+                    throw new InvalidOperationException("Tencent returned an incomplete zone list.");
+                }
+                foreach (var domain in domains)
+                {
+                    var zone = (string?)domain["Name"] ?? throw new InvalidOperationException("Tencent returned an unnamed zone.");
+                    zone = zone.TrimEnd('.');
+                    zones.Add(zone, zone);
+                }
+                if (zones.Count == (long)total)
+                {
+                    return FindBestMatch(zones, name)
+                        ?? throw new InvalidOperationException("No matching zone found in the Tencent account.");
+                }
+                if (zones.Count > (long)total)
+                {
+                    throw new InvalidOperationException("Tencent returned an inconsistent zone count.");
+                }
             }
         }
 
-        #region PrivateLogic
-
-        /// <summary>
-        /// Add Record
-        /// </summary>
-        /// <param name="domain">Domain</param>
-        /// <param name="subDomain">SubDomain</param>
-        /// <param name="value">Value</param>
-        /// <returns></returns>
-        private async Task<bool> AddRecord(string domain, string subDomain, string value)
+        private async Task<JObject> Request(string action, object parameters)
         {
-            subDomain = subDomain.Replace($".{domain}", "");
-            //Delete Record
-            _ = DelRecord(domain, subDomain);
-            //Add Record
-            var client = await GetClient();
-            var param = new
+            var json = await Call(action, parameters);
+            if (JObject.Parse(json)["Response"] is not JObject response || response["Error"] != null ||
+                string.IsNullOrWhiteSpace((string?)response["RequestId"]))
             {
-                Domain = domain,
-                SubDomain = subDomain,
-                RecordType = "TXT",
-                RecordLine = "默认",
-                Value = value,
-            };
-            var req = new CommonRequest(param);
-            var act = "CreateRecord";
-            client.Call(req, act);
-            return true;
+                throw new InvalidOperationException($"Tencent did not confirm {action}.");
+            }
+            return response;
         }
 
-        /// <summary>
-        /// Delete Record
-        /// </summary>
-        /// <param name="domain">Domain</param>
-        /// <param name="subDomain">SubDomain</param>
-        /// <returns></returns>
-        private async Task<bool> DelRecord(string domain, string subDomain)
-        {
-            subDomain = subDomain.Replace($".{domain}", "");
-            //Get RecordID
-            var recordId = GetRecordID(domain, subDomain);
-            if (recordId == default) return false;
-            //Delete Record
-            var client = await GetClient();
-            var param = new { Domain = domain, RecordId = recordId };
-            var req = new CommonRequest(param);
-            var act = "DeleteRecord";
-            client.Call(req, act);
-            return true;
-        }
+        internal virtual async Task<string> Call(string action, object parameters) =>
+            await (await GetClient()).CallAsync(new CommonRequest(parameters), action);
 
-        /// <summary>
-        /// Get RecordID
-        /// </summary>
-        /// <param name="domain">Domain</param>
-        /// <param name="subDomain">SubDomain</param>
-        /// <returns></returns>
-        private async Task<long> GetRecordID(string domain, string subDomain)
-        {
-            var client = await GetClient();
-            var param = new { Domain = domain };
-            var req = new CommonRequest(param);
-            var act = "DescribeRecordList";
-            var resp = client.Call(req, act);
-            //Console.WriteLine(resp);
-            var json = JObject.Parse(resp);
-            var jsonData = json["Response"]!["RecordList"];
-            var jsonDataLinq = jsonData!.Where(w => w["Name"]!.ToString() == subDomain && w["Type"]!.ToString() == "TXT");
-            if (jsonDataLinq.Any()) return (long)jsonDataLinq.First()["RecordId"]!;
-            return default;
-        }
-
-        /// <summary>
-        /// Get Domain
-        /// </summary>
-        /// <param name="record">DnsValidationRecord</param>
-        /// <returns></returns>
-        private async Task<string?> GetDomain(DnsValidationRecord record)
-        {
-            var client = await GetClient();
-            var param = new { };
-            var req = new CommonRequest(param);
-            var act = "DescribeDomainList";
-            var resp = client.Call(req, act);
-            //Console.WriteLine(resp);
-            var json = JObject.Parse(resp);
-            var myDomains = json["Response"]!["DomainList"]!.Select(t => t["Name"]!.ToString());
-            var zone = FindBestMatch(myDomains.ToDictionary(x => x), record.Authority.Domain);
-            if (zone != null) return zone;
-            return default;
-        }
-
-        /// <summary>
-        /// DnsPod Server
-        /// </summary>
         private const string DnsPodServer = "dnspod.tencentcloudapi.com";
 
-        /// <summary>
-        /// Get CommonClient
-        /// </summary>
-        /// <param name="modTemp">Mod</param>
-        /// <param name="verTemp">Ver</param>
-        /// <param name="regionTemp">Region</param>
-        /// <param name="endpointTemp">DnsPodServer</param>
-        /// <returns></returns>
         protected override async Task<CommonClient> CreateClient(HttpClient http)
         {
             var mod = "dnspod";
@@ -181,7 +137,5 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             };
             return new CommonClient(mod, ver, cred, region, cpf);
         }
-
-        #endregion PrivateLogic
     }
 }

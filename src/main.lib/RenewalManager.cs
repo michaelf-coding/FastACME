@@ -90,7 +90,7 @@ namespace PKISharp.WACS
                 }
                 var choices = displayRenewals.Select(x => Choice.Create<Renewal?>(x,
                                   description: x.ToString(dueDate, input),
-                                  color: x.History.LastOrDefault()?.Success ?? true ?
+                                  color: !x.LastRenewalFailed ?
                                           dueDate.IsDue(x) ?
                                               ConsoleColor.DarkYellow :
                                               ConsoleColor.Green :
@@ -216,7 +216,7 @@ namespace PKISharp.WACS
                 options.Add(
                     Choice.Create(
                         async () => {
-                            var confirm = await input.PromptYesNo($"Are you sure you want to revoke the most recently issued certificate for {selectedRenewals.Count()} currently selected {renewalSelectedLabel}? This should only be done in case of a (suspected) security breach. Cancel the {renewalSelectedLabel} if you simply don't need the certificates anymore.", false);
+                            var confirm = await input.PromptYesNo($"Are you sure you want to revoke the certificate from the last recorded successful deployment of each active order in {selectedRenewals.Count()} selected {renewalSelectedLabel}? This should only be done in case of a (suspected) security breach. Cancel the {renewalSelectedLabel} if you simply don't need the certificates anymore.", false);
                             if (confirm)
                             {
                                 await WithSelection(renewalRevoker.RevokeCertificates);
@@ -445,10 +445,10 @@ namespace PKISharp.WACS
                     () => Task.FromResult(current.Where(x => !dueDate.IsDue(x))),
                     "Filter by due status (remove due)"),
                 Choice.Create(
-                    () => Task.FromResult(current.Where(x => x.History.LastOrDefault()?.Success == false)),
+                    () => Task.FromResult(current.Where(x => x.LastRenewalFailed)),
                     "Filter by error status (keep errors)"),
                 Choice.Create(
-                    () => Task.FromResult(current.Where(x => x.History.LastOrDefault()?.Success != false)),
+                    () => Task.FromResult(current.Where(x => !x.LastRenewalFailed)),
                     "Filter by error status (remove errors)"),
                 Choice.Create(
                     () => Task.FromResult(current),

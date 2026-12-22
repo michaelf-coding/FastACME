@@ -87,7 +87,7 @@ namespace PKISharp.WACS.Configuration.Arguments
         [CommandLine(Description = "Cancel renewal specified by the `--friendlyname` or `--id` arguments.")]
         public bool Cancel { get; set; }
 
-        [CommandLine(Description = "Revoke the most recently issued certificate for the renewal specified by the `--friendlyname` or `--id` arguments.")]
+        [CommandLine(Description = "Revoke the certificate from the last recorded successful deployment of each active order in renewals selected by the `--friendlyname` or `--id` arguments.")]
         public bool Revoke { get; set; }
 
         [CommandLine(Description = "List all created renewals in unattended mode.")]

@@ -1,4 +1,6 @@
+// Modified by the FastACME project from simple-acme.
 using System;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -44,50 +46,37 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             _logService = logService;
         }
 
+        private readonly ConcurrentDictionary<DnsValidationRecord, HetznerRecord> _created = new();
+        protected override bool RetryAtParent => false;
+
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
-            var client = await GetClientAsync();
-
-            var zone = await this.GetHostedZone(client, record.Authority.Domain).ConfigureAwait(false);
-            if (zone == null)
+            try
             {
-                _log.Error("The zone could not be found using the Hetzner DNS API, thus creating a DNS validation record is impossible. " +
-                    $"Please note you need to use an API Token, not the Global API Key. The token needs appropriate  permissions. " +
-                    $"It is important, that this token has access to all zones in your account because we need to " +
-                    $"list your zones. Read the docs carefully for instructions.");
+                var client = await GetClientAsync();
+                var zone = await GetHostedZone(client, record.Authority.Domain)
+                    ?? throw new InvalidOperationException("No matching Hetzner zone was found.");
+                var name = RelativeRecordName(zone.Name, record.Authority.Domain);
+                var txt = new HetznerRecord(zone.Id, name, $"\"{record.Value}\"");
+                if (await client.CreateRecordAsync(txt))
+                {
+                    _created[record] = txt;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(ex, "Hetzner did not confirm the TXT addition. Check the delegated record before retrying.");
                 return false;
             }
-
-            var host = record.Authority.Domain.Replace($".{zone.Name}", null);
-            var txtRecord = new HetznerRecord("TXT", host, record.Value, zone.Id);
-
-            return await client.CreateRecordAsync(txtRecord).ConfigureAwait(false);
         }
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            var client = await GetClientAsync();
-
-            try
+            if (_created.TryRemove(record, out var txt))
             {
-                var zone = await this.GetHostedZone(client, record.Authority.Domain).ConfigureAwait(false);
-                if (zone == null)
-                {
-                    _log.Error("The zone could not be found using the Hetzner DNS API, thus creating a DNS validation record is impossible. " +
-                        $"Please note you need to use an API Token, not the Global API Key. The token needs appropriate  permissions. " +
-                        $"It is important, that this token has access to all zones in your account because we need to " +
-                        $"list your zones. Read the docs carefully for instructions.");
-                    return;
-                }
-
-                var host = record.Authority.Domain.Replace($".{zone.Name}", null);
-                var txtRecord = new HetznerRecord("TXT", host, record.Value, zone.Id);
-
-                await client.DeleteRecordAsync(txtRecord).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _log.Warning(ex, "Unable to delete record from Hetzner DNS");
+                var client = await GetClientAsync();
+                await client.DeleteRecordAsync(txt);
             }
         }
 

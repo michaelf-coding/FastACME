@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿// Modified by the FastACME project from simple-acme.
+using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -66,6 +67,10 @@ namespace PKISharp.WACS.Clients.IIS
         /// </summary>
         public long? SiteId { get; } = siteId;
 
+        // An explicit creation destination must not broaden or redirect the
+        // name-based search for existing bindings on the source site.
+        internal long? SourceSiteId { get; init; }
+
         /// <summary>
         /// Binding string to use in IIS
         /// </summary>
@@ -95,12 +100,12 @@ namespace PKISharp.WACS.Clients.IIS
 
         public override string ToString() => Binding;
 
-        public BindingOptions WithFlags(SSLFlags flags) => new(flags, Port, IP, Thumbprint, Store, Host, SiteId);
-        public BindingOptions WithPort(int port) => new(Flags, port, IP, Thumbprint, Store, Host, SiteId);
-        public BindingOptions WithIP(string ip) => new(Flags, Port, ip, Thumbprint, Store, Host, SiteId);
-        public BindingOptions WithThumbprint(byte[] thumbprint) => new(Flags, Port, IP, thumbprint, Store, Host, SiteId);
-        public BindingOptions WithStore(string? store) => new(Flags, Port, IP, Thumbprint, store, Host, SiteId);
-        public BindingOptions WithHost(HostName hostName) => new(Flags, Port, IP, Thumbprint, Store, hostName, SiteId);
-        public BindingOptions WithSiteId(long? siteId) => new(Flags, Port, IP, Thumbprint, Store, Host, siteId);
+        public BindingOptions WithFlags(SSLFlags flags) => new(flags, Port, IP, Thumbprint, Store, Host, SiteId) { SourceSiteId = SourceSiteId };
+        public BindingOptions WithPort(int port) => new(Flags, port, IP, Thumbprint, Store, Host, SiteId) { SourceSiteId = SourceSiteId };
+        public BindingOptions WithIP(string ip) => new(Flags, Port, ip, Thumbprint, Store, Host, SiteId) { SourceSiteId = SourceSiteId };
+        public BindingOptions WithThumbprint(byte[] thumbprint) => new(Flags, Port, IP, thumbprint, Store, Host, SiteId) { SourceSiteId = SourceSiteId };
+        public BindingOptions WithStore(string? store) => new(Flags, Port, IP, Thumbprint, store, Host, SiteId) { SourceSiteId = SourceSiteId };
+        public BindingOptions WithHost(HostName hostName) => new(Flags, Port, IP, Thumbprint, Store, hostName, SiteId) { SourceSiteId = SourceSiteId };
+        public BindingOptions WithSiteId(long? siteId) => new(Flags, Port, IP, Thumbprint, Store, Host, siteId) { SourceSiteId = SourceSiteId };
     }
 }

@@ -14,6 +14,8 @@ namespace PKISharp.WACS.Services
         // Used to disambiguate overlapping renewal and order names in the cache.
         IReadOnlyCollection<Renewal> LoadedRenewals => [];
         Task<IEnumerable<Renewal>> Read();
+        // Detect known conflicts before a remote operation that cannot be rolled back.
+        Task EnsureCanWrite(Renewal renewal) => Task.CompletedTask;
         Task Write(IEnumerable<Renewal> renewals);
     }
 
@@ -22,6 +24,7 @@ namespace PKISharp.WACS.Services
         void InvalidateCache();
         IReadOnlySet<string> UnavailableIds { get; }
         Task<IEnumerable<Renewal>> FindByArguments(string? id, string? friendlyName);
+        Task EnsureCanSave(Renewal renewal);
         Task Save(Renewal renewal, RenewResult result);
         Task Cancel(Renewal renewal);
         Task Clear();

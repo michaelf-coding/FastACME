@@ -26,7 +26,7 @@ internal sealed record SnapshotRule(int? Priority, string? Pattern, string? Rege
         var file = new FileInfo(Path.Combine(root.FullName, "validation.json"));
         try { CertificateSnapshot.RequireRegularPath(file); }
         catch (FileNotFoundException) { return []; }
-        using var stream = file.OpenRead();
+        using var stream = CertificateSnapshot.OpenSnapshot(file);
         using var doc = JsonDocument.Parse(stream);
         var data = doc.RootElement;
         var rules = data.ValueKind == JsonValueKind.Array

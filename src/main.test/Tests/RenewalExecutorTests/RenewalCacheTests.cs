@@ -3,6 +3,8 @@ using ACMESharp.Protocol.Resources;
 using Autofac;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PKISharp.WACS.Clients.Acme;
+using PKISharp.WACS.Clients.IIS;
+using PKISharp.WACS.Collector;
 using PKISharp.WACS.Configuration.Settings;
 using PKISharp.WACS.Configuration.Settings.Types;
 using PKISharp.WACS.Context;
@@ -15,6 +17,7 @@ using PKISharp.WACS.Plugins.CsrPlugins;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
+using PKISharp.WACS.UnitTests.Tests.RenewalTests;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -121,6 +124,355 @@ public sealed class RenewalCacheTests
         CollectionAssert.AreEquivalent(other, _root.GetFiles().Select(f => f.Name).ToArray());
     }
 
+    private static ILifetimeScope DiskScope(ILifetimeScope container, LifecycleCommandTests.Authority authority) =>
+        container.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterInstance(new LifecycleCommandTests.Proxy(authority)).As<IProxyService>();
+            builder.RegisterType<AcmeClientManager>().SingleInstance();
+            builder.RegisterType<RenewalCreator>();
+            builder.RegisterType<RenewalExecutor>();
+            builder.RegisterType<CertificatePicker>();
+            builder.RegisterType<RenewalStoreDisk>().As<IRenewalStoreBackend>().SingleInstance();
+            builder.RegisterType<RenewalStore>().As<IRenewalStore>().SingleInstance();
+            builder.RegisterType<CacheService>().As<ICacheService>().SingleInstance();
+        });
+
+    [TestMethod]
+    [DataRow("short", "default", "1", "default", false)]
+    [DataRow("short", "default", "1", "default", true)]
+    [DataRow("short", null, "1", null, true)]
+    [DataRow("default", "default", "1", "default", false)]
+    [DataRow(null, "default", "3", "short", true)]
+    public async Task ProfileEditOnlyReusesPfxForSameEffectiveProfile(
+        string? original, string? inherited, string selection, string? expected, bool saveFailure)
+    {
+        using var authority = new LifecycleCommandTests.Authority();
+        using var container = Mock.MockContainer.TestScope([selection, "n", saveFailure ? "y" : "n"], "--emailaddress test@example.test", new Settings
+        {
+            Client = new ClientSettings { ConfigurationPath = _root.FullName },
+            Security = new SecuritySettings { EncryptConfig = false },
+            Acme = new AcmeSettings { CertificateProfile = inherited }
+        });
+        using var scope = DiskScope(container, authority);
+        var settings = (Mock.Services.MockSettingsService)scope.Resolve<ISettings>();
+        settings.BaseUri = new Uri("https://ca.example/directory");
+        Directory.CreateDirectory(settings.Cache.CachePath);
+        var cache = scope.Resolve<ICacheService>();
+        var store = scope.Resolve<IRenewalStore>();
+        _renewal.TargetPluginOptions = new Plugins.TargetPlugins.ManualOptions { CommonName = Host, AlternativeNames = [Host] };
+        _renewal.ValidationPluginOptions = new Plugins.ValidationPlugins.Http.SelfHostingOptions();
+        _renewal.CsrPluginOptions = new EcOptions();
+        _renewal.Settings = new Settings { Acme = new AcmeSettings { CertificateProfile = original } };
+        await store.Import(_renewal);
+        var old = await cache.StorePfx(Order(), Certificate(Host, -1, 90));
+        await store.Save(_renewal, new RenewResult
+        {
+            Success = true,
+            OrderResults = [new("main") { Success = true, Thumbprint = old.Thumbprint }]
+        });
+        Assert.AreEqual(old.Thumbprint, cache.CachedInfo(Order())?.Thumbprint);
+
+        await scope.Resolve<RenewalCreator>().SetupRenewal(
+            RunLevel.Interactive | RunLevel.Advanced | RunLevel.Force | RunLevel.NoTaskScheduler,
+            Steps.Profile, _renewal, TimeSpan.Zero);
+        store.InvalidateCache();
+        var saved = (await store.List()).Single();
+        var reopened = new Order(saved, Order().Target);
+        Assert.AreEqual(old.Thumbprint, cache.PreviousInfo(saved, "main")?.Thumbprint);
+        if ((original ?? inherited) == expected)
+        {
+            Assert.IsEmpty(authority.OrderProfiles);
+            Assert.HasCount(2, saved.History);
+            Assert.AreEqual(old.Thumbprint, saved.History.Last().Thumbprints.Single());
+            Assert.IsNull(saved.Settings?.Acme?.CertificateProfile);
+            Assert.IsFalse(saved.UseProfileSpecificPfxCache);
+            return;
+        }
+        Assert.HasCount(1, authority.OrderProfiles);
+        Assert.AreEqual(expected, authority.OrderProfiles.Single());
+        if (!saveFailure)
+        {
+            Assert.HasCount(1, saved.History);
+            Assert.AreEqual(original, saved.Settings?.Acme?.CertificateProfile);
+            Assert.AreEqual(old.Thumbprint, cache.CachedInfo(reopened)?.Thumbprint);
+            return;
+        }
+
+        // The fake CA rejected the order. A later scheduled run must
+        // retry issuance even though the original PFX is still fresh.
+        Assert.HasCount(2, saved.History);
+        Assert.IsFalse(saved.History.Last().Success);
+        Assert.AreEqual(expected, saved.EffectiveProfile(settings));
+        Assert.IsNull(cache.CachedInfo(reopened));
+        var replacement = await cache.StorePfx(reopened, Certificate(Host, -1, 90));
+        Assert.AreEqual(replacement.Thumbprint, cache.CachedInfo(reopened)?.Thumbprint);
+        Assert.AreEqual(old.Thumbprint, cache.PreviousInfo(saved, "main")?.Thumbprint);
+        saved.Settings!.Acme!.CertificateProfile = "another";
+        Assert.IsNull(cache.CachedInfo(reopened));
+    }
+
+    [TestMethod]
+    public async Task MissingOrderCleanupWaitsForDurableHistory()
+    {
+        using var authority = new LifecycleCommandTests.Authority();
+        using var container = Mock.MockContainer.TestScope(commandLine: "--emailaddress test@example.test", settings: new Settings
+        {
+            Client = new ClientSettings { ConfigurationPath = _root.FullName },
+            Security = new SecuritySettings { EncryptConfig = false }
+        });
+        using var scope = DiskScope(container, authority);
+        var settings = (Mock.Services.MockSettingsService)scope.Resolve<ISettings>();
+        settings.BaseUri = new Uri("https://ca.example/directory");
+        Directory.CreateDirectory(settings.Cache.CachePath);
+        var cache = scope.Resolve<ICacheService>();
+        var store = scope.Resolve<IRenewalStore>();
+        _renewal.TargetPluginOptions = new Plugins.TargetPlugins.ManualOptions { AlternativeNames = [Host, Other] };
+        _renewal.OrderPluginOptions = new Plugins.OrderPlugins.HostOptions();
+        _renewal.ValidationPluginOptions = new Plugins.ValidationPlugins.Http.SelfHostingOptions();
+        _renewal.CsrPluginOptions = new EcOptions();
+        // The first save assigns the plugin IDs used to compute the cache key.
+        await store.Import(_renewal);
+        var a = await cache.StorePfx(Order(Host), Certificate(Host, -1, 90));
+        var b = await cache.StorePfx(Order(Other), Certificate(Other, -1, 90));
+        await store.Save(_renewal, new RenewResult
+        {
+            Success = true,
+            OrderResults = [new(Host) { Success = true, Thumbprint = a.Thumbprint }, new(Other) { Success = true, Thumbprint = b.Thumbprint }]
+        });
+        var root = settings.Client.ConfigurationPath;
+        Assert.HasCount(2, CertificateSnapshot.Read(root));
+
+        // Drop B, then fail A locally by selecting an unavailable installer.
+        _renewal.Updated = true;
+        _renewal.TargetPluginOptions = new Plugins.TargetPlugins.ManualOptions { AlternativeNames = [Host] };
+        _renewal.InstallationPluginOptions.Add(new InstallationPluginOptions());
+        var edit = await scope.Resolve<RenewalExecutor>().HandleRenewal(_renewal, RunLevel.Unattended | RunLevel.NoTaskScheduler);
+        Assert.IsFalse(edit.Success);
+        Assert.AreEqual(a.Thumbprint, edit.OrderResults.Single(r => r.Name == Host).Thumbprint);
+        Assert.IsTrue(edit.OrderResults.Single(r => r.Name == Other).Missing);
+        Assert.HasCount(2, CertificateSnapshot.Read(root), "Discarding the edit must leave both deployed leaves available.");
+
+        var pending = Path.Combine(root, "web.renewal.json.previous");
+        File.WriteAllText(pending, "pending");
+        _renewal.InstallationPluginOptions.Clear();
+        await Assert.ThrowsAsync<RenewalPersistenceException>(() => store.Save(_renewal, edit));
+        Assert.HasCount(2, CertificateSnapshot.Read(root), "A failed save must leave both deployed leaves available.");
+        File.Delete(pending);
+
+        var current = (await store.List()).Single();
+        current.TargetPluginOptions = _renewal.TargetPluginOptions;
+        await store.Save(current, edit);
+        Assert.AreEqual(Host, CertificateSnapshot.Read(root).Single().Website);
+        Assert.AreEqual(a.Thumbprint, cache.CachedInfo(Order(Host))?.Thumbprint);
+        Assert.IsNull(cache.CachedInfo(Order(Other)));
+    }
+
+    [TestMethod]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    [DataRow(true, false)]
+    public async Task RemovingAnOrderRetiresOnlyItsUnsharedLeaf(bool shared, bool pendingReplacement)
+    {
+        var b = await _cache.StorePfx(Order(Other), Certificate(Other, -2, 90));
+        var a = shared ? b : await _cache.StorePfx(Order(Host), Certificate(Host, -2, 90));
+        _renewal.History.Add(new RenewResult
+        {
+            Success = true,
+            OrderResults = [new(Host) { Success = true, Thumbprint = a.Thumbprint }, new(Other) { Success = true, Thumbprint = b.Thumbprint }]
+        });
+        if (pendingReplacement)
+        {
+            await _cache.StorePfx(Order(Other), Certificate(Other, -1, 90));
+            Assert.HasCount(1, _root.GetFiles("*-snapshot.cer"));
+        }
+
+        _renewal.History.Add(new RenewResult { OrderResults = [new(Other) { Missing = true }] });
+        _cache.Delete(_renewal, Other);
+        Assert.IsNull(_cache.CachedInfo(Order(Other)));
+        Assert.AreEqual(a.Thumbprint, _cache.PreviousInfo(_renewal, Host)?.Thumbprint);
+        Assert.HasCount(shared ? 1 : 0, _root.GetFiles("*-snapshot.cer"));
+    }
+
+    [TestMethod]
+    [DataRow("reusable")]
+    [DataRow("stale")]
+    [DataRow("public")]
+    public async Task ReturnToPreviousTargetRunsInstallationAndChecksCacheEligibility(string condition)
+    {
+        var a = (CertificateInfoCache)await _cache.StorePfx(Order(), Certificate(Host, -2, 90, includeKey: condition != "public"));
+        if (condition == "stale") { File.SetLastWriteTimeUtc(a.CacheFile.FullName, DateTime.UtcNow.AddDays(-31)); }
+        _renewal.History.Add(new RenewResult { OrderResults = [new("main") { Success = true, Thumbprint = a.Thumbprint }] });
+        var switched = new Order(_renewal, new Target(new DnsIdentifier(Other)));
+        var b = await _cache.StorePfx(switched, Certificate(Other, -1, 90));
+        _renewal.History.Add(new RenewResult { OrderResults = [new("main") { Success = true, Thumbprint = b.Thumbprint }] });
+
+        using var server = new OrderHandler(AcmeClient.OrderValid);
+        using var http = new HttpClient(server);
+        var client = Client(http);
+        var input = new Mock.Services.InputService([]);
+        var runtime = new DueDateRuntimeService(_settings, _log, input);
+        var validator = new RenewalValidator(null!, _settings, _log, null!, client, null!, new(_log));
+        var fresh = Certificate(Host, -1, 90).WithPrivateKey;
+        var processor = new OrderProcessor(null!, _log, input, _settings, new Issuer(fresh), _cache, validator, runtime, new(_log), client);
+        using var scope = IssuerScope();
+        var context = new OrderContext(scope, Order(), RunLevel.Unattended);
+        await processor.PrepareOrders([context], []);
+        Assert.AreEqual(a.Thumbprint, context.CachedCertificate?.Thumbprint);
+        Assert.AreEqual(b.Thumbprint, context.PreviousCertificate?.Thumbprint);
+        Assert.IsTrue(runtime.ShouldRun(context));
+        Assert.IsFalse(context.ReplaceCertificate);
+        await processor.ExecuteOrders([context], RunLevel.Unattended);
+        await processor.ProcessOrders([context], new RenewResult());
+        Assert.IsTrue(context.OrderResult.Success);
+        Assert.AreEqual(condition == "reusable" ? a.Thumbprint : fresh.Thumbprint, context.OrderResult.Thumbprint);
+        Assert.HasCount(condition == "reusable" ? 0 : 1, server.Requests);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RemovedOrRevokedLeafDoesNotSuppressDeployment(bool revoked)
+    {
+        var a = (CertificateInfoCache)await _cache.StorePfx(Order(), Certificate(Host, -1, 90));
+        _renewal.History.Add(new RenewResult { OrderResults = [new("main") { Success = true, Thumbprint = a.Thumbprint }] });
+        _renewal.History.Add(new RenewResult { OrderResults = [new("main") { Missing = !revoked, Revoked = revoked }] });
+        var runtime = new DueDateRuntimeService(_settings, _log, new Mock.Services.InputService([]));
+        using var scope = new ContainerBuilder().Build();
+        var context = new OrderContext(scope, Order(), RunLevel.Unattended) { CachedCertificate = a };
+        Assert.IsTrue(runtime.ShouldRun(context));
+        Assert.AreEqual(revoked, context.ReplaceCertificate);
+        Assert.IsNull(_cache.PreviousInfo(_renewal, "main"));
+        if (revoked)
+        {
+            Assert.IsNull(_cache.CachedInfo(Order()));
+        }
+        else
+        {
+            Assert.IsNull(_cache.PreviousForInstallation(_renewal, "main"));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public async Task RevokedLeafStillIdentifiesBindingsForReplacement(bool legacy, bool retry)
+    {
+        var order = Order();
+        var a = await _cache.StorePfx(order, Certificate(Host, -2, 90));
+        _renewal.History.Add(new RenewResult { Success = true, OrderResults = [new("main") { Success = true, Thumbprint = a.Thumbprint }] });
+        _renewal.History.Add(new RenewResult { OrderResults = [new("main") { Revoked = true, Thumbprint = legacy ? null : a.Thumbprint }] });
+        var b = Certificate(Host, -1, 90);
+        if (retry)
+        {
+            await _cache.StorePfx(order, b);
+            _renewal.History.Add(new RenewResult { Success = false, OrderResults = [new("main") { Success = false, Thumbprint = b.WithPrivateKey.Thumbprint }] });
+        }
+
+        var input = new Mock.Services.InputService([]);
+        var runtime = new DueDateRuntimeService(_settings, _log, input);
+        var schedule = new DueDateStaticService(runtime, _log);
+        var processor = new OrderProcessor(null!, _log, input, _settings, null!, _cache, null!, runtime, new(_log), null!);
+        using var scope = new ContainerBuilder().Build();
+        var context = new OrderContext(scope, order, RunLevel.Unattended);
+        await processor.PrepareOrders([context], schedule.CurrentOrders(_renewal));
+        Assert.IsTrue(context.ShouldRun);
+        Assert.IsNull(context.CachedCertificate);
+        Assert.IsNull(_cache.PreviousInfo(_renewal, "main"));
+        Assert.IsEmpty(CertificateSnapshot.CurrentThumbprints(_renewal.History));
+
+        // With no destination and no host on the existing binding, the old
+        // thumbprint is the only way the installer can identify its target.
+        var iis = new Mock.Clients.MockIISClient(_log);
+        iis.GetSite(1).Bindings.Add(new Mock.Clients.MockBinding(new BindingOptions(thumbprint: a.GetHash(), store: "WebHosting")));
+        IInstallationPlugin installer = new Plugins.InstallationPlugins.IIS(new(), iis, _settings, _log, order.Target);
+        Assert.IsTrue(await installer.Install(new() { [typeof(Plugins.StorePlugins.CertificateStore)] = new() { Path = "WebHosting" } },
+            b.WithPrivateKey, context.PreviousCertificate));
+        var binding = iis.GetSite(1).Bindings.Single(b => b.Secure);
+        CollectionAssert.AreEqual(b.WithPrivateKey.GetHash(), binding.CertificateHash!.ToArray());
+        Assert.AreEqual(a.Thumbprint, context.PreviousCertificate?.Thumbprint);
+    }
+
+    [TestMethod]
+    public async Task FailedReplacementRetainsTheDeployedLeafAsPrevious()
+    {
+        var order = Order(Host);
+        var installed = await _cache.StorePfx(order, Certificate(Host, -2, 90));
+        _renewal.History.Add(new RenewResult { OrderResults = [new(Host) { Success = true, Thumbprint = installed.Thumbprint }] });
+        var pending = await _cache.StorePfx(order, Certificate(Host, -1, 90));
+        _renewal.History.Add(new RenewResult { OrderResults = [new(Host) { Success = false, Thumbprint = pending.Thumbprint }] });
+
+        Assert.AreEqual(pending.Thumbprint, _cache.CachedInfo(order)?.Thumbprint);
+        var previous = _cache.PreviousInfo(_renewal, Host);
+        Assert.AreEqual(installed.Thumbprint, previous?.Thumbprint);
+        Assert.IsNull(previous!.PrivateKey);
+        Assert.AreEqual(string.Empty, previous.FriendlyName);
+        File.Delete(previous.CacheFile.FullName);
+        Assert.IsNull(_cache.PreviousInfo(_renewal, Host));
+    }
+
+    [TestMethod]
+    public async Task HostSplitRoundTripsApexWildcardAndIPv6ThroughAllCacheFiles()
+    {
+        var split = new Plugins.OrderPlugins.Host();
+        var target = new Target([new DnsIdentifier("example.test"), new DnsIdentifier("*.example.test"), new IpIdentifier("2001:db8::1")]);
+        var orders = split.Split(_renewal, target);
+        CollectionAssert.AreEquivalent(new[] { "example.test", "*.example.test", "2001:db8::1" }, orders.Select(o => o.CacheKeyPart).ToArray());
+        var issued = new RenewResult { OrderResults = [] };
+        foreach (var order in orders)
+        {
+            var name = order.CacheKeyPart!;
+            await _cache.StoreCsr(order, name);
+            File.WriteAllText(_cache.Key(order).FullName, name);
+            var info = await _cache.StorePfx(order, Certificate(name, -1, 90));
+            issued.OrderResults.Add(new(name) { Success = true, Thumbprint = info.Thumbprint });
+        }
+        _renewal.History.Add(issued);
+        Assert.HasCount(9, _root.GetFiles());
+        Assert.IsTrue(_root.GetFiles().All(file => file.Name.IndexOfAny(['*', ':']) == -1));
+        foreach (var order in split.Split(_renewal, target))
+        {
+            var name = order.CacheKeyPart!;
+            Assert.AreEqual(name, File.ReadAllText(CacheService.CsrPath(_settings, order)));
+            Assert.AreEqual(name, File.ReadAllText(_cache.Key(order).FullName));
+            var expected = issued.OrderResults.Single(r => r.Name == name).Thumbprint;
+            Assert.AreEqual(expected, _cache.CachedInfo(order)?.Thumbprint);
+            Assert.AreEqual(expected, _cache.PreviousInfo(_renewal, name)?.Thumbprint);
+            _renewal.History.Add(new RenewResult { OrderResults = [new(name) { Missing = true }] });
+            _cache.Delete(_renewal, name);
+            Assert.IsNull(_cache.CachedInfo(order));
+        }
+        Assert.IsEmpty(_root.GetFiles());
+    }
+
+    [TestMethod]
+    public async Task LegacyLiteralOrderNamesRemainReadableAndCanBeRetired()
+    {
+        // Spaces are valid in legacy paths on Windows as well as Unix.
+        const string name = "site west";
+        var order = new Order(_renewal, new Target(new DnsIdentifier(Host)), name);
+        await _cache.StoreCsr(order, "request");
+        File.WriteAllText(_cache.Key(order).FullName, "key");
+        var original = await _cache.StorePfx(order, Certificate(Host, -1, 90));
+        foreach (var file in _root.GetFiles())
+        {
+            var legacyName = $"web-{name}" + file.Name[file.Name.IndexOf('-', "web-".Length)..];
+            Assert.AreNotEqual(legacyName, file.Name);
+            file.MoveTo(FilePath(legacyName));
+        }
+
+        Assert.AreEqual("request", File.ReadAllText(CacheService.CsrPath(_settings, order)));
+        Assert.AreEqual("key", File.ReadAllText(_cache.Key(order).FullName));
+        Assert.AreEqual(original.Thumbprint, _cache.CachedInfo(order)?.Thumbprint);
+        await _cache.StoreCsr(order, "updated");
+        var updated = await _cache.StorePfx(order, Certificate(Host, -1, 90));
+        Assert.AreEqual("updated", File.ReadAllText(CacheService.CsrPath(_settings, order)));
+        Assert.AreEqual(updated.Thumbprint, _cache.CachedInfo(order)?.Thumbprint);
+        Assert.HasCount(3, _root.GetFiles());
+        _cache.Delete(_renewal, name);
+        Assert.IsEmpty(_root.GetFiles());
+    }
+
     [TestMethod]
     public async Task PreviousCertificateUsesTheEntireOrderName()
     {
@@ -212,11 +564,7 @@ public sealed class RenewalCacheTests
 
         var input = new Mock.Services.InputService([]);
         var runtime = new DueDateRuntimeService(_settings, _log, input);
-        var builder = new ContainerBuilder();
-        builder.RegisterInstance(new OrderManager(_log, _settings, _factory));
-        builder.RegisterInstance(new PluginBackend<ICsrPlugin, IPluginCapability, CsrPluginOptions>(
-            null!, new Ec(_log, _settings, _factory, new()), new DefaultCapability(), new EcOptions()));
-        using var scope = builder.Build();
+        using var scope = IssuerScope();
         var context = new OrderContext(scope, Order(), RunLevel.Unattended);
         var validator = new RenewalValidator(null!, _settings, _log, null!, client, null!, new(_log));
         var fresh = Certificate(Host, -1, 90).WithPrivateKey;
@@ -286,6 +634,15 @@ public sealed class RenewalCacheTests
         }
     }
 
+    private IContainer IssuerScope()
+    {
+        var builder = new ContainerBuilder();
+        builder.RegisterInstance(new OrderManager(_log, _settings, _factory));
+        builder.RegisterInstance(new PluginBackend<ICsrPlugin, IPluginCapability, CsrPluginOptions>(
+            null!, new Ec(_log, _settings, _factory, new()), new DefaultCapability(), new EcOptions()));
+        return builder.Build();
+    }
+
     private AcmeClient Client(HttpClient http) => new(http, _log, _log, _settings,
         new ServiceDirectory { NewNonce = "/nonce", NewOrder = "/new" },
         new(new AccountDetails { Kid = "https://example.test/account/1", Payload = new() }, new AccountSigner("ES256")));
@@ -343,18 +700,27 @@ public sealed class RenewalCacheTests
         }
     }
 
-    private static CertificateOption Certificate(string host, int start, int end)
+    private static CertificateOption Certificate(string host, int start, int end, bool includeKey = true)
     {
         using var key = ECDsa.Create();
-        var request = new CertificateRequest($"CN={host}", key, HashAlgorithmName.SHA256);
+        var ip = IPAddress.TryParse(host, out var address);
+        var request = new CertificateRequest(ip ? "O=FastACME" : $"CN={host}", key, HashAlgorithmName.SHA256);
         var names = new SubjectAlternativeNameBuilder();
-        names.AddDnsName(host);
+        if (ip) { names.AddIpAddress(address!); }
+        else { names.AddDnsName(host); }
         request.CertificateExtensions.Add(names.Build());
         var now = DateTimeOffset.UtcNow;
         using var cert = request.CreateSelfSigned(now.AddDays(start), now.AddDays(end));
-        using var stream = new MemoryStream(cert.Export(X509ContentType.Pfx, "test"));
         var pfx = PfxService.GetPfx(PfxProtectionMode.Aes256);
-        pfx.Store.Load(stream, "test".ToCharArray());
+        if (includeKey)
+        {
+            using var stream = new MemoryStream(cert.Export(X509ContentType.Pfx, "test"));
+            pfx.Store.Load(stream, "test".ToCharArray());
+        }
+        else
+        {
+            pfx.Store.SetCertificateEntry(host, new(new Org.BouncyCastle.X509.X509CertificateParser().ReadCertificate(cert.RawData)));
+        }
         var leaf = new CertificateInfo(pfx);
         return new(leaf, leaf);
     }

@@ -7,6 +7,7 @@ using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.Plugins.Base.Options;
 using PKISharp.WACS.Plugins.Interfaces;
+using PKISharp.WACS.Plugins.ValidationPlugins;
 using PKISharp.WACS.Plugins.ValidationPlugins.Any;
 using PKISharp.WACS.Services;
 using System;
@@ -59,6 +60,10 @@ namespace PKISharp.WACS
             var contextTasks = new List<Task<AuthorizationContext?>>();
             foreach (var orderContext in orderContexts)
             {
+                if (orderContext.OrderResult.Success == false)
+                {
+                    continue;
+                }
                 if (orderContext.Order.Details == null)
                 {
                     throw new InvalidOperationException();
@@ -81,26 +86,19 @@ namespace PKISharp.WACS
             // Run all GetAuthorizationDetails in parallel
             var authorizations = await Task.WhenAll(contextTasks);
 
-            // Stop if any of them has failed
-            if (orderContexts.Any(x => x.OrderResult.Success == false) || authorizations == null)
-            {
-                return;
-            }
-
-            // Map contexts to plugins
-            var runnable = authorizations.OfType<AuthorizationContext>();
+            // A failed lookup rules out the other identifiers of that order only.
+            var runnable = authorizations.OfType<AuthorizationContext>()
+                .Where(x => x.Order.OrderResult.Success != false);
             var mapping = await CreateMapping(runnable);
-            if (mapping == null)
-            {
-                return;
-            }
 
-            // Actually run them for each mapped group
-            foreach (var group in mapping)
+            // A later mapping or an earlier plugin can have failed an order in this group.
+            foreach (var (options, group) in mapping)
             {
-                var options = group.Key;
-                var list = group.Value;
-                await RunAuthorizations(options, list, runLevel);
+                var list = group.Where(x => x.Order.OrderResult.Success != false).ToList();
+                if (list.Count > 0)
+                {
+                    await RunAuthorizations(options, list, runLevel);
+                }
             }
         }
 
@@ -166,7 +164,7 @@ namespace PKISharp.WACS
         /// <param name="authorisationContexts"></param>
         /// <returns></returns>
         /// <exception cref="InvalidOperationException"></exception>
-        private async Task<Dictionary<ValidationPluginOptions, List<AuthorizationContext>>?> CreateMapping(IEnumerable<AuthorizationContext> authorisationContexts)
+        private async Task<Dictionary<ValidationPluginOptions, List<AuthorizationContext>>> CreateMapping(IEnumerable<AuthorizationContext> authorisationContexts)
         {
             var ret = new Dictionary<ValidationPluginOptions, List<AuthorizationContext>>();
             void add(ValidationPluginOptions o, AuthorizationContext a)
@@ -197,8 +195,8 @@ namespace PKISharp.WACS
                 {
                     add(globalOptions, authorisationContext);
                 }
-                else if ((globalOptions == null || localOptions.Plugin != globalOptions.Plugin) && 
-                    await CanValidate(authorisationContext, localOptions))
+                // The same plugin can have different capabilities with local options (e.g. DNS vs HTTP).
+                else if (!ReferenceEquals(localOptions, globalOptions) && await CanValidate(authorisationContext, localOptions))
                 {
                     add(localOptions, authorisationContext);
                 }
@@ -209,7 +207,6 @@ namespace PKISharp.WACS
                     // not running as admin.
                     log.Error("No plugin found that can challenge for {authorisation}", authorisationContext.Authorization.Identifier?.Value);
                     authorisationContext.Order.OrderResult.AddErrorMessage($"No plugin found that can challenge for {authorisationContext.Authorization.Identifier?.Value}", authorisationContext.Order.Order.Valid != true);
-                    return null;
                 }
             }
             return ret;
@@ -227,7 +224,7 @@ namespace PKISharp.WACS
             {
                 throw new Exception("Missing identifier");
             }
-            var identifier = Identifier.Parse(context.Authorization.Identifier);
+            var identifier = Identifier.Parse(context.Authorization);
             var pluginFrontend = scopeBuilder.ValidationFrontend(context.Order.OrderScope, options, identifier);
             var state = await pluginFrontend.Capability.ExecutionState();
             if (state.Disabled)
@@ -312,8 +309,7 @@ namespace PKISharp.WACS
                 }
 
                 // Commit
-                var commited = await Commit(plugin);
-                if (!commited)
+                if (!await Commit(plugin))
                 {
                     foreach (var x in batch)
                     {
@@ -323,7 +319,7 @@ namespace PKISharp.WACS
                 }
 
                 // Submit challenge answer
-                var contextsWithChallenges = batch.Where(x => x.Challenge != null).ToList();
+                var contextsWithChallenges = batch.Where(x => x.OrderResult.Success != false && x.Challenge != null).ToList();
                 if (contextsWithChallenges.Count != 0)
                 {
                     if (level.HasFlag(ParallelOperations.Answer))
@@ -368,7 +364,7 @@ namespace PKISharp.WACS
                 log.Verbose("Handle authorization {n}/{m}",
                     parameters.IndexOf(parameter) + 1,
                     parameters.Count);
-                if (!parameter.OrderContext.OrderResult.Success == false)
+                if (parameter.OrderContext.OrderResult.Success == false)
                 {
                     log.Verbose("Skip authorization because the order has already failed");
                     continue;
@@ -378,15 +374,13 @@ namespace PKISharp.WACS
                 // for each identifier if the plugin is not capable/aware
                 // of any parallel operation, because it might not properly
                 // maintain its internal state for multiple uses. 
-                var validationScope = globalScope;
-                var capability = globalScope.Resolve<IValidationPlugin>();
-                if (!capability.Parallelism.HasFlag(ParallelOperations.Reuse))
-                {
-                    validationScope = scopeBuilder.PluginBackend<IValidationPlugin, IValidationPluginCapability, ValidationPluginOptions>(parameter.OrderContext.OrderScope, parameter.Options);
-                }
+                var reusable = globalScope.Resolve<IValidationPlugin>().Parallelism.HasFlag(ParallelOperations.Reuse);
+                using var ownedScope = reusable ? null :
+                    scopeBuilder.PluginBackend<IValidationPlugin, IValidationPluginCapability, ValidationPluginOptions>(
+                        parameter.OrderContext.OrderScope, parameter.Options);
                 await ParallelValidation(
                     ParallelOperations.None,
-                    validationScope, 
+                    ownedScope ?? globalScope,
                     [parameter], 
                     parameter.OrderContext.RunLevel);
                 if (breakOnError && parameter.OrderContext.OrderResult.Success == false)
@@ -428,6 +422,11 @@ namespace PKISharp.WACS
         /// <returns></returns>
         private async Task Prepare(ValidationContext context, RunLevel runLevel)
         {
+            // An earlier identifier in this batch or a previous batch may have failed this order.
+            if (context.OrderResult.Success == false)
+            {
+                return;
+            }
             log.Information("[{identifier}] Authorizing...", context.Label);
             log.Verbose("[{identifier}] Initial authorization status: {status}", context.Label, context.AuthorizationContext.Authorization.Status);
 
@@ -580,9 +579,21 @@ namespace PKISharp.WACS
                 log.Verbose("Commit was successful");
                 return true;
             }
+            catch (DnsPreValidationException ex)
+            {
+                // Shared writes succeeded. Apply failures serially because identifiers can share an order.
+                foreach (var (context, domain) in ex.Failures)
+                {
+                    context.Challenge = null;
+                    var message = $"[{context.Label}] DNS pre-validation failed for {domain}. Challenge submission stopped.";
+                    log.Error("{message}", message);
+                    context.OrderResult.AddErrorMessage(message, !context.Valid);
+                }
+                return true;
+            }
             catch (Exception ex)
             {
-                log.Error(ex, "An error occured while commiting validation configuration");
+                log.Error(ex, "An error occurred while committing validation configuration");
                 return false;
             }
         }
@@ -595,6 +606,11 @@ namespace PKISharp.WACS
         /// <returns></returns>
         private async Task Submit(ValidationContext validationContext)
         {
+            // A previous answer may have failed since the batch was filtered.
+            if (validationContext.OrderResult.Success == false)
+            {
+                return;
+            }
             if (validationContext.Challenge == null)
             {
                 throw new InvalidOperationException("No challenge found");

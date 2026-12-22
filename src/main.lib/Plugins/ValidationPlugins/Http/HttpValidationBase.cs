@@ -13,7 +13,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         public async Task TestChallenge(Http01ChallengeValidationDetails challenge)
         {
             log.Information("Answer should now be browsable at {answerUri}", challenge.HttpResourceUrl);
-            if (runLevel.HasFlag(RunLevel.Test))
+            if (runLevel.HasFlag(RunLevel.Interactive | RunLevel.Test))
             {
                 if (await input.PromptYesNo("[--test] Try in default browser?", false))
                 {

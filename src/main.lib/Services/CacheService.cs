@@ -8,6 +8,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -25,6 +26,8 @@ namespace PKISharp.WACS.Services
         private const string CsrPostFix = "-csr.pem";
         private const string PfxPostFix = "-temp.pfx";
         private const string PfxPostFixLegacy = "-cache.pfx";
+        private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
         private readonly ILogService _log;
         private readonly ISettings _settings;
@@ -110,6 +113,23 @@ namespace PKISharp.WACS.Services
         private static IEnumerable<string> OrderNames(Renewal renewal) =>
             renewal.History.SelectMany(h => h.OrderResults).Select(o => o.Name).Append("main");
 
+        // Keep the logical order name in history. Wildcards, IPv6 addresses
+        // and long host names need a portable, bounded component on disk.
+        private static string OrderComponent(string name) =>
+            name.Length <= 96 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_')
+                ? name
+                : "~" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name.ToLowerInvariant())));
+
+        private static IEnumerable<string> NamedOwners(Renewal renewal, IEnumerable<string> names)
+        {
+            foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                yield return $"{renewal.Id}-{OrderComponent(name)}";
+                // Older clients on Unix could use the literal wildcard or IPv6 name.
+                yield return $"{renewal.Id}-{name}";
+            }
+        }
+
         private static readonly string[] Suffixes = [KeysPostfix, CsrPostFix, PfxPostFix, CertificateSnapshot.PublicLeafSuffix];
 
         // Both cache keys and public certificate thumbprints have 40 hex characters.
@@ -124,13 +144,13 @@ namespace PKISharp.WACS.Services
             return hash.All(char.IsAsciiHexDigit) ? (name[..delimiter], hash, suffix) : null;
         }
 
-        // v0 uses just the ID, v1/v2 add a hash, and v3/v4 include the order name.
+        // v0 uses just the ID, v1/v2 add a hash, and v3+ include an order component.
         // Both IDs and order names can contain hyphens, so only accept known names.
         private IEnumerable<(FileInfo File, string Suffix, bool Named)> Files(Renewal renewal, string? order = null)
         {
             var id = renewal.Id;
             var names = order == null ? OrderNames(renewal) : [order];
-            var owners = names.Select(n => $"{id}-{n}").Append(id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var owners = NamedOwners(renewal, names).Append(id).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (_store != null)
             {
                 // e.g. web/prod-main vs web-prod/main, or web/prod vs legacy web-prod.
@@ -139,7 +159,7 @@ namespace PKISharp.WACS.Services
                     id.StartsWith(r.Id + "-", StringComparison.OrdinalIgnoreCase)))
                 {
                     owners.Remove(other.Id);
-                    owners.ExceptWith(OrderNames(other).Select(n => $"{other.Id}-{n}"));
+                    owners.ExceptWith(NamedOwners(other, OrderNames(other)));
                 }
                 foreach (var other in _store.UnavailableIds)
                 {
@@ -186,8 +206,21 @@ namespace PKISharp.WACS.Services
         void ICacheService.Delete(Renewal renewal) =>
             ClearCache(Files(renewal).Select(x => x.File));
 
-        void ICacheService.Delete(Renewal renewal, string order) =>
-            ClearCache(Files(renewal, order).Where(x => x.Named).Select(x => x.File));
+        void ICacheService.Delete(Renewal renewal, string order)
+        {
+            var files = Files(renewal, order).ToArray();
+            var current = CertificateSnapshot.CurrentThumbprints(renewal.History, forInstallation: true);
+            var retired = renewal.History.SelectMany(h => h.OrderResults)
+                .Where(o => o.Success == true && string.Equals(o.Name, order, StringComparison.OrdinalIgnoreCase))
+                .Select(o => o.Thumbprint).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            retired.ExceptWith(current);
+
+            // A leaf can be shared by multiple orders. Keep the public copy if
+            // a remaining order depends on a PFX owned by the removed order.
+            PreservePublicLeaves(renewal, files.Where(x => x.Named && x.Suffix == PfxPostFix).Select(x => x.File), current);
+            ClearCache(files.Where(x => x.Named || (x.Suffix == CertificateSnapshot.PublicLeafSuffix &&
+                ParseHashedFile(x.File.Name) is { } parsed && retired.Contains(parsed.Hash))).Select(x => x.File));
+        }
 
         // Force key rotation after revocation, including legacy shared keys.
         void ICacheService.Revoke(Renewal renewal) =>
@@ -236,18 +269,18 @@ namespace PKISharp.WACS.Services
             var fileCache = default(CertificateInfoCache);
             while (fileCache == null && cacheVersion > 0)
             {
-                var fileName = GetPath(order.Renewal, $"-{CacheKey(order, cacheVersion)}{PfxPostFix}");
-                fileCache = cachedInfos.Where(x => x.CacheFile.FullName == fileName).FirstOrDefault();
+                var fileName = GetPath(order.Renewal, $"-{PfxCacheKey(order, cacheVersion)}{PfxPostFix}");
+                fileCache = cachedInfos.FirstOrDefault(x => PathComparer.Equals(x.CacheFile.FullName, fileName));
                 if (fileCache == null)
                 {
                     _log.Verbose("v{current} cache key not found, fall back to v{next}", cacheVersion, cacheVersion - 1);
                 }
                 cacheVersion--;
             }
-            if (fileCache == null)
+            if (fileCache == null && !order.Renewal.UseProfileSpecificPfxCache)
             {
                 var legacyFile = GetPath(order.Renewal, PfxPostFixLegacy);
-                var candidate = cachedInfos.Where(x => x.CacheFile.FullName == legacyFile).FirstOrDefault();
+                var candidate = cachedInfos.FirstOrDefault(x => PathComparer.Equals(x.CacheFile.FullName, legacyFile));
                 if (candidate != null)
                 {
                     if (Match(candidate, order.Target))
@@ -264,7 +297,8 @@ namespace PKISharp.WACS.Services
                     _log.Debug("No cached certificate could be found");
                 }
             }
-            return fileCache;
+            return fileCache != null && DeploymentHistory.WasRevoked(order.Renewal.History, fileCache.Thumbprint)
+                ? null : fileCache;
         }
 
         private IEnumerable<(CertificateInfoCache Info, bool Named)> Certificates(Renewal renewal, string order)
@@ -306,7 +340,13 @@ namespace PKISharp.WACS.Services
         /// to make sure that future releases don't invalidate 
         /// the entire cache on upgrades.
         /// </summary>
-        private const int MaxCacheKeyVersion = 4;
+        private const int MaxCacheKeyVersion = 5;
+
+        // The profile affects certificate reuse, independently of the CSR and
+        // private key. An empty profile requests the authority's default.
+        private string PfxCacheKey(Order order, int version = MaxCacheKeyVersion) =>
+            CacheKey(order, version, order.Renewal.UseProfileSpecificPfxCache
+                ? order.Renewal.EffectiveProfile(_settings) ?? string.Empty : null);
 
         /// <summary>
         /// To check if it's possible to reuse a previously retrieved
@@ -317,7 +357,7 @@ namespace PKISharp.WACS.Services
         /// <param name="renewal"></param>
         /// <param name="target"></param>
         /// <returns></returns>
-        private static string CacheKey(Order order, int version = MaxCacheKeyVersion)
+        private static string CacheKey(Order order, int version = MaxCacheKeyVersion, string? profile = null)
         {
             // Check if we can reuse a cached certificate and/or order
             // based on currently active set of parameters and shape of 
@@ -341,10 +381,20 @@ namespace PKISharp.WACS.Services
                 // step accordingly.
                 cacheKeyBuilder.Append(string.Join(',', order.Target.Parts.Select(p => p.SiteId ?? 0)));
             }
+            if (profile != null)
+            {
+                cacheKeyBuilder.Append("|profile:").Append(profile);
+            }
             var key = cacheKeyBuilder.ToString().SHA1();
             if (version > 2)
             {
-                key = $"{order.CacheKeyPart ?? "main"}-{key}";
+                var name = order.CacheKeyPart ?? "main";
+                // Do not build paths from unrepresentable legacy components.
+                if (version >= 5 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                {
+                    name = OrderComponent(name);
+                }
+                key = $"{name}-{key}";
             }
             return key;
         }
@@ -365,7 +415,7 @@ namespace PKISharp.WACS.Services
                     ? previous : new CertificateInfoCache(pfxFileInfo, password));
         }
 
-        private readonly ConcurrentDictionary<string, CertificateInfoCache> _infoCache = new();
+        private readonly ConcurrentDictionary<string, CertificateInfoCache> _infoCache = new(PathComparer);
 
         /// <summary>
         /// Path where the private key may be stored
@@ -387,8 +437,16 @@ namespace PKISharp.WACS.Services
             return keyFile;
         }
 
-        internal static string CsrPath(ISettings settings, Order order) =>
-            Path.Combine(settings.Cache.CachePath, $"{order.Renewal.Id}-{CacheKey(order)}{CsrPostFix}");
+        private static string CsrPath(ISettings settings, Order order, int version) =>
+            Path.Combine(settings.Cache.CachePath, $"{order.Renewal.Id}-{CacheKey(order, version)}{CsrPostFix}");
+
+        internal static string CsrPath(ISettings settings, Order order)
+        {
+            var path = CsrPath(settings, order, MaxCacheKeyVersion);
+            if (File.Exists(path)) { return path; }
+            var legacy = CsrPath(settings, order, 4);
+            return File.Exists(legacy) ? legacy : path;
+        }
 
         /// <summary>
         /// Save CSR to the cache
@@ -398,10 +456,11 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         public async Task StoreCsr(Order order, string csr)
         {
-            ClearCache(Files(order.Renewal, order.CacheKeyPart ?? "main")
-                .Where(x => x.Named && x.Suffix == CsrPostFix).Select(x => x.File));
-            var csrPath = new FileInfo(CsrPath(_settings, order));
+            var csrPath = new FileInfo(CsrPath(_settings, order, MaxCacheKeyVersion));
             await csrPath.SafeWrite(csr);
+            ClearCache(Files(order.Renewal, order.CacheKeyPart ?? "main")
+                .Where(x => x.Named && x.Suffix == CsrPostFix && !PathComparer.Equals(x.File.FullName, csrPath.FullName))
+                .Select(x => x.File));
             _log.Debug("CSR stored at {path} in certificate cache folder {folder}",
                 csrPath.Name,
                 csrPath.Directory?.FullName);
@@ -415,16 +474,15 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         public async Task<ICertificateInfo> StorePfx(Order order, CertificateOption option)
         {
-            var path = GetPath(order.Renewal, $"-{CacheKey(order)}{PfxPostFix}");
+            var path = GetPath(order.Renewal, $"-{PfxCacheKey(order)}{PfxPostFix}");
             var previous = Files(order.Renewal, order.CacheKeyPart ?? "main")
                 .Where(x => order.CacheKeyPart == null
-                    ? x.File.FullName == path || x.Suffix == PfxPostFixLegacy
+                    ? PathComparer.Equals(x.File.FullName, path) || x.Suffix == PfxPostFixLegacy
                     : x.Named && x.Suffix == PfxPostFix)
                 .Select(x => x.File).ToArray();
             if (previous.Length != 0)
             {
                 PreserveInstalledLeaves(order.Renewal, previous);
-                ClearCache(previous);
             }
 
             var save = option.WithPrivateKey;
@@ -434,6 +492,8 @@ namespace PKISharp.WACS.Services
             }
 
             var cache = await save.PfxSave(path, order.Renewal.PfxPassword?.Value);
+            _infoCache.TryRemove(cache.FullName, out _);
+            ClearCache(previous.Where(file => !PathComparer.Equals(file.FullName, cache.FullName)));
         
             if (_settings.Cache.ReuseDays <= 0)
             {
@@ -457,7 +517,7 @@ namespace PKISharp.WACS.Services
             HashSet<string> current;
             try
             {
-                current = CertificateSnapshot.CurrentThumbprints(renewal.History);
+                current = CertificateSnapshot.CurrentThumbprints(renewal.History, forInstallation: true);
             }
             catch (InvalidDataException ex)
             {
@@ -468,13 +528,18 @@ namespace PKISharp.WACS.Services
             var suffix = CertificateSnapshot.PublicLeafSuffix;
             ClearCache(_cache.EnumerateFiles($"*{suffix}").Where(f =>
                 ParseHashedFile(f.Name) is { } parsed && parsed.Owner == renewal.Id && !current.Contains(parsed.Hash)));
+            PreservePublicLeaves(renewal, previous, current);
+        }
+
+        private void PreservePublicLeaves(Renewal renewal, IEnumerable<FileInfo> previous, HashSet<string> current)
+        {
             if (current.Count == 0) { return; }
 
             // Installation follows cache replacement. Keep only public DER from
             // successful orders, so a failed retry cannot displace the last success.
             var error = CertificateSnapshot.ReadMatches(previous, renewal.PfxPassword?.Value, current, cert =>
             {
-                var path = GetPath(renewal, $"-{cert.Thumbprint}{suffix}");
+                var path = GetPath(renewal, $"-{cert.Thumbprint}{CertificateSnapshot.PublicLeafSuffix}");
                 var temp = Path.Combine(_cache.FullName, Path.GetRandomFileName());
                 try
                 {
@@ -501,23 +566,59 @@ namespace PKISharp.WACS.Services
         /// <param name="renewal"></param>
         /// <param name="order"></param>
         /// <returns></returns>
-        public CertificateInfoCache? PreviousInfo(Renewal renewal, string order)
+        public CertificateInfoCache? PreviousInfo(Renewal renewal, string order) =>
+            FindPrevious(renewal, order, DeploymentHistory.Current(renewal.History, order));
+
+        public CertificateInfoCache? PreviousForInstallation(Renewal renewal, string order) =>
+            FindPrevious(renewal, order, DeploymentHistory.Current(renewal.History, order, forInstallation: true));
+
+        private CertificateInfoCache? FindPrevious(Renewal renewal, string order, string? thumbprint)
         {
             var matches = Certificates(renewal, order).OrderByDescending(x => x.Info.Leaf.NotBefore).ToList();
-            var named = matches.FirstOrDefault(x => x.Named).Info;
-            if (named != null) { return named; }
-
-            // A legacy filename cannot identify a split order. Only use a known
-            // fingerprint, or a single legacy file for an unsplit renewal.
-            var thumbprint = renewal.History.OrderByDescending(h => DueDateRuntimeService.Utc(h.Date))
-                .SelectMany(h => h.OrderResults)
-                .FirstOrDefault(o => o.Success == true && string.Equals(o.Name, order, StringComparison.OrdinalIgnoreCase))?.Thumbprint;
-            if (thumbprint != null)
+            if (thumbprint == null)
             {
-                return matches.FirstOrDefault(x => x.Info.Thumbprint.Equals(thumbprint, StringComparison.OrdinalIgnoreCase)).Info;
+                // Legacy caches can predate order history. A missing, revoked or
+                // failed order must never be inferred to be installed from a file.
+                if (renewal.History.SelectMany(h => h.OrderResults).Any(o =>
+                    string.Equals(o.Name, order, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return null;
+                }
+                var named = matches.FirstOrDefault(x => x.Named).Info;
+                if (named != null) { return named; }
+                return matches.Count == 1 && order == "main" && OrderNames(renewal).All(n => n == "main")
+                    ? matches[0].Info : null;
             }
-            return matches.Count == 1 && order == "main" && OrderNames(renewal).All(n => n == "main")
-                ? matches[0].Info : null;
+
+            var installed = matches.FirstOrDefault(x => x.Info.Thumbprint.Equals(thumbprint, StringComparison.OrdinalIgnoreCase)).Info;
+
+            // Issuance replaces the PFX before installation. A failed replacement
+            // may leave the last successful certificate only in the public cache.
+            if (matches.FirstOrDefault(x => x.Named).Info is { } pending &&
+                !matches.Any(x => x.Named && x.Info.Thumbprint.Equals(thumbprint, StringComparison.OrdinalIgnoreCase)))
+            {
+                _log.Warning("Order {order} has cached certificate {cached} but last deployed {installed}. Check the active bindings.",
+                    order, pending.Thumbprint, thumbprint);
+            }
+            if (installed != null) { return installed; }
+            var snapshotName = $"{renewal.Id}-{thumbprint}{CertificateSnapshot.PublicLeafSuffix}";
+            var snapshot = Files(renewal, order).FirstOrDefault(x => x.Suffix == CertificateSnapshot.PublicLeafSuffix &&
+                x.File.Name.Equals(snapshotName, StringComparison.OrdinalIgnoreCase)).File;
+            if (snapshot != null)
+            {
+                try
+                {
+                    CertificateSnapshot.RequireRegularPath(snapshot);
+                    var leaf = new CertificateInfoCache(snapshot);
+                    if (leaf.Thumbprint.Equals(thumbprint, StringComparison.OrdinalIgnoreCase)) { return leaf; }
+                }
+                catch (Exception ex)
+                {
+                    _log.Warning(ex, "Unable to read {file} from certificate cache", snapshot.Name);
+                }
+            }
+            _log.Warning("The last deployed certificate {thumbprint} for order {order} is missing or unreadable", thumbprint, order);
+            return null;
         }
     }
 }

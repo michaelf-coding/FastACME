@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,15 +20,20 @@ internal sealed class UpdateException(string message, Exception? inner = null) :
     /// <summary>Files were replaced and could not be restored.</summary>
     internal bool Incomplete { get; init; }
 
+    internal bool ServiceFailure { get; init; }
+
     /// <summary>Another update or a renewal was running. Nothing was changed.</summary>
     internal bool Busy { get; init; }
 }
 
+internal enum RecoveryResult { None, Busy, Restored, Resumed }
+
 /// <summary>The parts of the system that the updater controls. Replaceable for tests.</summary>
 internal interface IUpdateHost
 {
-    /// <summary>Stop the services that run this installation and describe how to restore them.</summary>
-    ServiceSnapshot StopServices();
+    /// <summary>Capture restart intent without stopping anything.</summary>
+    ServiceSnapshot CaptureServices();
+    void StopServices();
 
     /// <summary>Let the installed version update the service configuration, then start the services.</summary>
     Task StartServices(ServiceSnapshot services);
@@ -48,11 +54,12 @@ internal sealed record Installation
     /// <summary>Second folder that plugins are loaded from.</summary>
     public required string PluginFolder { get; init; }
 
-    /// <summary>Folder for downloads and the backup.</summary>
+    /// <summary>Shared updater lock and per-installation folders.</summary>
     public required string UpdateFolder { get; init; }
 
     /// <summary>Folder whose subfolders hold the renewals of each ACME endpoint.</summary>
     public required string ConfigurationRoot { get; init; }
+    public required Uri BaseUri { get; init; }
     public required Version Version { get; init; }
     public required string DisplayVersion { get; init; }
     public required bool Pluggable { get; init; }
@@ -77,7 +84,7 @@ internal sealed record UpdatePlan(UpdateManifest Manifest, IReadOnlyList<(Update
 /// Replaces the files of an installation with those of a newer release and restores them when the
 /// new version does not work. Only accepts files that a verified manifest lists.
 /// </summary>
-internal sealed class UpdateInstaller(Installation installation, IUpdateHost host, ILogService log)
+internal sealed partial class UpdateInstaller(Installation installation, IUpdateHost host, ILogService log)
 {
     internal const string JournalFile = "update-in-progress.json";
     private const string BackupFolder = "previous", OlderFolder = "older", DownloadFolder = "download";
@@ -90,10 +97,23 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
     /// <summary>Opens a release file by name.</summary>
     internal delegate Task<Stream> OpenFile(UpdateFile file, CancellationToken cancellationToken);
 
-    private string Backup => Path.Combine(installation.UpdateFolder, BackupFolder);
-    private string Older => Path.Combine(installation.UpdateFolder, OlderFolder);
-    private string Downloads => Path.Combine(installation.UpdateFolder, DownloadFolder);
+    // Two program folders can share a configuration root. The lock serializes changes, but
+    // each program must keep its own downloads and backups even after a process exits.
+    internal string StateFolder { get; } = Path.Combine(installation.UpdateFolder, InstallationId(installation.ProgramFolder));
+    private string Backup => Path.Combine(StateFolder, BackupFolder);
+    private string Older => Path.Combine(StateFolder, OlderFolder);
+    private string Downloads => Path.Combine(StateFolder, DownloadFolder);
     private string InProgress => Path.Combine(installation.ProgramFolder, JournalFile);
+
+    private static string InstallationId(string programFolder)
+    {
+        var path = Canonical(programFolder);
+        if (OperatingSystem.IsWindows())
+        {
+            path = path.ToUpperInvariant();
+        }
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..32];
+    }
 
     /// <summary>
     /// Select the files to install. Throws when the update needs a person to do more than confirm it.
@@ -214,16 +234,12 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
     }
 
     /// <summary>
-    /// Install the downloaded archives. When this method throws, the previous version is in place
-    /// again unless the exception says otherwise.
+    /// Install the downloaded archives. The journal remains until service startup succeeds.
     /// </summary>
     internal async Task Install(UpdatePlan plan, InstallationHealth before)
     {
         using var locks = await AcquireLocks();
-        if (File.Exists(InProgress))
-        {
-            throw new UpdateException("An earlier update was interrupted. Start FastACME again as administrator or root to restore the previous version.");
-        }
+        RequireNoPendingUpdate();
         DeleteReplacedFiles(installation.ProgramFolder, installation.PluginFolder);
         var staged = new List<(string New, string Target)>();
         try
@@ -239,115 +255,213 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
             throw;
         }
 
-        var journal = new UpdateJournal
-        {
-            From = installation.DisplayVersion,
-            To = plan.Manifest.Version.ToString(),
-            RollbackSafe = plan.Manifest.RollbackSafe,
-            Folder = installation.UpdateFolder,
-            Files = [],
-            Services = ServiceSnapshot.None
-        };
+        UpdateJournal journal;
+        var rotated = false;
         try
         {
+            var services = host.CaptureServices();
             KeepOlder();
-            journal = journal with { Files = CopyToBackup(staged) };
-            journal = journal with { Services = host.StopServices() };
+            rotated = true;
+            journal = new UpdateJournal
+            {
+                From = installation.DisplayVersion,
+                To = plan.Manifest.Version.ToString(),
+                RollbackSafe = plan.Manifest.RollbackSafe,
+                Folder = Canonical(StateFolder),
+                ProgramFolder = Canonical(installation.ProgramFolder),
+                PluginFolder = Canonical(installation.PluginFolder),
+                BaseUri = installation.BaseUri,
+                Transaction = Guid.NewGuid(),
+                StartingServices = false,
+                Files = CopyToBackup(staged),
+                Services = services
+            };
             Write(Path.Combine(Backup, BackupJournal), journal);
             Write(InProgress, journal);
         }
-        catch (Exception)
+        catch
         {
-            // Nothing was replaced yet
-            staged.ForEach(s => File.Delete(s.New));
-            File.Delete(InProgress);
-            await host.RestoreServices(journal.Services);
-            DiscardBackup();
+            staged.ForEach(s => TryDelete(s.New));
+            if (rotated)
+            {
+                DiscardBackup();
+            }
             throw;
         }
 
         try
         {
-            // The executable is last, so an interrupted update leaves a version that can restore the files
+            host.StopServices();
             foreach (var (source, target) in staged.OrderBy(s => IsExecutable(s.Target)))
             {
                 Replace(source, target);
             }
-            var after = await host.TestInstallation();
-            if (after.Version != journal.To)
-            {
-                throw new UpdateException($"The new program reports version {after.Version}.");
-            }
+            var after = await VerifyVersion(journal.To);
             if (after.Renewals < before.Renewals || after.Plugins < before.Plugins)
             {
                 throw new UpdateException($"FastACME {after.Version} started with {after.Renewals} of {before.Renewals} renewals " +
                     $"and {after.Plugins} of {before.Plugins} plugins.");
             }
-            try
-            {
-                await host.StartServices(journal.Services);
-            }
-            catch (Exception ex) when (!journal.RollbackSafe)
-            {
-                // The service may already have converted its data
-                log.Error(ex, "FastACME {version} is installed, but the reporter service did not start. Check wacs --collector status.", journal.To);
-            }
+
+            // After this point the reporter may have migrated its data, even if startup throws.
+            var starting = journal with { StartingServices = true };
+            Write(Path.Combine(Backup, BackupJournal), starting);
+            Write(InProgress, starting);
+            journal = starting;
+            await RestartServices(journal, restoring: false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!journal.StartingServices || journal.RollbackSafe)
         {
-            staged.ForEach(s => File.Delete(s.New));
-            await Restore(journal, ex);
+            await Restore(journal);
             throw new UpdateException($"The update to FastACME {journal.To} failed. Version {journal.From} was restored. {ex.Message}",
-                ex is UpdateException ? null : ex);
+                ex is UpdateException ? null : ex) { ServiceFailure = ex is UpdateException { ServiceFailure: true } };
         }
-        File.Delete(InProgress);
-        DeleteFolder(Older);
-        DeleteFolder(Downloads);
+        Complete(restoring: false);
     }
 
-    /// <summary>The version that a rollback restores, or null when there is none.</summary>
+    private async Task<InstallationHealth> VerifyVersion(string expected)
+    {
+        var health = await host.TestInstallation();
+        return health.Version == expected ? health
+            : throw new UpdateException($"The program reports version {health.Version}. Expected {expected}.");
+    }
+
+    private void RequireNoPendingUpdate()
+    {
+        if (Pending(installation.ProgramFolder))
+        {
+            throw new UpdateException("An earlier update was interrupted. Start FastACME again as administrator or root to finish recovery.")
+                { Incomplete = true };
+        }
+    }
+
+    /// <summary>The version that a rollback restores, or null when there is none for this installation.</summary>
     internal UpdateJournal? Previous()
     {
-        var journal = Read(Path.Combine(Backup, BackupJournal));
-        return journal != null && journal.To == installation.DisplayVersion ? journal : null;
+        var path = Path.Combine(Backup, BackupJournal);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+        var journal = Read(path);
+        if (journal.To != installation.DisplayVersion || !BelongsHere(journal))
+        {
+            return null;
+        }
+        // Refuse a new rollback before creating a pending transaction on a working installation.
+        RequireBackupFiles(journal);
+        return journal;
     }
+
+    private void RequireBackupFiles(UpdateJournal journal)
+    {
+        if (journal.Files.Any(f => f.Backup != null && !File.Exists(Path.Combine(Backup, f.Backup))))
+        {
+            throw new UpdateException($"The backup in {Backup} is incomplete.");
+        }
+    }
+
+    private static string Canonical(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+
+    private static bool SamePath(string path, string expected) => Path.IsPathFullyQualified(path) &&
+        string.Equals(Canonical(path), Canonical(expected), OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private static bool Within(string path, string folder)
+    {
+        var relative = Path.GetRelativePath(folder, path);
+        return !Path.IsPathRooted(relative) && relative is not (".." or ".") &&
+            !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    private bool BelongsHere(UpdateJournal journal) =>
+        SamePath(journal.ProgramFolder, installation.ProgramFolder) &&
+        SamePath(journal.PluginFolder, installation.PluginFolder) &&
+        SamePath(journal.Folder, StateFolder) &&
+        journal.Files.Any(f => f.Backup != null && SamePath(f.Path, Path.Combine(installation.ProgramFolder, installation.Executable))) &&
+        journal.Files.All(f => Path.IsPathFullyQualified(f.Path) &&
+            (Within(f.Path, installation.ProgramFolder) || Within(f.Path, installation.PluginFolder)) &&
+            (f.Backup == null || (f.Backup.Length > 0 && f.Backup == Path.GetFileName(f.Backup))));
 
     /// <summary>Restore the version that the last update replaced.</summary>
     internal async Task<UpdateJournal> Rollback()
     {
         using var locks = await AcquireLocks();
-        var journal = Previous() ?? throw new UpdateException("There is no previous version to restore.");
+        RequireNoPendingUpdate();
+        var journal = Previous() ?? throw new UpdateException("There is no previous version to restore for this installation.");
         if (!journal.RollbackSafe)
         {
             throw new UpdateException($"FastACME {journal.From} cannot read data written by {journal.To}. Restore a backup of the " +
                 "configuration together with the previous version.");
         }
-        // The service setup may have changed since the update
-        var services = host.StopServices();
-        journal = journal with { Services = journal.Services with { Running = services.Running } };
+        // Preserve the operator's current choices and roll back only unit files still installed.
+        var services = host.CaptureServices();
+        journal = journal with
+        {
+            BaseUri = installation.BaseUri,
+            Services = services with
+            {
+                Units = services.Units.ToDictionary(p => p.Key, p => journal.Services.Units.GetValueOrDefault(p.Key, p.Value))
+            }
+        };
         Write(InProgress, journal);
-        await Restore(journal, null);
+        await Restore(journal);
         return journal;
     }
 
-    /// <summary>
-    /// Restore the previous version when an update was interrupted. Returns false when there is
-    /// nothing to restore or the updater is still running.
-    /// </summary>
-    internal static async Task<bool> Recover(string programFolder, Func<UpdateJournal, UpdateInstaller> installer)
+    internal static bool Pending(string programFolder)
     {
+        try
+        {
+            _ = File.GetAttributes(Path.Combine(programFolder, JournalFile));
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Only an absent journal permits normal startup. Failures propagate to the startup gate.</summary>
+    internal static async Task<RecoveryResult> Recover(string programFolder, Func<UpdateJournal, UpdateInstaller> installer)
+    {
+        if (!Pending(programFolder))
+        {
+            return RecoveryResult.None;
+        }
         var path = Path.Combine(programFolder, JournalFile);
-        if (!File.Exists(path) || !PathTrust.IsTrusted(new FileInfo(path)) || Read(path) is not { } journal)
+        var journal = Read(path);
+        var updater = installer(journal);
+        if (!SamePath(journal.ProgramFolder, programFolder) || !updater.BelongsHere(journal))
         {
-            return false;
+            throw new UpdateException("The interrupted update belongs to a different installation. Check the program and plugin folders.")
+                { Incomplete = true };
         }
-        using var active = await RenewalLock.AcquireAsync(journal.Folder, TimeSpan.Zero);
-        if (active == null || !File.Exists(path))
+        try
         {
-            return false;
+            using var locks = await updater.AcquireLocks();
+            if (!Pending(programFolder))
+            {
+                // Another process finished while this executable was loading. Do not dispatch it.
+                return RecoveryResult.Busy;
+            }
+            var current = Read(path);
+            if (current.Transaction != journal.Transaction || !updater.BelongsHere(current))
+            {
+                return RecoveryResult.Busy;
+            }
+            if (current.StartingServices && !current.RollbackSafe)
+            {
+                await updater.Resume(current);
+                return RecoveryResult.Resumed;
+            }
+            await updater.Restore(current);
+            return RecoveryResult.Restored;
         }
-        await installer(journal).Restore(journal, null);
-        return true;
+        catch (UpdateException ex) when (ex.Busy)
+        {
+            return RecoveryResult.Busy;
+        }
     }
 
     /// <summary>Remove files that could not be deleted while they were in use.</summary>
@@ -360,44 +474,99 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
         }
     }
 
-    private async Task Restore(UpdateJournal journal, Exception? cause)
+    private async Task Resume(UpdateJournal journal)
+    {
+        host.StopServices();
+        await VerifyVersion(journal.To);
+        await RestartServices(journal, restoring: false);
+        Complete(restoring: false);
+    }
+
+    private async Task Restore(UpdateJournal journal)
     {
         try
         {
+            var backup = Read(Path.Combine(Backup, BackupJournal));
+            if (backup.Transaction != journal.Transaction || !BelongsHere(backup) ||
+                !backup.Files.SequenceEqual(journal.Files) || backup.From != journal.From || backup.To != journal.To ||
+                backup.RollbackSafe != journal.RollbackSafe)
+            {
+                throw new UpdateException("The backup is incomplete or belongs to a different update.");
+            }
+            RequireBackupFiles(journal);
+            host.StopServices();
             foreach (var file in journal.Files.OrderBy(f => IsExecutable(f.Path)))
             {
+                var source = file.Path + NewSuffix;
                 if (file.Backup == null)
                 {
+                    TryDelete(source);
                     if (File.Exists(file.Path))
                     {
                         Remove(file.Path);
                     }
                     continue;
                 }
-                var source = file.Path + NewSuffix;
                 File.Copy(Path.Combine(Backup, file.Backup), source, overwrite: true);
                 Replace(source, file.Path);
+            }
+            await VerifyVersion(journal.From);
+        }
+        catch (Exception ex)
+        {
+            throw new UpdateException($"FastACME {journal.From} could not be restored. Keep the backup in {Backup} and follow " +
+                $"the recovery steps in docs/updates.md. {ex.Message}", ex) { Incomplete = true };
+        }
+        await RestartServices(journal, restoring: true);
+        Complete(restoring: true);
+    }
+
+    private async Task RestartServices(UpdateJournal journal, bool restoring)
+    {
+        try
+        {
+            if (restoring)
+            {
+                await host.RestoreServices(journal.Services);
+            }
+            else
+            {
+                await host.StartServices(journal.Services);
             }
         }
         catch (Exception ex)
         {
-            throw new UpdateException($"FastACME {journal.From} could not be restored. Copy the files from {Backup} to " +
-                $"{installation.ProgramFolder} manually. {ex.Message}", cause ?? ex) { Incomplete = true };
+            throw new UpdateException($"The reporter service for FastACME {(restoring ? journal.From : journal.To)} " +
+                "could not be restarted. Check wacs --collector status.", ex) { Incomplete = true, ServiceFailure = true };
         }
-        foreach (var file in journal.Files)
-        {
-            TryDelete(file.Path + NewSuffix);
-        }
-        File.Delete(InProgress);
-        DiscardBackup();
-        DeleteFolder(Downloads);
+    }
+
+    private void Complete(bool restoring)
+    {
+        // Until the journal is gone a retry must still have a complete backup and restart intent.
         try
         {
-            await host.RestoreServices(journal.Services);
+            File.Delete(InProgress);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            log.Error(ex, "FastACME {version} was restored, but the reporter service did not start. Check wacs --collector status.", journal.From);
+            throw new UpdateException("FastACME restarted but the update journal could not be removed.", ex) { Incomplete = true };
+        }
+        try
+        {
+            if (restoring)
+            {
+                DiscardBackup();
+            }
+            else
+            {
+                DeleteFolder(Older);
+            }
+            DeleteFolder(Downloads);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Warning(ex, "FastACME restarted but some temporary update files could not be removed.");
         }
     }
 
@@ -425,9 +594,17 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
             {
                 throw new UpdateException($"{file.Name} contains an invalid entry.");
             }
-            // Plugins can share libraries
-            if (staged.Any(s => s.Target == target))
+            // Shared dependencies must produce the same installation in either order.
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var existing = staged.FirstOrDefault(s => string.Equals(s.Target, target, comparison));
+            if (existing.New != null)
             {
+                using var previous = File.OpenRead(existing.New);
+                using var incoming = entry.Open();
+                if (entry.Length != previous.Length || !SHA256.HashData(previous).AsSpan().SequenceEqual(SHA256.HashData(incoming)))
+                {
+                    throw new UpdateException($"Conflicting copies of {entry.FullName} in the update archives.");
+                }
                 continue;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -500,25 +677,39 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
 
     private static void Replace(string source, string target)
     {
-        // Windows refuses to overwrite a file that is in use, but allows to rename it
-        if (OperatingSystem.IsWindows() && File.Exists(target))
+        try
         {
-            var old = Displaced(target);
-            File.Move(target, old);
+            File.Move(source, target, overwrite: true);
+        }
+        catch (Exception ex) when (OperatingSystem.IsWindows() && (ex is IOException or UnauthorizedAccessException) && File.Exists(target))
+        {
+            // Windows will not remove the last link to a running image. Keep an extra link
+            // until the process exits. A crash on either side of the rename leaves target present.
+            var old = LinkRunningFile(target);
             try
             {
-                File.Move(source, target);
+                File.Move(source, target, overwrite: true);
             }
-            catch (Exception)
+            finally
             {
-                File.Move(old, target);
-                throw;
+                TryDelete(old);
             }
-            TryDelete(old);
-            return;
         }
-        File.Move(source, target, overwrite: true);
     }
+
+    internal static string LinkRunningFile(string target)
+    {
+        var old = Displaced(target);
+        if (!CreateHardLinkW(old, target, 0))
+        {
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+        }
+        return old;
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CreateHardLinkW(string link, string existing, nint security);
 
     private static void Remove(string path)
     {
@@ -554,13 +745,16 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
                 throw new UpdateException($"The configuration folder is inside {plugins}. Move it to another folder or update manually.");
             }
         }
-        if (!Directory.Exists(folder))
+        foreach (var path in new[] { folder, StateFolder })
         {
-            PathTrust.CreateProtectedDirectory(folder);
-        }
-        if (!PathTrust.IsTrusted(new DirectoryInfo(folder)))
-        {
-            throw new UpdateException($"{folder} fails the ownership and permission check. See docs/troubleshooting.md.");
+            if (!Directory.Exists(path))
+            {
+                PathTrust.CreateProtectedDirectory(path);
+            }
+            if (!PathTrust.IsTrusted(new DirectoryInfo(path)))
+            {
+                throw new UpdateException($"{path} fails the ownership and permission check. See docs/troubleshooting.md.");
+            }
         }
     }
 
@@ -575,7 +769,7 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
                 ?? throw new UpdateException("Another update is running.") { Busy = true });
             foreach (var folder in Directory.EnumerateDirectories(installation.ConfigurationRoot)
                 .Where(folder => File.Exists(Path.Combine(folder, RenewalLock.FileName)))
-                .Where(folder => Path.GetFullPath(folder) != Path.GetFullPath(installation.UpdateFolder)))
+                .Where(folder => !SamePath(Path.GetFullPath(folder), installation.UpdateFolder)))
             {
                 locks.Add(await RenewalLock.AcquireAsync(folder, LockWait, () => log.Information("Waiting for running renewals to finish..."))
                     ?? throw new UpdateException("Renewals are still running. Try again later.") { Busy = true });
@@ -602,16 +796,26 @@ internal sealed class UpdateInstaller(Installation installation, IUpdateHost hos
         }
     }
 
-    private static UpdateJournal? Read(string path)
+    private static UpdateJournal Read(string path)
     {
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize(File.ReadAllBytes(path), UpdateJournalJson.Default.UpdateJournal) : null;
+            if (PathTrust.IsTrusted(new FileInfo(path)) &&
+                JsonSerializer.Deserialize(File.ReadAllBytes(path), UpdateJournalJson.Default.UpdateJournal) is
+                {
+                    Transaction: var id, ProgramFolder.Length: > 0, PluginFolder.Length: > 0, Folder.Length: > 0,
+                    From.Length: > 0, To.Length: > 0, BaseUri.IsAbsoluteUri: true,
+                    Files.Count: > 0, Services: { Running: not null, Units: not null }
+                } journal && id != Guid.Empty && journal.Files.All(f => f is { Path.Length: > 0 }))
+            {
+                return journal;
+            }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return null;
+            throw new UpdateException($"Unable to read the update journal at {path}.", ex) { Incomplete = true };
         }
+        throw new UpdateException($"Invalid or untrusted update journal at {path}.") { Incomplete = true };
     }
 
     private static void Write(string path, UpdateJournal journal)

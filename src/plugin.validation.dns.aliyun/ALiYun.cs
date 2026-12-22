@@ -1,13 +1,14 @@
-﻿using AlibabaCloud.OpenApiClient.Models;
+// Modified by the FastACME project from simple-acme.
+using AlibabaCloud.OpenApiClient.Models;
 using AlibabaCloud.SDK.Alidns20150109;
 using AlibabaCloud.SDK.Alidns20150109.Models;
-using AlibabaCloud.TeaUtil.Models;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using System;
-using System.Linq;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -34,131 +35,97 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             });
         }
 
+        private sealed record CreatedRecord(string Zone, string Name, string Id);
+        private readonly ConcurrentDictionary<DnsValidationRecord, CreatedRecord> _created = new();
+        protected override bool RetryAtParent => false;
+
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
             try
             {
-                var client = await GetClient();
-                var identifier = GetDomain(client, record) ?? throw new($"The domain name cannot be found: {record.Context.Identifier}");
-                var domain = record.Authority.Domain;
-                var value = record.Value;
-                //Add Record
-                return AddRecord(client, identifier, domain, value);
+                var zone = await GetDomain(record.Authority.Domain);
+                var name = RelativeRecordName(zone, record.Authority.Domain);
+                var added = await Add(new()
+                {
+                    DomainName = zone,
+                    RR = name,
+                    Type = "TXT",
+                    Value = record.Value
+                });
+                if (string.IsNullOrWhiteSpace(added?.RecordId) || added.RecordId == "0")
+                {
+                    throw new InvalidOperationException("Aliyun returned no record ID.");
+                }
+                _created[record] = new(zone, name, added.RecordId);
+                return true;
             }
             catch (Exception ex)
             {
-                Console.WriteLine(ex.Message);
-                //Out Error
-                _log.Error($"Unable to add ALiYunDNS record: {ex.Message}");
+                _log.Warning(ex, "Aliyun did not confirm the TXT addition. Check the delegated record before retrying.");
+                return false;
             }
-            return false;
         }
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            await Task.Delay(0);
-            try
+            if (!_created.TryRemove(record, out var created))
             {
-                var client = await GetClient();
-                var identifier = GetDomain(client, record) ?? throw new($"The domain name cannot be found: {record.Context.Identifier}");
-                var domain = record.Authority.Domain;
-                //Delete Record
-                _ = DelRecord(client, identifier, domain);
+                return;
             }
-            catch (Exception ex)
+
+            var current = await Read(new() { RecordId = created.Id });
+            if (current?.RecordId != created.Id || current.Type != "TXT" || current.Value != record.Value ||
+                !string.Equals(current.DomainName?.TrimEnd('.'), created.Zone, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(current.RR, created.Name, StringComparison.OrdinalIgnoreCase))
             {
-                Console.WriteLine(ex.Message);
-                //Out Error
-                _log.Error($"Unable to delete ALiYunDNS record: {ex.Message}");
+                throw new InvalidOperationException("Aliyun record details changed. Review the TXT record manually.");
+            }
+
+            var deleted = await Delete(new() { RecordId = created.Id });
+            if (deleted?.RecordId != created.Id)
+            {
+                throw new InvalidOperationException("Aliyun did not confirm deletion of the created TXT record.");
             }
         }
 
-        #region PrivateLogic
-
-        /// <summary>
-        /// Add Record
-        /// </summary>
-        /// <param name="domain">Domain</param>
-        /// <param name="subDomain">SubDomain</param>
-        /// <param name="value">Value</param>
-        /// <returns></returns>
-        private bool AddRecord(Client client, string domain, string subDomain, string value)
+        private async Task<string> GetDomain(string name)
         {
-            subDomain = subDomain.Replace($".{domain}", "");
-            //Delete Record
-            _ = DelRecord(client, domain, subDomain);
-            //Add Record
-            var addRecords = new AddDomainRecordRequest
+            var zones = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (var page = 1; ; page++)
             {
-                DomainName = domain,
-                RR = subDomain,
-                Type = "TXT",
-                Value = value
-            };
-            var runtime = new RuntimeOptions();
-            client.AddDomainRecordWithOptions(addRecords, runtime);
-            return true;
+                var result = await ListZones(new() { PageNumber = page, PageSize = 100 });
+                if (result.PageNumber != page || result.TotalCount == null ||
+                    result.Domains?.Domain is not { Count: > 0 } domains)
+                {
+                    throw new InvalidOperationException("Aliyun returned an incomplete zone list.");
+                }
+                foreach (var domain in domains)
+                {
+                    var zone = domain.DomainName.TrimEnd('.');
+                    zones.Add(zone, zone);
+                }
+                if (zones.Count == result.TotalCount)
+                {
+                    return FindBestMatch(zones, name)
+                        ?? throw new InvalidOperationException("No matching zone found in the Aliyun account.");
+                }
+                if (zones.Count > result.TotalCount)
+                {
+                    throw new InvalidOperationException("Aliyun returned an inconsistent zone count.");
+                }
+            }
         }
 
-        /// <summary>
-        /// Delete Record
-        /// </summary>
-        /// <param name="domain">Domain</param>
-        /// <param name="subDomain">SubDomain</param>
-        /// <returns></returns>
-        private bool DelRecord(Client client, string domain, string subDomain)
-        {
-            subDomain = subDomain.Replace($".{domain}", "");
-            //Get RecordID
-            var recordId = GetRecordID(client, domain, subDomain);
-            if (recordId == default) return false;
-            //Delete Record
-            var delRecords = new DeleteDomainRecordRequest
-            {
-                RecordId = recordId.ToString(),
-            };
-            var runtime = new RuntimeOptions();
-            client.DeleteDomainRecordWithOptions(delRecords, runtime);
-            return true;
-        }
+        internal virtual async Task<DescribeDomainsResponseBody> ListZones(DescribeDomainsRequest request) =>
+            (await (await GetClient()).DescribeDomainsAsync(request)).Body;
 
-        /// <summary>
-        /// Get RecordID
-        /// </summary>
-        /// <param name="domain">Domain</param>
-        /// <param name="subDomain">SubDomain</param>
-        /// <returns></returns>
-        private static string? GetRecordID(Client client, string domain, string subDomain)
-        {
-            var getRecords = new DescribeDomainRecordsRequest
-            {
-                DomainName = domain,
-            };
-            var runtime = new RuntimeOptions();
-            var data = client.DescribeDomainRecordsWithOptions(getRecords, runtime);
-            //Console.WriteLine(data);
-            var jsonDataLinq = data.Body.DomainRecords.Record.Where(w => w.RR == subDomain && w.Type == "TXT");
-            if (jsonDataLinq.Any()) return jsonDataLinq.First().RecordId;
-            return default;
-        }
+        internal virtual async Task<AddDomainRecordResponseBody> Add(AddDomainRecordRequest request) =>
+            (await (await GetClient()).AddDomainRecordAsync(request)).Body;
 
-        /// <summary>
-        /// Get Domain
-        /// </summary>
-        /// <param name="record">DnsValidationRecord</param>
-        /// <returns></returns>
-        private string? GetDomain(Client client, DnsValidationRecord record)
-        {
-            var detDomains = new DescribeDomainsRequest();
-            var runtime = new RuntimeOptions();
-            var data = client.DescribeDomainsWithOptions(detDomains, runtime);
-            //Console.WriteLine(data);
-            var myDomains = data.Body.Domains.Domain.Select(t => t.DomainName);
-            var zone = FindBestMatch(myDomains.ToDictionary(x => x), record.Authority.Domain);
-            if (zone != null) return zone;
-            return default;
-        }
+        internal virtual async Task<DescribeDomainRecordInfoResponseBody> Read(DescribeDomainRecordInfoRequest request) =>
+            (await (await GetClient()).DescribeDomainRecordInfoAsync(request)).Body;
 
-        #endregion PrivateLogic
+        internal virtual async Task<DeleteDomainRecordResponseBody> Delete(DeleteDomainRecordRequest request) =>
+            (await (await GetClient()).DeleteDomainRecordAsync(request)).Body;
     }
 }

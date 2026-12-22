@@ -21,11 +21,11 @@ namespace PKISharp.WACS.Collector
     {
         internal const string Name = "FastACMEReporter";
         private const string Unit = "fastacme-reporter.service";
-        private const string UnitPath = "/etc/systemd/system/" + Unit;
         private const string Systemctl = "/usr/bin/systemctl";
 
         /// <param name="pin">The local opt-in when it allows an action, otherwise null.</param>
-        internal static int Manage(string command, ActionPin? pin = null)
+        /// <param name="updating">The updater will restore the saved startup and running states.</param>
+        internal static int Manage(string command, ActionPin? pin = null, bool updating = false)
         {
             bool remoteActions = pin != null;
             if (command is "install" or "enable" && !TrustedExecutable())
@@ -38,7 +38,7 @@ namespace PKISharp.WACS.Collector
             }
             else if (OperatingSystem.IsLinux())
             {
-                ManageLinux(command, pin);
+                ManageLinux(command, pin, Linux, updating);
             }
             else if (command == "refresh")
             {
@@ -333,11 +333,42 @@ namespace PKISharp.WACS.Collector
 
         private const string ActionUnit = "fastacme-action.service";
         private const string ActionPath = "fastacme-action.path";
-        private const string ActionUnitPath = "/etc/systemd/system/" + ActionUnit;
-        private const string ActionPathPath = "/etc/systemd/system/" + ActionPath;
 
         /// <summary>True when commands go to the action service instead of a child process.</summary>
-        private static bool ActionServiceInstalled => OperatingSystem.IsLinux() && File.Exists(ActionPathPath);
+        private static bool ActionServiceInstalled => OperatingSystem.IsLinux() && File.Exists(Linux.UnitFile(ActionPath));
+
+        internal sealed record Systemd(
+            string Directory, string Executable, Func<string, bool> RootOwned, Action<ActionPin?> SavePin,
+            Func<bool> HasPin, Func<string[], (bool Success, string Output)> Run)
+        {
+            internal string UnitFile(string name) => Path.Combine(Directory, name);
+
+            // A failed systemctl invocation must not be journaled as a disabled or stopped unit.
+            internal bool Enabled(string name) => Run(["is-enabled", name]) switch
+            {
+                (true, "enabled" or "enabled-runtime") => true,
+                (false, "disabled") => false,
+                _ => throw new InvalidOperationException($"Could not determine whether {name} is enabled.")
+            };
+
+            internal bool Active(string name) => Run(["is-active", name]) switch
+            {
+                (true, "active" or "reloading") => true,
+                (false, "inactive" or "failed") => false,
+                _ => throw new InvalidOperationException($"Could not determine a stable running state for {name}.")
+            };
+
+            internal void Require(params string[] arguments)
+            {
+                if (!Run(arguments).Success)
+                {
+                    throw new InvalidOperationException($"systemctl {string.Join(' ', arguments)} failed.");
+                }
+            }
+        }
+
+        private static Systemd Linux => new("/etc/systemd/system", Environment.ProcessPath!, IsRootOwned,
+            ActionSpool.Machine.SavePin, () => File.Exists(ActionSpool.MachinePin), args => Execute(Systemctl, args));
 
         internal static ActionRoute GetActionRoute()
         {
@@ -358,13 +389,14 @@ namespace PKISharp.WACS.Collector
             }
         }
 
-        private static void ManageLinux(string command, ActionPin? pin)
+        internal static void ManageLinux(string command, ActionPin? pin, Systemd systemd, bool updating = false)
         {
-            var installed = File.Exists(UnitPath);
+            var unitPath = systemd.UnitFile(Unit);
+            var installed = File.Exists(unitPath);
             if (!installed && command == "refresh")
             {
                 // Without a reporter service, an earlier opt-in has nothing to keep.
-                SyncActionService(null);
+                SyncActionService(null, systemd);
                 return;
             }
             if (command == "status")
@@ -374,79 +406,98 @@ namespace PKISharp.WACS.Collector
                     Console.WriteLine("Reporter service not installed.");
                     return;
                 }
-                var enabled = Execute(Systemctl, "is-enabled", "--quiet", Unit).Success;
-                var active = Execute(Systemctl, "is-active", "--quiet", Unit).Success;
+                var enabled = systemd.Enabled(Unit);
+                var active = systemd.Active(Unit);
                 Console.WriteLine($"Reporter service enabled={enabled}, active={active}.");
-                if (ActionServiceInstalled)
+                if (File.Exists(systemd.UnitFile(ActionPath)))
                 {
-                    var queue = GetActionRoute() == ActionRoute.Queued;
+                    var queue = systemd.Active(ActionPath);
                     Console.WriteLine($"Remote action service installed, queue active={queue}.");
                 }
                 return;
             }
-            var executable = Environment.ProcessPath!;
+            var executable = systemd.Executable;
             var unit = LinuxUnit(executable);
-            var current = installed ? File.ReadAllText(UnitPath) : null;
-            if (installed && (File.GetAttributes(UnitPath).HasFlag(FileAttributes.ReparsePoint) ||
-                !IsRootOwned(UnitPath) || !KnownLinuxUnit(current, executable)))
+            var current = installed ? File.ReadAllText(unitPath) : null;
+            if (installed && (File.GetAttributes(unitPath).HasFlag(FileAttributes.ReparsePoint) ||
+                !systemd.RootOwned(unitPath) || !KnownLinuxUnit(current, executable)))
             {
                 throw new InvalidOperationException();
             }
             if (command == "refresh")
             {
-                // Apply a changed opt-in to an installed service. Leave a stopped service stopped.
-                if (SyncActionService(pin))
+                if (SyncActionService(pin, systemd))
                 {
+                    // Only a new opt-in inherits the reporter's state. The updater restores
+                    // the two units independently from its journal after refreshing the files.
+                    if (pin != null && !updating)
+                    {
+                        if (systemd.Enabled(Unit))
+                        {
+                            systemd.Require("enable", ActionPath);
+                        }
+                        if (systemd.Active(Unit))
+                        {
+                            systemd.Require("start", ActionPath);
+                        }
+                    }
                     Console.WriteLine(pin != null
                         ? "Remote action service installed. Allowed actions run in fastacme-action.service."
                         : "Remote action service removed.");
                 }
                 if (current != unit)
                 {
-                    File.WriteAllText(UnitPath, unit);
-                    Require(Systemctl, "daemon-reload");
-                    Require(Systemctl, "try-restart", Unit);
+                    File.WriteAllText(unitPath, unit);
+                    systemd.Require("daemon-reload");
+                    if (!updating)
+                    {
+                        systemd.Require("try-restart", Unit);
+                    }
                     Console.WriteLine("Reporter service updated. It can write only its own state.");
                 }
                 return;
             }
             if (command is "install" or "enable")
             {
-                SyncActionService(pin);
+                SyncActionService(pin, systemd);
                 if (!installed)
                 {
-                    using var output = new StreamWriter(new FileStream(UnitPath, FileMode.CreateNew, FileAccess.Write));
+                    using var output = new StreamWriter(new FileStream(unitPath, FileMode.CreateNew, FileAccess.Write));
                     output.Write(unit);
                 }
                 else if (current != unit)
                 {
-                    File.WriteAllText(UnitPath, unit);
+                    File.WriteAllText(unitPath, unit);
                 }
-                Require(Systemctl, "daemon-reload");
-                Require(Systemctl, "enable", "--now", Unit);
+                systemd.Require("daemon-reload");
+                if (pin != null)
+                {
+                    systemd.Require("enable", "--now", ActionPath);
+                }
+                systemd.Require("enable", "--now", Unit);
                 if (installed && current != unit)
                 {
-                    Require(Systemctl, "try-restart", Unit);
+                    systemd.Require("try-restart", Unit);
                 }
                 Console.WriteLine("Reporter service enabled and running.");
                 return;
             }
             if (installed)
             {
-                Require(Systemctl, "disable", "--now", Unit);
+                systemd.Require("disable", "--now", Unit);
                 if (command == "uninstall")
                 {
-                    File.Delete(UnitPath);
-                    Require(Systemctl, "daemon-reload");
+                    File.Delete(unitPath);
+                    systemd.Require("daemon-reload");
                 }
             }
             if (command == "uninstall")
             {
-                SyncActionService(null);
+                SyncActionService(null, systemd);
             }
-            else if (ActionServiceInstalled)
+            else if (File.Exists(systemd.UnitFile(ActionPath)))
             {
-                Require(Systemctl, "disable", "--now", ActionPath);
+                systemd.Require("disable", "--now", ActionPath);
             }
             Console.WriteLine(command == "uninstall" ? "Reporter service removed." : "Reporter service disabled.");
         }
@@ -455,35 +506,37 @@ namespace PKISharp.WACS.Collector
         /// Install the action service and save the opt-in it verifies commands against, or
         /// remove both when renewals are not allowed. Returns true when units were added or removed.
         /// </summary>
-        private static bool SyncActionService(ActionPin? pin)
+        internal static bool SyncActionService(ActionPin? pin, Systemd systemd)
         {
-            var executable = Environment.ProcessPath!;
-            var units = new[] { (ActionPathPath, ActionPathUnit()), (ActionUnitPath, ActionServiceUnit(executable)) };
+            var pathFile = systemd.UnitFile(ActionPath);
+            var units = new[] { (pathFile, ActionPathUnit()), (systemd.UnitFile(ActionUnit), ActionServiceUnit(systemd.Executable)) };
             foreach (var (path, _) in units)
             {
-                if (File.Exists(path) && (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint) || !IsRootOwned(path)))
+                if (File.Exists(path) && (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint) || !systemd.RootOwned(path)))
                 {
                     throw new InvalidOperationException();
                 }
             }
-            var spool = ActionSpool.Machine;
             if (pin == null)
             {
-                spool.SavePin(null);
+                systemd.SavePin(null);
                 if (!units.Any(u => File.Exists(u.Item1)))
                 {
                     return false;
                 }
-                Execute(Systemctl, "disable", "--now", ActionPath);
+                if (File.Exists(pathFile))
+                {
+                    systemd.Require("disable", "--now", ActionPath);
+                }
                 foreach (var (path, _) in units)
                 {
                     File.Delete(path);
                 }
-                Require(Systemctl, "daemon-reload");
+                systemd.Require("daemon-reload");
                 return true;
             }
-            spool.SavePin(pin);
-            bool added = !File.Exists(ActionPathPath);
+            systemd.SavePin(pin);
+            bool added = !File.Exists(pathFile);
             foreach (var (path, text) in units)
             {
                 if (!File.Exists(path) || File.ReadAllText(path) != text)
@@ -494,116 +547,212 @@ namespace PKISharp.WACS.Collector
                     File.Move(temporary, path, overwrite: true);
                 }
             }
-            Require(Systemctl, "daemon-reload");
-            Require(Systemctl, "enable", "--now", ActionPath);
+            systemd.Require("daemon-reload");
             return added;
         }
 
-        /// <summary>
-        /// Stop the services that run this executable, so that its files can be replaced. The
-        /// result describes how to start them again.
-        /// </summary>
-        internal static ServiceSnapshot StopForUpdate(string executable)
+        /// <summary>Capture restart intent without changing any service before the journal is durable.</summary>
+        internal static ServiceSnapshot CaptureForUpdate(string executable)
         {
             if (OperatingSystem.IsWindows())
             {
-                using var registration = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Name);
-                if (registration?.GetValue("ImagePath") is not string image ||
-                    !image.StartsWith($"\"{executable}\"", StringComparison.OrdinalIgnoreCase))
+                if (!RegisteredOnWindows(executable))
                 {
                     return ServiceSnapshot.None;
                 }
                 using var service = new ServiceController(Name);
-                if (service.Status == ServiceControllerStatus.Stopped)
-                {
-                    return new([], new Dictionary<string, string>());
-                }
-                service.Stop(stopDependentServices: false);
-                service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
-                return new([Name], new Dictionary<string, string>());
+                return new(service.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending
+                    ? [] : [Name], new Dictionary<string, string>());
             }
-            if (!OperatingSystem.IsLinux() || !File.Exists(UnitPath) ||
-                !File.ReadAllText(UnitPath).Contains($"ExecStart={executable} ", StringComparison.Ordinal))
-            {
-                return ServiceSnapshot.None;
-            }
-            var units = new[] { UnitPath, ActionPathPath, ActionUnitPath }.Where(File.Exists)
-                .ToDictionary(path => path, File.ReadAllText);
-            var running = new[] { ActionPath, Unit }
-                .Where(unit => Execute(Systemctl, "is-active", "--quiet", unit).Success).ToArray();
-            foreach (var unit in running)
-            {
-                Require(Systemctl, "stop", unit);
-            }
-            return new(running, units);
+            return OperatingSystem.IsLinux() ? CaptureForUpdate(Linux with { Executable = executable }) : ServiceSnapshot.None;
         }
 
-        /// <summary>
-        /// Start the services that were running before their files were replaced and check that
-        /// they keep running.
-        /// </summary>
-        internal static async Task StartAfterUpdate(ServiceSnapshot services, TimeSpan observe)
+        [SupportedOSPlatform("windows")]
+        private static bool RegisteredOnWindows(string executable)
         {
-            foreach (var name in services.Running.Reverse())
-            {
-                if (OperatingSystem.IsWindows())
-                {
-                    using var service = new ServiceController(name);
-                    if (service.Status == ServiceControllerStatus.Stopped)
-                    {
-                        service.Start();
-                    }
-                    service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
-                }
-                else
-                {
-                    Require(Systemctl, "start", name);
-                }
-            }
-            if (services.Running.Count == 0)
+            using var registration = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Name);
+            return registration?.GetValue("ImagePath") is string image &&
+                image.Equals($"\"{executable}\" --collector service", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Do not overwrite or start a registration another installation has taken over during recovery.</summary>
+        internal static void RequireRegistration(string executable, ServiceSnapshot services)
+        {
+            if (!services.Installed)
             {
                 return;
             }
-            await Task.Delay(observe);
-            foreach (var name in services.Running)
+            if (OperatingSystem.IsWindows() && RegisteredOnWindows(executable))
             {
-                if (!Active(name))
+                return;
+            }
+            if (OperatingSystem.IsLinux())
+            {
+                RequireRegistration(Linux with { Executable = executable });
+                return;
+            }
+            throw new InvalidOperationException("The reporter is no longer registered for this installation.");
+        }
+
+        internal static void RequireRegistration(Systemd systemd)
+        {
+            if (!RunsHere(systemd))
+            {
+                throw new InvalidOperationException("The reporter is no longer registered for this installation.");
+            }
+        }
+
+        // The one-shot action service can itself be running this update. Only the path that
+        // launches it and the long-running reporter are controlled by the updater.
+        private static string[] ManagedUnits(Systemd systemd) =>
+            File.Exists(systemd.UnitFile(ActionPath)) ? [ActionPath, Unit] : [Unit];
+
+        private static bool RunsHere(Systemd systemd)
+        {
+            var path = systemd.UnitFile(Unit);
+            return File.Exists(path) &&
+                File.ReadAllText(path).Contains($"ExecStart={systemd.Executable} ", StringComparison.Ordinal);
+        }
+
+        internal static ServiceSnapshot CaptureForUpdate(Systemd systemd)
+        {
+            if (!RunsHere(systemd))
+            {
+                return ServiceSnapshot.None;
+            }
+            var units = new[] { Unit, ActionPath, ActionUnit }.Select(systemd.UnitFile).Where(File.Exists)
+                .ToDictionary(path => path, File.ReadAllText);
+            var managed = ManagedUnits(systemd);
+            return new(managed.Where(systemd.Active).ToArray(), units, Enabled: managed.Where(systemd.Enabled).ToArray());
+        }
+
+        /// <summary>Stop the current services, even if recovery is starting with a different version running.</summary>
+        internal static void StopForUpdate(string executable)
+        {
+            if (OperatingSystem.IsWindows() && RegisteredOnWindows(executable))
+            {
+                using var service = new ServiceController(Name);
+                if (service.Status is not (ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending))
                 {
-                    throw new InvalidOperationException($"The service {name} stopped after it was started.");
+                    service.Stop(stopDependentServices: false);
+                }
+                service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                StopForUpdate(Linux with { Executable = executable });
+            }
+        }
+
+        internal static void StopForUpdate(Systemd systemd)
+        {
+            if (!RunsHere(systemd))
+            {
+                return;
+            }
+            foreach (var name in ManagedUnits(systemd))
+            {
+                // Also cancel pending auto-restarts and wait for any stop already in progress.
+                systemd.Require("stop", name);
+                if (systemd.Active(name))
+                {
+                    throw new InvalidOperationException($"The service {name} did not stop.");
                 }
             }
         }
 
-        private static bool Active(string name)
+        /// <summary>Start the saved services and verify that they keep running.</summary>
+        internal static async Task StartAfterUpdate(ServiceSnapshot services, TimeSpan observe)
         {
-            if (OperatingSystem.IsWindows())
+            if (!services.Installed)
             {
-                using var service = new ServiceController(name);
-                return service.Status == ServiceControllerStatus.Running;
+                return;
             }
-            return Execute(Systemctl, "is-active", "--quiet", name).Success;
+            if (OperatingSystem.IsLinux())
+            {
+                await StartAfterUpdate(services, observe, Linux);
+            }
+            else if (OperatingSystem.IsWindows())
+            {
+                using var service = new ServiceController(Name);
+                if (service.Status != ServiceControllerStatus.Stopped)
+                {
+                    throw new InvalidOperationException($"The service {Name} was already running.");
+                }
+                if (services.Running.Contains(Name))
+                {
+                    service.Start();
+                    service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
+                    await Task.Delay(observe);
+                    service.Refresh();
+                    if (service.Status != ServiceControllerStatus.Running)
+                    {
+                        throw new InvalidOperationException($"The service {Name} stopped after it was started.");
+                    }
+                }
+            }
+        }
+
+        internal static async Task StartAfterUpdate(ServiceSnapshot services, TimeSpan observe, Systemd systemd)
+        {
+            var managed = ManagedUnits(systemd);
+            // Management can be revoked while the update runs. A removed pin and both
+            // removed action units supersede the saved queue state, never the reporter state.
+            var watcher = managed.Contains(ActionPath);
+            if (!File.Exists(systemd.UnitFile(Unit)) || watcher != File.Exists(systemd.UnitFile(ActionUnit)) ||
+                (!watcher && systemd.HasPin()))
+            {
+                throw new InvalidOperationException("A reporter unit is missing.");
+            }
+            foreach (var name in managed)
+            {
+                if (systemd.Active(name))
+                {
+                    throw new InvalidOperationException($"The service {name} was already running.");
+                }
+                if (services.Enabled is { } enabled && systemd.Enabled(name) != enabled.Contains(name))
+                {
+                    systemd.Require(enabled.Contains(name) ? "enable" : "disable", name);
+                }
+            }
+            if (services.Running.Count != 0)
+            {
+                foreach (var name in managed.Where(services.Running.Contains))
+                {
+                    systemd.Require("start", name);
+                }
+                await Task.Delay(observe);
+            }
+            foreach (var name in managed)
+            {
+                if (systemd.Active(name) != services.Running.Contains(name) ||
+                    (services.Enabled is { } enabled && systemd.Enabled(name) != enabled.Contains(name)))
+                {
+                    throw new InvalidOperationException($"The service {name} did not return to its previous state.");
+                }
+            }
         }
 
         /// <summary>Restore the unit files that the previous version knows, where they are still in use.</summary>
         internal static void RestoreUnits(ServiceSnapshot services)
         {
-            if (!OperatingSystem.IsLinux())
+            if (OperatingSystem.IsLinux() && services.Installed)
             {
-                return;
+                RestoreUnits(services, Linux);
             }
-            var changed = false;
-            foreach (var path in new[] { UnitPath, ActionPathPath, ActionUnitPath })
+        }
+
+        internal static void RestoreUnits(ServiceSnapshot services, Systemd systemd)
+        {
+            foreach (var path in new[] { Unit, ActionPath, ActionUnit }.Select(systemd.UnitFile))
             {
                 if (services.Units.TryGetValue(path, out var text) && File.Exists(path) && File.ReadAllText(path) != text)
                 {
                     File.WriteAllText(path, text);
-                    changed = true;
                 }
             }
-            if (changed)
-            {
-                Require(Systemctl, "daemon-reload");
-            }
+            // A previous restore may have stopped after writing a file but before reloading.
+            systemd.Require("daemon-reload");
         }
 
         private static void Require(string executable, params string[] arguments)

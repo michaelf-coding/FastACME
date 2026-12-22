@@ -1,4 +1,5 @@
-﻿using Microsoft.Web.Administration;
+﻿// Modified by the FastACME project from simple-acme.
+using Microsoft.Web.Administration;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.Extensions;
@@ -26,10 +27,7 @@ namespace PKISharp.WACS.Clients.IIS
 
         public IISSiteWrapper(Site site)
         {
-            var ftpSsl = !string.IsNullOrWhiteSpace(site.
-                GetChildElement("ftpServer")?.
-                GetChildElement("security")?.
-                GetChildElement("ssl")?.
+            var ftpSsl = !string.IsNullOrWhiteSpace(IISClient.FtpSsl(site)?.
                 GetAttributeValue("serverCertHash")?.
                 ToString());
 

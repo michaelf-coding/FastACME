@@ -41,7 +41,14 @@ namespace PKISharp.WACS.Services
                     foreach (var orderResult in orderResults)
                     {
                         var info = default(StaticOrderInfo);
-                        var key = orderResult.Name.ToLower();
+                        var key = orderResult.Name.ToLowerInvariant();
+                        if (orderResult.Revoked == true && !string.IsNullOrWhiteSpace(orderResult.Thumbprint) &&
+                            (!expireMapping.TryGetValue(key, out var installed) ||
+                             !string.Equals(installed.LastThumbprint, orderResult.Thumbprint, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            // A confirmed revocation of another leaf cannot retire this deployment.
+                            continue;
+                        }
                         var dueDate = orderResult.DueDate ??
                                 runtime.ComputeDueDate(new DueDate()
                                 {

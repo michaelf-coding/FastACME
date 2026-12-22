@@ -18,6 +18,9 @@ namespace PKISharp.WACS.Configuration.Settings
         public ISettings Current => _settings;
 
         public SettingsService(ILogService log, ArgumentsParser parser)
+            : this(log, parser, VersionService.SettingsPath) { }
+
+        internal SettingsService(ILogService log, ArgumentsParser parser, string settingsPath)
         {
             _log = log;
             _folderHelpers = new FolderHelpers(log);
@@ -33,7 +36,7 @@ namespace PKISharp.WACS.Configuration.Settings
                 return;
             }
 
-            var globalSettings = LoadGlobalSettings();
+            var globalSettings = LoadGlobalSettings(settingsPath);
             if (globalSettings == null)
             {
                 return;
@@ -69,7 +72,7 @@ namespace PKISharp.WACS.Configuration.Settings
             }
             catch (Exception ex)
             {
-                _log.Error(ex, "Error loading server settings");
+                _log.Error(ex, "Error loading server settings for {baseUri}", defaultBaseUri);
                 return;
             }
 
@@ -84,9 +87,9 @@ namespace PKISharp.WACS.Configuration.Settings
         /// <see langword="null"/> to indicate that settings are not available and the program should probably exit.
         /// </summary>
         /// <returns>The loaded global settings, or <see langword="null"/> if they cannot be ensured, loaded, or initialized.</returns>
-        private InheritSettings? LoadGlobalSettings()
+        private InheritSettings? LoadGlobalSettings(string settingsPath)
         {
-            var globalFile = EnsureGlobalSettingsFile();
+            var globalFile = EnsureGlobalSettingsFile(settingsPath);
             if (globalFile == null)
             {
                 return null;
@@ -164,35 +167,30 @@ namespace PKISharp.WACS.Configuration.Settings
         }
 
         /// <summary>
-        /// Load server configuration from disk and merge with global settings.
-        /// if no server configuration is found, global settings will be used as-is.
-        /// If server configuration is found but fails to load, global settings will 
-        /// be used as fallback.
+        /// Only an absent override permits using the global settings as-is.
+        /// An unreadable override may point at a different renewal directory.
         /// </summary>
         /// <param name="global"></param>
         /// <returns></returns>
         private InheritSettings? LoadServerSettings(InheritSettings global)
         {
-            // Load overrides for settings at the server level
             var settings = new FileInfo(Path.Combine(global.Client.ConfigurationPath, _fileName));
-            if (settings.Exists)
+            try
             {
-                _log.Verbose("Loading {settingsFileName} from {path}", _fileName, global.Client.ConfigurationPath);
-                _folderHelpers.EnsureTrustedFile(settings, "server settings", global.Security.FolderTrust == FolderTrustMode.Warn);
-                try
+                // FileInfo.Exists also returns false for access errors and directories.
+                if (File.GetAttributes(settings.FullName).HasFlag(FileAttributes.Directory))
                 {
-                    return global.MergeTyped(Settings.Load(settings), global.BaseUri);                
-                }
-                catch (Exception ex)
-                {
-                    _log.Error(ex, "Unable to load server settings from {settingsFileName}", _fileName);
+                    throw new InvalidDataException($"Expected a settings file at {settings.FullName}, found a directory.");
                 }
             }
-            else
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
                 _log.Verbose("No {settingsFileName} found at {path}", _fileName, global.Client.ConfigurationPath);
+                return null;
             }
-            return null;
+            _log.Verbose("Loading {settingsFileName} from {path}", _fileName, global.Client.ConfigurationPath);
+            _folderHelpers.EnsureTrustedFile(settings, "server settings", global.Security.FolderTrust == FolderTrustMode.Warn);
+            return global.MergeTyped(Settings.Load(settings), global.BaseUri);
         }
 
         /// <summary>
@@ -218,9 +216,9 @@ namespace PKISharp.WACS.Configuration.Settings
         /// the template as a fallback to at least have some settings available.
         /// </summary>
         /// <returns></returns>
-        private FileInfo? EnsureGlobalSettingsFile()
+        private FileInfo? EnsureGlobalSettingsFile(string settingsPath)
         {
-            var settings = new FileInfo(Path.Combine(VersionService.SettingsPath, _fileName));
+            var settings = new FileInfo(Path.Combine(settingsPath, _fileName));
             if (VersionService.DotNetTool && settings.Directory?.Exists == true)
             {
                 // Installed as a tool the settings are loaded from the shared

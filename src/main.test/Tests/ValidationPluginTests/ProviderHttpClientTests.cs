@@ -141,9 +141,17 @@ public class ProviderHttpClientTests
     [TestMethod]
     public async Task RestUsesTheSensitiveClient()
     {
+        _proxy.Status = HttpStatusCode.OK;
         var options = new RestOptions { SecurityToken = _protection.Protect("token"), UseHttps = true };
         var plugin = new Rest(_proxy, _log, _secrets, options);
+        await plugin.PrepareChallenge(null!, new ACMESharp.Authorizations.Http01ChallengeValidationDetails
+        {
+            HttpResourceUrl = "https://example.test/.well-known/acme-challenge/fixture",
+            HttpResourceValue = "fixture"
+        });
         await plugin.Commit();
+        Assert.AreEqual(1, _proxy.Sensitive);
+        await plugin.CleanUp();
         await plugin.CleanUp();
         Assert.AreEqual(2, _proxy.Sensitive);
         Assert.AreEqual(0, _proxy.Regular);
@@ -160,13 +168,14 @@ public class ProviderHttpClientTests
 
     private sealed class RecordingProxy : IProxyService
     {
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.ServiceUnavailable;
         public int Regular { get; private set; }
         public int Sensitive { get; private set; }
 
         public void Reset() => Regular = Sensitive = 0;
 
         public SslProtocols SslProtocols { get; set; }
-        public WindowsProxyUsePolicy ProxyType => WindowsProxyUsePolicy.DoNotUseProxy;
+        public WindowsProxyUsePolicy ProxyType => OperatingSystem.IsWindows() ? WindowsProxyUsePolicy.DoNotUseProxy : default;
         public void Disable() { }
         public Task<IWebProxy?> GetWebProxy() => Task.FromResult<IWebProxy?>(null);
         public Task<HttpMessageHandler> GetHttpMessageHandler() => throw new NotSupportedException();
@@ -174,20 +183,20 @@ public class ProviderHttpClientTests
         public Task<HttpClient> GetHttpClient(bool checkSsl = true)
         {
             Regular++;
-            return Task.FromResult(new HttpClient(new Unavailable()));
+            return Task.FromResult(new HttpClient(new Stub(Status)));
         }
 
         public Task<HttpClient> GetSensitiveHttpClient()
         {
             Sensitive++;
-            return Task.FromResult(new HttpClient(new Unavailable()));
+            return Task.FromResult(new HttpClient(new Stub(Status)));
         }
     }
 
-    private sealed class Unavailable : HttpMessageHandler
+    private sealed class Stub(HttpStatusCode status) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            Task.FromResult(new HttpResponseMessage(status)
             {
                 RequestMessage = request,
                 Content = new StringContent("{}")

@@ -45,7 +45,7 @@ namespace PKISharp.WACS.Host
             var renewals = await renewalStore.List();
             var total = renewals.Count;
             var due = renewals.Count(dueDateService.IsDue);
-            var error = renewals.Count(x => !x.History.LastOrDefault()?.Success ?? false);
+            var error = renewals.Count(x => x.LastRenewalFailed);
             var options = new List<Choice<Func<Task>>>
             {
                 Choice.Create(

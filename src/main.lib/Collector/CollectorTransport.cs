@@ -61,7 +61,17 @@ internal sealed record ReportedResult(ulong Sequence, string Status, string? Rea
 
 internal sealed record ManagedReport(int Protocol, string Kind, string ClientId, DateTimeOffset ReportedAt,
     string Nonce, string FastAcmeVersion, string ReplyKey, ulong LastSequence, IReadOnlyList<string> Capabilities,
-    IReadOnlyList<ReportedResult>? CommandResults, IReadOnlyList<ManagedCertificate>? Certificates);
+    IReadOnlyList<ReportedResult>? CommandResults, IReadOnlyList<ManagedCertificate>? Certificates)
+{
+    internal byte[] Serialize()
+    {
+        var body = JsonSerializer.SerializeToUtf8Bytes(this, ManagedJson.Default.ManagedReport);
+        return body.Length <= ReportFrame.MaxBody ? body : throw new ReportTooLargeException();
+    }
+}
+
+/// <summary>A local report limit was exceeded. The reporter can still send a poll.</summary>
+internal sealed class ReportTooLargeException() : InvalidOperationException("Managed report exceeds the protocol limit.");
 
 [JsonSerializable(typeof(ManagedReport))]
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -225,7 +235,7 @@ internal static class ReportStatus
 
     // A reason code from the network, safe to log. Codes this version does not know stay visible.
     internal static string Code(string? reason) =>
-        ProtocolText.IsValid(reason, MaxReason) && reason!.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')
+        reason != null && ProtocolText.IsValid(reason, MaxReason) && reason.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')
             ? reason : "unknown";
 
 }
@@ -393,14 +403,16 @@ public static class CollectorTransport
     /// own timestamp, nonce, transfer ID, ephemeral key and reply key. Returns null when
     /// no complete, authentic reply arrives.
     /// </summary>
+    /// <exception cref="ReportTooLargeException">The report exceeds the row or body size limit.</exception>
     internal static async Task<CollectorReply?> ExchangeAsync(CollectorTarget target, byte[] privateKey,
         string fastAcmeVersion, ManagedRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (request.Certificates is { Count: > 4096 } || string.IsNullOrWhiteSpace(fastAcmeVersion) ||
-            fastAcmeVersion.Length > 48 || request.Results.Count > ManagementState.MaxResults ||
+        if (string.IsNullOrWhiteSpace(fastAcmeVersion) || fastAcmeVersion.Length > 48 ||
+            request.Results.Count > ManagementState.MaxResults ||
             (request.Kind == ManagedRequest.Report) != (request.Certificates != null))
             return null;
+        if (request.Certificates is { Count: > 4096 }) throw new ReportTooLargeException();
         var endpoint = new IPEndPoint(ParseAddress(target.Address, target.Port), target.Port);
         using var peer = ECDiffieHellman.Create();
         LoadPin(peer, target.Pin);
@@ -425,10 +437,7 @@ public static class CollectorTransport
                 try
                 {
                     using var replyKey = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-                    byte[] body = JsonSerializer.SerializeToUtf8Bytes(
-                        Body(target.ClientId, fastAcmeVersion, ReportCipher.Point(replyKey), request),
-                        ManagedJson.Default.ManagedReport);
-                    if (body.Length > ReportFrame.MaxBody) return null;
+                    byte[] body = Body(target.ClientId, fastAcmeVersion, ReportCipher.Point(replyKey), request).Serialize();
                     byte[] signature = signer.SignData(body, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
                     byte[] clear = [.. signer.ExportSubjectPublicKeyInfo(), .. signature, .. body];
                     byte[] header = Stamp(ReportFrame.HeaderFor(id, body.Length + ReportFrame.Overhead, 2));

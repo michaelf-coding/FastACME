@@ -1,4 +1,5 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+﻿<!-- Modified by the FastACME project from simple-acme. -->
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
@@ -15,6 +16,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<InternalsVisibleTo Include="wacs.test" />
 		<ProjectReference Include="..\main.lib\wacs.lib.csproj" />
   </ItemGroup>
 

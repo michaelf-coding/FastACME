@@ -69,6 +69,19 @@ class UpdateManifestTests(unittest.TestCase):
                 with self.assertRaises(target.ManifestError):
                     self.build()
 
+    def test_collector_downgrade_across_the_state_format_change_requires_a_backup(self):
+        self.add([name.replace("1.4.0", "1.5.0") for name in COLLECTOR])
+        for minimum in ("1.3.0", "1.4.0"):
+            for one_click, rollback in ((True, True), (True, False), (False, True)):
+                with self.subTest(minimum=minimum, one_click=one_click, rollback=rollback):
+                    self.write_policy({"minUpdateFrom": minimum, "oneClick": one_click, "rollbackSafe": rollback})
+                    with self.assertRaisesRegex(target.ManifestError, "1.4.0"):
+                        self.build(version="1.5.0")
+        self.write_policy({"minUpdateFrom": "1.4.0", "oneClick": False, "rollbackSafe": False})
+        self.assertFalse(self.build(version="1.5.0")["rollbackSafe"])
+        self.write_policy({"minUpdateFrom": "1.4.1"})
+        self.assertTrue(self.build(version="1.5.0")["oneClick"])
+
     def test_rejects_prereleases(self):
         with self.assertRaisesRegex(target.ManifestError, "stable"):
             self.build(version="1.4.0-rc.1")

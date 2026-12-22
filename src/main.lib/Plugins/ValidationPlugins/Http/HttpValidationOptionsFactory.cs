@@ -118,7 +118,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         public override IEnumerable<(CommandLineAttribute, object?)> Describe(TOptions options)
         {
             yield return (CopyWebConfig.Meta, options.CopyWebConfig);
-            if (options.IsRootPath == true)
+            if (options.IsRootPath == false)
             {
                 yield return (ChallengeRoot.Meta, options.Path);
             }

@@ -208,6 +208,43 @@ public sealed class ManagedTransportTests
     }
 
     [TestMethod]
+    [DataRow(4096)]
+    [DataRow(4097)]
+    public async Task OversizedReportIsDistinguishedFromAnUnansweredExchange(int count)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var row = count > 4096 ? Row : Row with
+        {
+            RenewalId = new string('a', 48),
+            LastRenewal = new(Row.ExpiresAt.AddDays(-90), LastRenewal.Succeeded, 0)
+        };
+        var request = new ManagedRequest(ManagedRequest.Report, 1, [ManagementState.Renew],
+            [new(1, CommandResult.Applied, "renewed", "")], Enumerable.Repeat(row, count).ToArray());
+        await Assert.ThrowsExactlyAsync<ReportTooLargeException>(() => ExchangeAsync(request, timeout.Token));
+        Assert.AreEqual(0, _listener.Available);
+    }
+
+    [TestMethod]
+    public void ManagedBodyLimitIncludesThePendingResultAndAllowsExactlyOneMiB()
+    {
+        var rows = Enumerable.Repeat(new ManagedCertificate(Row.Website, Row.ExpiresAt, Row.CertificateType,
+            Row.ChallengeType, ""), 4096).ToArray();
+        var report = new ManagedReport(2, ManagedRequest.Report, ClientId, Row.ExpiresAt, ClientId, "2.6.0",
+            Base64Url.EncodeToString(ReportCipher.Point(_collector)), 1, [ManagementState.Renew],
+            [new(1, CommandResult.Applied, "renewed", null)], rows);
+        // Fix the timestamp and distribute the remaining bytes across valid ASCII renewal IDs.
+        var remaining = ReportFrame.MaxBody - report.Serialize().Length;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            int length = remaining / rows.Length + (i < remaining % rows.Length ? 1 : 0);
+            rows[i] = rows[i] with { RenewalId = new string('a', length) };
+        }
+        Assert.AreEqual(ReportFrame.MaxBody, report.Serialize().Length);
+        rows[0] = rows[0] with { RenewalId = rows[0].RenewalId + "b" };
+        Assert.ThrowsExactly<ReportTooLargeException>(() => report.Serialize());
+    }
+
+    [TestMethod]
     public async Task RejectedReplyEndsTheExchangeWithItsReason()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));

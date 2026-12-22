@@ -38,6 +38,7 @@ internal sealed record ManagedOutcome(string Status, string Reason)
         ["update-unavailable"] = (CommandResult.Rejected, "This installation cannot update itself. Run wacs --update on the host for the reason."),
         ["download-failed"] = (CommandResult.Failed, "The release could not be downloaded and verified. Nothing was changed."),
         ["update-failed"] = (CommandResult.Failed, "The change failed and the installed version was kept. See the FastACME log on the host."),
+        ["service-failed"] = (CommandResult.Failed, "The reporter service could not be restarted. Check the installed version and service on the host."),
         ["update-incomplete"] = (CommandResult.Failed, "The change failed and the installed version could not be restored. Repair FastACME on the host."),
         [CommandVerifier.Capability] = (CommandResult.Rejected, "The administrator of this host has not enabled this action."),
         [CommandVerifier.Expired] = (CommandResult.Rejected, "The command expired before the host received it."),

@@ -76,6 +76,12 @@ namespace PKISharp.WACS.Plugins.StorePlugins
         {
             _log.Information("Copying certificate to the CentralSsl store");
 
+            var names = input.SanNames.OfType<DnsIdentifier>().ToList();
+            if (names.Count == 0)
+            {
+                throw new InvalidOperationException("CentralSsl requires at least one DNS name. Use CertificateStore for IP-only certificates.");
+            }
+
             // Create archive with the desired settings
             if (!Enum.TryParse<PfxProtectionMode>(_protectionMode, true, out var protectionMode))
             {
@@ -85,7 +91,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
             var converted = new CertificateInfo(input, protectionMode);
 
             var failures = new List<Exception>();
-            foreach (var identifier in converted.SanNames.OfType<DnsIdentifier>())
+            foreach (var identifier in names)
             {
                 try
                 {

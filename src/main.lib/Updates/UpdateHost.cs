@@ -14,30 +14,36 @@ using System.Threading.Tasks;
 namespace FastACME.Updates;
 
 /// <summary>Starts the installed executable and controls the collector reporter during an update.</summary>
-internal sealed class UpdateHost(string executable) : IUpdateHost
+internal sealed class UpdateHost(string executable, Uri endpoint) : IUpdateHost
 {
     /// <summary>Starts the program only to print an <see cref="InstallationHealth"/>.</summary>
     internal const string TestArgument = "--update-verify";
 
     private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(3), Observe = TimeSpan.FromSeconds(10);
 
-    public ServiceSnapshot StopServices() => ReporterService.StopForUpdate(executable);
+    public ServiceSnapshot CaptureServices() => ReporterService.CaptureForUpdate(executable);
+
+    public void StopServices() => ReporterService.StopForUpdate(executable);
 
     public async Task StartServices(ServiceSnapshot services)
     {
+        ReporterService.RequireRegistration(executable, services);
         await Refresh(services);
         await ReporterService.StartAfterUpdate(services, Observe);
     }
 
     public async Task RestoreServices(ServiceSnapshot services)
     {
+        ReporterService.RequireRegistration(executable, services);
         ReporterService.RestoreUnits(services);
         await ReporterService.StartAfterUpdate(services, Observe);
     }
 
+    internal Func<string[], Task<(int ExitCode, string Output)>>? RunTest { get; init; }
+
     public async Task<InstallationHealth> TestInstallation()
     {
-        var (exitCode, output) = await Run(TestArgument);
+        var (exitCode, output) = await (RunTest ?? Run)([TestArgument, "--baseuri", endpoint.AbsoluteUri]);
         try
         {
             if (exitCode == 0 && JsonSerializer.Deserialize(output, UpdateJournalJson.Default.InstallationHealth) is { } health)
