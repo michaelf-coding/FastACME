@@ -7,6 +7,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Clients.DNS
@@ -143,7 +144,8 @@ namespace PKISharp.WACS.Clients.DNS
                 {
                     return await server.GetCname(result.Domain);
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or DnsResponseException)
+                catch (Exception ex) when (ex is InvalidOperationException or DnsResponseException or
+                    SocketException or TimeoutException or OperationCanceledException)
                 {
                     _log.Debug("Unable to determine CNAME for {domainName} at {pickNs}: {message}", result.Domain, server.IpAddress, ex.Message);
                     failure = ex;
@@ -154,7 +156,6 @@ namespace PKISharp.WACS.Clients.DNS
 
         private async Task<IEnumerable<IPAddress>> GetNameServers(string domainName)
         {
-            IEnumerable<IPAddress>? backup = null;
             try
             {
                 // Example: _acme-challenge.sub.example.co.uk
@@ -170,45 +171,28 @@ namespace PKISharp.WACS.Clients.DNS
                 await _domainParser.Initialize();
                 var rootDomain = _domainParser.GetRegisterableDomain(domainName);
 
-                IEnumerable<IPAddress>? unverified;
-                if (domainName.Equals(rootDomain, StringComparison.OrdinalIgnoreCase) || !domainName.Contains('.'))
+                IEnumerable<IPAddress> parent = [];
+                if (!domainName.Equals(rootDomain, StringComparison.OrdinalIgnoreCase) && domainName.Contains('.'))
                 {
-                    unverified = await _systemClient.GetNameServers(domainName);
-                    if (!unverified.Any())
-                    {
-                        _log.Warning("Unable to find any name servers for {domainName}", domainName);
-                        return unverified;
-                    }
+                    parent = await GetNameServers(domainName[(domainName.IndexOf('.') + 1)..]);
+                }
+
+                var client = parent.FirstOrDefault() is { } ip ? Produce(ip) : _systemClient;
+                var candidates = await client.GetDelegatedNameServers(domainName);
+                if (candidates == null)
+                {
+                    _log.Verbose("No specific name servers identified for {domainName}", domainName);
+                    _authoritativeNs.TryAdd(domainName, parent);
                 }
                 else
                 {
-                    // Get name servers from one level up, e.g. 
-                    // if we are asked about a.b.c.d, we should
-                    // get the name servers for b.c.d
-                    var levelUp = string.Join('.', domainName.Split('.').Skip(1));
-                    backup = await GetNameServers(levelUp);
-                    var specifiedClient = !backup.Any() ? 
-                        _systemClient : 
-                        Produce(backup.First());
-                    unverified = await specifiedClient.GetNameServers(domainName);
-                }
-
-                var verified = await ReachableServers(unverified, ip => Produce(ip).Connect(domainName));
-                if (verified.Count == 0)
-                {
-                    if (unverified.Any())
+                    var verified = await ReachableServers(candidates, address => Produce(address).Connect(domainName));
+                    if (verified.Count == 0)
                     {
-                        // A delegated child has its own servers. Its parent cannot answer
-                        // authoritatively, so leave this empty to use the configured resolver.
-                        _log.Warning("Unable to contact name servers for {domainName}", domainName);
+                        _log.Warning("Unable to contact name servers for {domainName}, using the configured resolver", domainName);
                     }
-                    else
-                    {
-                        _log.Verbose("No specific name servers identified for {domainName}", domainName);
-                        verified = backup?.ToList() ?? [];
-                    }
+                    _authoritativeNs.TryAdd(domainName, verified);
                 }
-                _authoritativeNs.TryAdd(domainName, verified);
             }
             catch (Exception ex)
             {
@@ -238,7 +222,7 @@ namespace PKISharp.WACS.Clients.DNS
         /// </summary>
         /// <param name="ip"></param>
         /// <returns></returns>
-        private LookupClientWrapper Produce(IPAddress ip) => _lookupClients.GetOrAdd(ip, (ip) => new LookupClientWrapper(_log, ip, _systemClient));
+        internal LookupClientWrapper Produce(IPAddress ip) => _lookupClients.GetOrAdd(ip, (ip) => new LookupClientWrapper(_log, ip, _systemClient));
 
         /// <summary>
         /// Produce a DnsLookupResult

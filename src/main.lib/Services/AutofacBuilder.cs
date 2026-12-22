@@ -1,5 +1,7 @@
-﻿using Autofac;
+﻿// Modified by the FastACME project from simple-acme.
+using Autofac;
 using PKISharp.WACS.Clients.Acme;
+using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Clients.IIS;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Configuration.Settings;
@@ -82,6 +84,9 @@ namespace PKISharp.WACS.Services
                     builder.Register(c => executionSettings).As<ISettings>().SingleInstance();
                 }
                 builder.Register(c => runLevel).As<RunLevel>();
+                // Share positive and negative DNS answers across this attempt's orders.
+                // An interactive retry starts a new execution with a fresh resolver.
+                builder.RegisterType<LookupClientProvider>().SingleInstance();
                 builder.RegisterType<FindPrivateKey>().SingleInstance();
                 builder.RegisterType<OrderProcessor>().SingleInstance();
                 builder.RegisterType<RenewalValidator>().SingleInstance();
