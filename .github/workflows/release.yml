@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to build, for example v2.5.0
+        description: Existing release tag, identical to the workflow ref (use --ref with the same tag)
         required: true
 
 permissions:
@@ -32,14 +32,14 @@ jobs:
     - name: Checkout tag
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
-        ref: refs/tags/${{ env.RELEASE_TAG }}
+        ref: ${{ github.ref }}
         submodules: recursive
         persist-credentials: false
     - name: Verify release metadata
       shell: bash
       run: |
         set -euo pipefail
-        [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+        python .github/release-checks/verify_release.py
         [[ "$(git rev-parse HEAD)" == "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" ]]
         test -s "docs/release-notes/${RELEASE_TAG#v}.md"
         [[ "$RELEASE_TAG" == *-* ]] || test -s "docs/release-notes/${RELEASE_TAG#v}.json"
@@ -54,10 +54,12 @@ jobs:
       with:
         dotnet-version: 10.0.405
     - name: Test
-      run: dotnet test ./src/main.test/wacs.test.csproj --configuration Release --verbosity normal
+      run: dotnet test ./src/main.test/wacs.test.csproj --configuration Release --verbosity normal --filter "TestCategory!=LiveDns"
     - name: Build artifacts
       shell: pwsh
       run: ./build/build.ps1 -Tag $env:RELEASE_TAG
+    - name: Verify release archive contents
+      run: python .github/release-checks/verify_archives.py out/release
     - name: Upload artifacts
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
@@ -78,7 +80,7 @@ jobs:
     - name: Checkout tag
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
-        ref: refs/tags/${{ env.RELEASE_TAG }}
+        ref: ${{ github.ref }}
         persist-credentials: false
     - name: Download artifacts
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

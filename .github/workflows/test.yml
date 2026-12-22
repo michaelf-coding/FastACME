@@ -7,6 +7,11 @@ on:
     branches: [ main ]
     tags: [ 'v*' ]
   workflow_dispatch:
+    inputs:
+      live_dns:
+        description: Run additional public DNS lookups
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,12 +43,19 @@ jobs:
     - name: Build
       run: dotnet build ./src/main.test/wacs.test.csproj --configuration Release --no-restore
     - name: Test
-      run: dotnet test ./src/main.test/wacs.test.csproj --configuration Release --no-build --verbosity normal
+      run: dotnet test ./src/main.test/wacs.test.csproj --configuration Release --no-build --verbosity normal --filter "TestCategory!=LiveDns"
+    - name: Check public DNS answers on request
+      if: github.event_name == 'workflow_dispatch' && inputs.live_dns
+      env:
+        FASTACME_LIVE_DNS: "1"
+      run: dotnet test ./src/main.test/wacs.test.csproj --configuration Release --no-build --filter "TestCategory=LiveDns"
     - name: Build client
       run: dotnet build ./src/main/wacs.csproj --configuration Release --runtime ${{ matrix.runtime }}
-    - name: Test the update manifest script
+    - name: Test release and update manifest scripts
       if: runner.os == 'Linux'
-      run: python3 -m unittest discover -s .github/scripts
+      run: |
+        python3 -m unittest discover -s .github/scripts
+        python3 -m unittest discover -s .github/release-checks
     - name: Verify standalone Linux defaults
       if: runner.os == 'Linux'
       run: |

@@ -1,1 +1,1 @@
-The example scritps have found a new home at https://github.com/simple-acme/reference-scripts
+Example scripts are available at https://github.com/simple-acme/reference-scripts
