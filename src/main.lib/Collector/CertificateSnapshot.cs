@@ -195,7 +195,7 @@ public static class CertificateSnapshot
     internal static HashSet<string> CurrentThumbprints(List<RenewResult> history)
     {
         var orders = new Dictionary<string, string?[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in history.OrderBy(h => h.Date))
+        foreach (var entry in history.OrderBy(h => DueDateRuntimeService.Utc(h.Date)))
         {
             if ((entry.OrderResultsJson == null && entry.Success == null) ||
                 (entry.OrderResultsJson is { Count: 0 } && entry.Success == true))
@@ -266,17 +266,13 @@ public static class CertificateSnapshot
     /// </summary>
     internal static LastRenewal? LatestResult(List<RenewResult> history)
     {
-        var runs = history.Where(h => h.Success != null).OrderBy(h => h.Date).ToList();
+        var runs = history.Where(h => h.Success != null).OrderBy(h => DueDateRuntimeService.Utc(h.Date)).ToList();
         if (runs.Count == 0)
         {
             return null;
         }
         var latest = runs[^1];
-        var at = latest.Date.Kind switch
-        {
-            DateTimeKind.Local => new DateTimeOffset(latest.Date.ToUniversalTime()),
-            _ => new DateTimeOffset(DateTime.SpecifyKind(latest.Date, DateTimeKind.Utc))
-        };
+        var at = new DateTimeOffset(DueDateRuntimeService.Utc(latest.Date));
         if (latest.Success == true)
         {
             return new LastRenewal(at, LastRenewal.Succeeded, 0);
