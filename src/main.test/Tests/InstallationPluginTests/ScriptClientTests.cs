@@ -88,6 +88,55 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
         }
 
         [TestMethod]
+        [DataRow(5, 1, true)]
+        [DataRow(2, 2, false)]
+        [DataRow(0, 0, false)]
+        public async Task ScriptDeadlineIncludesProcessExitAndDrainsOutput(int timeout, int seconds, bool expectedSuccess)
+        {
+            var settings = new MockSettingsService(new Configuration.Settings.Settings
+            {
+                Script = new Configuration.Settings.Types.ScriptSettings { Timeout = timeout }
+            });
+            var client = new ScriptClient(log, settings);
+            var windows = OperatingSystem.IsWindows();
+            var executable = windows
+                ? Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")
+                : "/bin/sh";
+            var arguments = windows
+                ? $"-NoProfile -NonInteractive -Command \"[Threading.Thread]::Sleep({seconds * 1000 + 250}); [Console]::Write('done')\""
+                : $"-c \"sleep {seconds}.25; printf done\"";
+            var result = await client.RunScript(executable, arguments, []);
+            Assert.AreEqual(expectedSuccess, result.Success);
+            if (expectedSuccess)
+            {
+                Assert.AreEqual("done" + Environment.NewLine, result.Output);
+            }
+            else
+            {
+                Assert.IsTrue(log.ErrorMessages.Any(message => message.Contains("timed out")));
+                Assert.IsFalse(log.InfoMessages.Contains("Script finished"));
+            }
+        }
+
+        [TestMethod]
+        [DataRow(0)]
+        [DataRow(7)]
+        public async Task ScriptDeadlinePreservesExitStatusAndFinalOutput(int exitCode)
+        {
+            var client = new ScriptClient(log, new MockSettingsService());
+            var windows = OperatingSystem.IsWindows();
+            var executable = windows ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/sh";
+            var arguments = windows
+                ? $"/d /c echo output&echo diagnostic 1>&2&exit /b {exitCode}"
+                : $"-c \"printf output; printf diagnostic >&2; exit {exitCode}\"";
+            var result = await client.RunScript(executable, arguments, [], hideOutput: true);
+            Assert.AreEqual(exitCode == 0, result.Success);
+            Assert.AreEqual("output", result.Output?.Trim());
+            Assert.IsTrue(log.ErrorMessages.Any(message => message.StartsWith("Script error")));
+            Assert.IsFalse(log.InfoMessages.Any(message => message.Contains("output")));
+        }
+
+        [TestMethod]
         [DataRow("{aaa}", "bbb")]
         [DataRow("{AAA}", "bbb")]
         [DataRow("{AaA}", "bbb")]
