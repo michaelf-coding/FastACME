@@ -208,15 +208,7 @@ namespace PKISharp.WACS.Services
             var duplicate = !defaultTypePlugins.Contains(plugin) && defaultTypePlugins.Any(n => string.Equals(n.Trigger, plugin?.Trigger));
             if (duplicate && plugin.Step == Steps.Validation)
             {
-                var mode = Constants.Http01ChallengeType;
-                if (plugin.Capability.IsAssignableTo(typeof(DnsValidationCapability)))
-                {
-                    mode = Constants.Dns01ChallengeType;
-                }
-                if (plugin.Capability.IsAssignableTo(typeof(TlsValidationCapability)))
-                {
-                    mode = Constants.TlsAlpn01ChallengeType;
-                }
+                var mode = GetValidationType(plugin) ?? Constants.Http01ChallengeType;
                 return $"--validationmode {mode} --validation {plugin.Trigger.ToLowerInvariant()}";
             }
             else
@@ -230,7 +222,7 @@ namespace PKISharp.WACS.Services
         /// </summary>
         /// <param name="plugin"></param>
         /// <returns></returns>
-        private static string? GetValidationType(Plugin plugin)
+        protected static string? GetValidationType(Plugin plugin)
         {
             if (plugin.Capability.IsAssignableTo(typeof(HttpValidationCapability)))
             {

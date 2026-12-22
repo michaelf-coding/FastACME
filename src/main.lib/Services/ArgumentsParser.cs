@@ -83,7 +83,16 @@ namespace PKISharp.WACS.Configuration
         /// Validate main arguments only
         /// </summary>
         /// <returns></returns>
-        internal bool ValidateMain() => ValidateProvider(MainProvider, GetArguments<MainArguments>());
+        internal bool ValidateMain()
+        {
+            var main = GetArguments<MainArguments>();
+            if (main is { Import: true } or { ImportBaseUri: not null })
+            {
+                log.Error("--import and --importbaseuri are no longer supported. Follow the manual migration steps in DNS-01.md.");
+                return false;
+            }
+            return ValidateProvider(MainProvider, main);
+        }
 
         /// <summary>
         /// General function to validate an argument set

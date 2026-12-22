@@ -2,7 +2,6 @@
 using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Configuration.Settings;
 using PKISharp.WACS.Plugins;
-using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Services.Serialization;
 using System;
 using System.Collections.Generic;
@@ -25,29 +24,7 @@ namespace PKISharp.WACS.Services
         /// </summary>
         /// <param name="plugin"></param>
         /// <returns></returns>
-        private static string? GetValidationType(Plugin plugin)
-        {
-            if (plugin.Capability.IsAssignableTo(typeof(HttpValidationCapability)))
-            {
-                return Constants.Http01ChallengeType;
-            }
-            if (plugin.Capability.IsAssignableTo(typeof(DnsValidationCapability)))
-            {
-                return Constants.Dns01ChallengeType;
-            }
-            if (plugin.Capability.IsAssignableTo(typeof(TlsValidationCapability)))
-            {
-                return Constants.TlsAlpn01ChallengeType;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Determine validation plugin subtype
-        /// </summary>
-        /// <param name="plugin"></param>
-        /// <returns></returns>
-        private static string GetPluginType(Plugin plugin)
+        internal static string GetPluginType(Plugin plugin)
         {
             var ret = plugin.Step.ToString().ToLowerInvariant();
             if (plugin.Step == Steps.Validation)

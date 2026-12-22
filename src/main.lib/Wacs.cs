@@ -135,11 +135,6 @@ namespace PKISharp.WACS.Host
                         await updateService.Run(_args);
                         await CloseDefault();
                     }
-                    else if (_args.Import)
-                    {
-                        await mainMenu.Import(unattendedRunLevel);
-                        await CloseDefault();
-                    }
                     else if (_args.List)
                     {
                         await unattended.List();
