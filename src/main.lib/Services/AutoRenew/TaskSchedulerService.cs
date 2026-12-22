@@ -136,10 +136,7 @@ namespace PKISharp.WACS.Services
         /// Arguments that are supposed to be passed to wacs.exe when the
         /// scheduled task runs
         /// </summary>
-        private string Arguments =>
-            $"--{nameof(MainArguments.Renew).ToLowerInvariant()} " +
-            $"--{nameof(MainArguments.BaseUri).ToLowerInvariant()} " +
-            $"\"{settings.BaseUri}\"";
+        internal string Arguments => ScheduledRenewal.Arguments(settings.BaseUri, arguments.Test, uri => $"\"{uri}\"");
 
         /// <summary>
         /// Decide to (re)create scheduled task or not
