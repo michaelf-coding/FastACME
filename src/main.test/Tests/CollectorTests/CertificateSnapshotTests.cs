@@ -37,6 +37,23 @@ public sealed class CertificateSnapshotTests
     private static readonly LastRenewal FailedTwice = new(new DateTimeOffset(2026, 2, 3, 0, 0, 0, TimeSpan.Zero), "failed", 2);
 
     [TestMethod]
+    [DataRow("2026-01-01T12:00:00+00:00")]
+    [DataRow("2026-01-01T12:00:00Z")]
+    [DataRow("2026-01-01T12:00:00")]
+    public void OrdersRenewalHistoryByInstant(string later)
+    {
+        var older = JsonSerializer.Deserialize<DateTime>("\"2026-01-01T11:00:00Z\"");
+        var newer = JsonSerializer.Deserialize<DateTime>($"\"{later}\"");
+        var first = new RenewResult { Date = older, Success = true, OrderResults = [new("main") { Success = true, Thumbprint = "A" }] };
+        var second = new RenewResult { Date = newer, Success = true, OrderResults = [new("main") { Success = true, Thumbprint = "B" }] };
+        var failure = new RenewResult { Date = newer, Success = false };
+
+        Assert.AreEqual("B", CertificateSnapshot.CurrentThumbprints([second, first]).Single());
+        Assert.AreEqual(new LastRenewal(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero), LastRenewal.Failed, 1),
+            CertificateSnapshot.LatestResult([failure, first]));
+    }
+
+    [TestMethod]
     public void LatestResultCountsConsecutiveFailuresAndSkipsRunsWithoutResult()
     {
         static RenewResult Run(int day, bool? success) => new()
