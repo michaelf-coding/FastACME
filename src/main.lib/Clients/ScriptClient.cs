@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Clients
@@ -171,7 +172,10 @@ namespace PKISharp.WACS.Clients
                 ret.AppendLine(e.Data);
                 if (!hideOutput)
                 {
-                    output.AppendLine(e.Data);
+                    lock (output)
+                    {
+                        output.AppendLine(e.Data);
+                    }
                     logService.Verbose(e.Data);
                 }
             };
@@ -179,89 +183,85 @@ namespace PKISharp.WACS.Clients
             {
                 if (!string.IsNullOrWhiteSpace(e.Data) && !string.Equals(e.Data, "null"))
                 {
-                    output.AppendLine($"Error: {e.Data}");
+                    lock (output)
+                    {
+                        output.AppendLine($"Error: {e.Data}");
+                    }
                     logService.Error("Script error: {0}", e.Data);
-                }
-            };
-            process.EnableRaisingEvents = true;
-            process.Exited += (s, e) =>
-            {
-                logService.Information(LogType.Event | LogType.Disk | LogType.Notification, output.ToString());
-                if (process.ExitCode != 0)
-                {
-                    logService.Error("Script finished with exit code {code}", process.ExitCode);
-                }
-                else
-                {  
-                    logService.Information("Script finished");
                 }
             };
 
             try
             {
-                await RunProcess(process);
+                if (!await RunProcess(process))
+                {
+                    return new ScriptResult { Success = false };
+                }
             }
             catch (Exception ex)
             {
-                logService.Error(ex, "Script is unable to start");
-                return new ScriptResult() { Success = false };
-            }
-            if (!process.HasExited)
-            {
-                logService.Error($"Script execution timed out after {settings.Script.Timeout} seconds, trying to kill");
-                try
-                {
-                    process.Kill();
-                }
-                catch (Exception ex)
-                {
-                    logService.Error(ex, "Killing process {Id} failed", process.Id);
-                }
-                return new ScriptResult() { Success = false };
+                logService.Error(ex, "Unable to run script");
+                return new ScriptResult { Success = false };
             }
 
-            return new ScriptResult()
+            // WaitForExitAsync has drained both redirected streams.
+            logService.Information(LogType.Event | LogType.Disk | LogType.Notification, output.ToString());
+            if (process.ExitCode != 0)
+            {
+                logService.Error("Script finished with exit code {code}", process.ExitCode);
+            }
+            else
+            {
+                logService.Information("Script finished");
+            }
+            return new ScriptResult
             {
                 Success = process.ExitCode == 0,
                 Output = ret.ToString()
             };
         }
 
-        /// <summary>
-        /// Start the process
-        /// </summary>
-        /// <param name="process"></param>
-        /// <returns></returns>
-        /// <exception cref="Exception"></exception>
-        private async Task RunProcess(Process process)
+        private async Task<bool> RunProcess(Process process)
         {
-            if (process.Start())
+            var timeout = settings.Script.Timeout;
+            if (timeout <= 0)
             {
-                logService.Debug("Process launched: {actualScript} (ID: {Id})", process.StartInfo.FileName, process.Id);
+                logService.Error("Script execution timed out before starting. Set Script.Timeout to a positive number of seconds.");
+                return false;
             }
-            else
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
+            if (!process.Start())
             {
-                throw new Exception("Process.Start failed");
+                throw new InvalidOperationException("Process.Start failed");
             }
+            logService.Debug("Process launched: {actualScript} (ID: {Id})", process.StartInfo.FileName, process.Id);
             process.BeginErrorReadLine();
             process.BeginOutputReadLine();
-            process.StandardInput.Close(); // Helps end the process
-            var totalWait = 0;
-            var interval = 2000;
-            do
+            process.StandardInput.Close();
+            try
             {
-                await Task.Delay(interval);
-                totalWait += interval;
-                if (process.HasExited || totalWait > settings.Script.Timeout * 1000)
+                await process.WaitForExitAsync(deadline.Token);
+                deadline.Token.ThrowIfCancellationRequested();
+                return true;
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                logService.Error("Script execution timed out after {seconds} seconds", timeout);
+                try
                 {
-                    break;
+                    if (!process.HasExited)
+                    {
+                        process.Kill(entireProcessTree: true);
+                        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        await process.WaitForExitAsync(cleanup.Token);
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    logService.Verbose("Waiting for process to finish...");
+                    logService.Error(ex, "Unable to finish stopping script process {Id}", process.Id);
                 }
-            } 
-            while (true);
+                return false;
+            }
         }
 
         /// <summary>

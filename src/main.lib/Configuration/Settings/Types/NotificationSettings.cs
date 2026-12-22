@@ -1,5 +1,6 @@
 ﻿using PKISharp.WACS.Configuration.Settings.Types.Notification;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace PKISharp.WACS.Configuration.Settings.Types
 {
@@ -25,8 +26,8 @@ namespace PKISharp.WACS.Configuration.Settings.Types
     internal class InheritNotificationSettings(params IEnumerable<NotificationSettings?> chain) : InheritSettings<NotificationSettings>(chain), INotificationSettings
     {
         public string? ComputerName => Get(x => x.ComputerName);
-        public IEmailSettings? Email => new InheritEmailSettings(Get(x => x.Email));
-        public IScriptNotificationSettings? Script => new InheritScriptNotificationSettings(Get(x => x.Script));
+        public IEmailSettings? Email => new InheritEmailSettings(Chain.Select(x => x?.Email));
+        public IScriptNotificationSettings? Script => new InheritScriptNotificationSettings(Chain.Select(x => x?.Script));
         public bool AllowInsecureAuthentication => Get(x => x.AllowInsecureAuthentication) ?? false;
     }
 
