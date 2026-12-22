@@ -1,8 +1,8 @@
-# FastACME 2.9.0 verification
+# FastACME 2.9.1 verification
 
 [FastACME](../README.md) / Release verification
 
-These examples target FastACME 2.9.0. For an earlier version, use the guide in its release tag. The executable is `wacs` and the expected file version for 2.9.0 is `2.9.0.0`. Follow the [upgrade checklist](getting-started.md#upgrade-an-existing-installation) before replacing an existing client.
+These examples target FastACME 2.9.1. For an earlier version, use the guide in its release tag. The executable is `wacs` and the expected file version for 2.9.1 is `2.9.1.0`. Follow the [upgrade checklist](getting-started.md#upgrade-an-existing-installation) before replacing an existing client.
 
 ## Downloads
 
@@ -10,10 +10,10 @@ Each client archive contains a self-contained executable with .NET 10.0.16, `set
 
 | Archive | Contents |
 | --- | --- |
-| `FastACME.v2.9.0.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
-| `FastACME.v2.9.0.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
-| `plugin.<type>.<name>.v2.9.0.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
-| `FastACME.2.9.0.nupkg` | The client as a .NET tool package. |
+| `FastACME.v2.9.1.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
+| `FastACME.v2.9.1.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
+| `plugin.<type>.<name>.v2.9.1.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
+| `FastACME.2.9.1.nupkg` | The client as a .NET tool package. |
 | `SHA256SUMS.txt` | SHA-256 checksums of the archives and the tool package. |
 | `update-manifest.json`, `update-manifest.json.sig` | The [signed update manifest](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/update-manifest.md). |
 
@@ -21,13 +21,13 @@ Each client archive contains a self-contained executable with .NET 10.0.16, `set
 
 ## Verify a download
 
-Download the client, any required plugins and `SHA256SUMS.txt` from the same release into a new directory. The archives are not code-signed. For 2.9.0, verify the build attestation of **each file** with [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), then check the archive digests against the verified list. Stop before extraction if any check fails.
+Download the client, any required plugins and `SHA256SUMS.txt` from the same release into a new directory. The archives are not code-signed. For 2.9.1, verify the build attestation of **each file** with [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), then check the archive digests against the verified list. Stop before extraction if any check fails.
 
 **Linux x64**
 
 ```sh
-gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME --source-ref refs/tags/v2.9.0 &&
-  gh attestation verify FastACME.v2.9.0.linux-x64.pluggable.zip -R michaelf-coding/FastACME --source-ref refs/tags/v2.9.0 &&
+gh attestation verify SHA256SUMS.txt -R michaelf-coding/FastACME --source-ref refs/tags/v2.9.1 &&
+  gh attestation verify FastACME.v2.9.1.linux-x64.pluggable.zip -R michaelf-coding/FastACME --source-ref refs/tags/v2.9.1 &&
   sha256sum --check --strict --ignore-missing SHA256SUMS.txt
 ```
 
@@ -38,9 +38,9 @@ Use the exact name of the ZIP you chose. Repeat the archive attestation check fo
 Adjust the filename in `$archives` for your build and add each plugin ZIP to the list.
 
 ```powershell
-$archives = @('FastACME.v2.9.0.win-x64.pluggable.zip')
+$archives = @('FastACME.v2.9.1.win-x64.pluggable.zip')
 foreach ($file in @('SHA256SUMS.txt') + $archives) {
-    gh attestation verify $file -R michaelf-coding/FastACME --source-ref refs/tags/v2.9.0
+    gh attestation verify $file -R michaelf-coding/FastACME --source-ref refs/tags/v2.9.1
     if (-not $? -or $LASTEXITCODE -ne 0) { throw "Attestation failed for $file" }
 }
 $checksums = Get-Content -LiteralPath 'SHA256SUMS.txt' -ErrorAction Stop
@@ -62,7 +62,7 @@ The [release workflow](../.github/workflows/release.yml) builds the archives on 
 Use a short directory on Windows with Git and the .NET SDK version specified in `global.json` (10.0.405 for this release). After the tag is published, clone it with its pinned submodules. An automatically generated source archive can omit submodule contents.
 
 ```powershell
-git -c core.longpaths=true clone --branch v2.9.0 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
+git -c core.longpaths=true clone --branch v2.9.1 --recurse-submodules https://github.com/michaelf-coding/FastACME.git
 Set-Location FastACME
 git rev-parse HEAD
 git -c core.longpaths=true submodule status

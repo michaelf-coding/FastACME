@@ -6,7 +6,7 @@ For an existing installation, use the [upgrade checklist](#upgrade-an-existing-i
 
 ## Use a release archive
 
-Choose a [published release](https://github.com/michaelf-coding/FastACME/releases). These examples target 2.9.0. If that version is not listed yet, use the guide for the version you downloaded.
+Choose a [published release](https://github.com/michaelf-coding/FastACME/releases). These examples target 2.9.1. If that version is not listed yet, use the guide for the version you downloaded.
 
 1. Select a [client ZIP](release-checks.md#downloads) for your platform. Choose `pluggable` for external plugins or `trimmed` for built-in plugins only.
 2. [Verify the files](release-checks.md#verify-a-download) before extracting them into a new directory.
@@ -18,7 +18,7 @@ Self-contained builds include the .NET runtime. Minimal Linux installations may 
 
 ## Build the client
 
-For a source build, install Git and the .NET SDK pinned in [global.json](../global.json) for your checkout. The 2.9.0 tag uses SDK 10.0.405. On Windows, run these commands in PowerShell.
+For a source build, install Git and the .NET SDK pinned in [global.json](../global.json) for your checkout. The 2.9.1 tag uses SDK 10.0.405. On Windows, run these commands in PowerShell.
 
 ```powershell
 git -c core.longpaths=true clone --recurse-submodules https://github.com/michaelf-coding/FastACME.git
@@ -81,7 +81,7 @@ To leave without starting an order, press **C** here and **Q** at the main menu.
 
 The default build includes acme-dns and script validation. Other DNS providers, including Amazon Route 53, Google Cloud DNS and GoDaddy, are separate projects under `src/plugin.validation.dns.*`.
 
-**Release archive.** [Verify](release-checks.md#verify-a-download) and extract the plugin from the same release next to your pluggable client. For example, the Route 53 archive for 2.9.0 is `plugin.validation.dns.route53.v2.9.0.zip`.
+**Release archive.** [Verify](release-checks.md#verify-a-download) and extract the plugin from the same release next to your pluggable client. For example, the Route 53 archive for 2.9.1 is `plugin.validation.dns.route53.v2.9.1.zip`.
 
 **Windows source build.** From the repository root, publish the plugin and copy the files that the build output does not already contain. This example adds Route 53.
 
