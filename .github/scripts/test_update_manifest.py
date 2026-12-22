@@ -69,18 +69,26 @@ class UpdateManifestTests(unittest.TestCase):
                 with self.assertRaises(target.ManifestError):
                     self.build()
 
-    def test_collector_downgrade_across_the_state_format_change_requires_a_backup(self):
+    def test_collector_upgrade_requires_a_supported_rollback(self):
         self.add([name.replace("1.4.0", "1.5.0") for name in COLLECTOR])
-        for minimum in ("1.3.0", "1.4.0"):
-            for one_click, rollback in ((True, True), (True, False), (False, True)):
-                with self.subTest(minimum=minimum, one_click=one_click, rollback=rollback):
-                    self.write_policy({"minUpdateFrom": minimum, "oneClick": one_click, "rollbackSafe": rollback})
-                    with self.assertRaisesRegex(target.ManifestError, "1.4.0"):
-                        self.build(version="1.5.0")
-        self.write_policy({"minUpdateFrom": "1.4.0", "oneClick": False, "rollbackSafe": False})
-        self.assertFalse(self.build(version="1.5.0")["rollbackSafe"])
-        self.write_policy({"minUpdateFrom": "1.4.1"})
-        self.assertTrue(self.build(version="1.5.0")["oneClick"])
+        self.write_policy({"minUpdateFrom": "1.3.0"})
+        with self.assertRaisesRegex(target.ManifestError, "1.4.0"):
+            self.build(version="1.5.0")
+        self.write_policy({"minUpdateFrom": "1.4.0", "oneClick": True, "rollbackSafe": False})
+        with self.assertRaisesRegex(target.ManifestError, "rollbackSafe"):
+            self.build(version="1.5.0")
+        for enabled in (False, True):
+            self.write_policy({"minUpdateFrom": "1.4.0", "oneClick": enabled, "rollbackSafe": enabled})
+            manifest = self.build(version="1.5.0")
+            self.assertEqual(manifest["oneClick"], enabled)
+            self.assertEqual(manifest["rollbackSafe"], enabled)
+
+    def test_client_can_offer_an_update_with_a_rollback_warning(self):
+        self.add([name.replace("2.9.0", "2.9.1") for name in FASTACME])
+        self.write_policy({"minUpdateFrom": "2.9.0", "oneClick": True, "rollbackSafe": False})
+        manifest = self.build("fastacme", "2.9.1")
+        self.assertTrue(manifest["oneClick"])
+        self.assertFalse(manifest["rollbackSafe"])
 
     def test_rejects_prereleases(self):
         with self.assertRaisesRegex(target.ManifestError, "stable"):

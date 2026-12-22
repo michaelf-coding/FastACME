@@ -69,9 +69,10 @@ internal sealed class UpdateService(
         {
             input.Show("Collector", $"A paired collector needs version {collector} or later. Update it first.");
         }
+        input.Show("Before installing", "Back up this installation and its configuration. The reporter will pause during the update.");
         if (!manifest.RollbackSafe)
         {
-            input.Show("Rollback", "Not possible after this update. Back up the configuration folder first.");
+            input.Show("Rollback", "Automatic rollback is unavailable. Keep the previous binaries and matching backup.");
         }
         if (checkOnly)
         {

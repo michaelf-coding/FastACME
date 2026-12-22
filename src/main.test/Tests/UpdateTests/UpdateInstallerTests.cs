@@ -464,6 +464,25 @@ public sealed class UpdateInstallerTests
     }
 
     [TestMethod]
+    public async Task WritesPrivateJournalAndRejectsAnUntrustedBackup()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        using var test = new Fixture();
+        await test.Install(test.Release());
+        var privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        Assert.AreEqual(privateMode, File.GetUnixFileMode(test.BackupJournal));
+        File.SetUnixFileMode(test.BackupJournal, privateMode | UnixFileMode.GroupWrite);
+        await Assert.ThrowsExactlyAsync<UpdateException>(test.Installer("2.9.0").Rollback);
+        test.AssertProgram("new");
+        File.SetUnixFileMode(test.BackupJournal, privateMode);
+        await test.Installer("2.9.0").Rollback();
+        test.AssertProgram("old");
+    }
+
+    [TestMethod]
     public async Task PreservesEarlierUnboundBackupsForManualRecovery()
     {
         using var test = new Fixture();

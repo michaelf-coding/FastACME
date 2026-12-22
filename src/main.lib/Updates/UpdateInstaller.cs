@@ -1,3 +1,4 @@
+using Microsoft.Win32.SafeHandles;
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
@@ -683,12 +684,12 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
         }
         catch (Exception ex) when (OperatingSystem.IsWindows() && (ex is IOException or UnauthorizedAccessException) && File.Exists(target))
         {
-            // Windows will not remove the last link to a running image. Keep an extra link
-            // until the process exits. A crash on either side of the rename leaves target present.
+            // Keep another link to the running image until it exits. Single-file .NET builds
+            // can keep the executable mapped, so a second ordinary Move still fails.
             var old = LinkRunningFile(target);
             try
             {
-                File.Move(source, target, overwrite: true);
+                ReplaceOpenFile(source, target);
             }
             finally
             {
@@ -696,6 +697,39 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
             }
         }
     }
+
+    // Rename the staged file in one operation. Existing readers keep the old image
+    // and new processes see the new one. Never move the executable out of the way.
+    private static void ReplaceOpenFile(string source, string target)
+    {
+        const uint deleteAccess = 0x10000, shareAll = 7, openExisting = 3;
+        const int fileRenameInfoEx = 22, replaceIfExists = 1, posixSemantics = 2;
+        using var handle = CreateFileW(source, deleteAccess, shareAll, 0, openExisting, 0, 0);
+        if (handle.IsInvalid)
+        {
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+        }
+        // FILE_RENAME_INFO contains flags, an aligned null directory handle,
+        // the byte length of the absolute UTF-16 path, then the path itself.
+        int offset = 2 * IntPtr.Size;
+        int length = Encoding.Unicode.GetByteCount(target);
+        var info = new byte[offset + sizeof(int) + length + sizeof(char)];
+        BitConverter.TryWriteBytes(info, replaceIfExists | posixSemantics);
+        BitConverter.TryWriteBytes(info.AsSpan(offset), length);
+        Encoding.Unicode.GetBytes(target, info.AsSpan(offset + sizeof(int)));
+        if (!SetFileInformationByHandle(handle, fileRenameInfoEx, info, (uint)info.Length))
+        {
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+        }
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial SafeFileHandle CreateFileW(string path, uint access, uint sharing, nint security,
+        uint creation, uint flags, nint template);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetFileInformationByHandle(SafeFileHandle handle, int kind, byte[] info, uint size);
 
     internal static string LinkRunningFile(string target)
     {
@@ -800,8 +834,11 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
     {
         try
         {
-            if (PathTrust.IsTrusted(new FileInfo(path)) &&
-                JsonSerializer.Deserialize(File.ReadAllBytes(path), UpdateJournalJson.Default.UpdateJournal) is
+            if (!PathTrust.IsTrusted(new FileInfo(path)))
+            {
+                throw new UpdateException($"The update journal at {path} fails the ownership and permission check.") { Incomplete = true };
+            }
+            if (JsonSerializer.Deserialize(File.ReadAllBytes(path), UpdateJournalJson.Default.UpdateJournal) is
                 {
                     Transaction: var id, ProgramFolder.Length: > 0, PluginFolder.Length: > 0, Folder.Length: > 0,
                     From.Length: > 0, To.Length: > 0, BaseUri.IsAbsoluteUri: true,
@@ -815,13 +852,20 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
         {
             throw new UpdateException($"Unable to read the update journal at {path}.", ex) { Incomplete = true };
         }
-        throw new UpdateException($"Invalid or untrusted update journal at {path}.") { Incomplete = true };
+        throw new UpdateException($"Invalid update journal at {path}.") { Incomplete = true };
     }
 
     private static void Write(string path, UpdateJournal journal)
     {
         var temporary = path + ".tmp";
-        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write))
+        // A permissive process umask must not make our own recovery journal untrusted.
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+        File.Delete(temporary);
+        using (var stream = new FileStream(temporary, options))
         {
             JsonSerializer.Serialize(stream, journal, UpdateJournalJson.Default.UpdateJournal);
             stream.Flush(flushToDisk: true);

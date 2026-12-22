@@ -64,12 +64,14 @@ def read_policy(path, product, version):
         raise ManifestError(f"{path}: minUpdateFrom is not a version")
     if parts(policy["minUpdateFrom"]) >= parts(version):
         raise ManifestError(f"{path}: minUpdateFrom must be older than the release")
-    # Collector through 1.4.0 rejects new command history and alert state fields.
-    # Reinstalling its package alone cannot restore a usable installation.
-    if (product == "fastacme-collector" and parts(policy["minUpdateFrom"]) <= (1, 4, 0) < parts(version)
-            and (policy["oneClick"] or policy["rollbackSafe"])):
-        raise ManifestError(f"{path}: upgrades from Collector 1.4.0 or earlier need a backup. "
-                            "Set oneClick and rollbackSafe to false.")
+    # The package updater restores the previous version if startup fails. It must
+    # be able to read any data the candidate wrote before the failure.
+    if product == "fastacme-collector":
+        if policy["oneClick"] and not policy["rollbackSafe"]:
+            raise ManifestError(f"{path}: Collector one-click updates require rollbackSafe.")
+        if (parts(policy["minUpdateFrom"]) < (1, 4, 0) < parts(version)
+                and (policy["oneClick"] or policy["rollbackSafe"])):
+            raise ManifestError(f"{path}: the first supported package upgrade starts at Collector 1.4.0.")
     for name, value in policy["requires"].items():
         if name not in REPOSITORIES or not isinstance(value, str) or not VERSION.fullmatch(value):
             raise ManifestError(f"{path}: requires has an unknown product or an invalid version")
