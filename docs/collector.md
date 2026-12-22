@@ -4,7 +4,7 @@
 
 Reporting is off by default. You can pair a machine, send a report on demand or run a separate reporting service. Renewal jobs keep their own schedule.
 
-This guide covers FastACME 2.9.0 with [FastACME Collector 1.4.0](https://github.com/michaelf-coding/FastACME-Collector/releases). The two projects release independently. For earlier builds, use the guides for your installed versions. Check `wacs --collector help` before pairing.
+This guide covers FastACME 2.9.1 with [FastACME Collector 1.4.0 or later](https://github.com/michaelf-coding/FastACME-Collector/releases). The two projects release independently. For earlier builds, use the guides for your installed versions. Check `wacs --collector help` before pairing.
 
 The collector's optional [read-only API](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/api.md) uses mutual TLS. Every authorized reader can see all published certificate rows. The API cannot request renewals.
 
@@ -25,7 +25,7 @@ Keep the files in `src/main/bin/Release/net10.0/<runtime>/publish/` together. Re
 
 From FastACME 2.9.0, `wacs --update` [updates the client](updates.md#install-an-update) and its reporter service and keeps the pairing. The steps below apply to earlier versions.
 
-**Upgrade Collector to 1.4.0 first, then update each client to 2.9.0.** Keep the existing pairing. Running `setup` creates a new identity, sends a report and clears management consent. Use the [client upgrade checklist](getting-started.md#upgrade-an-existing-installation) and run the host commands as administrator or root.
+**If you update both products, upgrade Collector first.** Host updates need Collector 1.4.0 or later and permission on the host. Keep the existing pairing. Running `setup` creates a new identity, sends a report and clears management consent. Use the [client upgrade checklist](getting-started.md#upgrade-an-existing-installation) and run the host commands as administrator or root.
 
 1. Use `wacs --collector status` to record the client ID, service state, management fingerprint and allowed actions. Review outstanding requests with `command list` on the collector. Cancel unwanted requests and let active renewals finish.
 2. Stop a foreground reporter with Ctrl+C. For an installed service, use the **old executable** to run `wacs --collector disable` before replacing files. If the executable path will change, run `wacs --collector uninstall` from the old location first. Uninstall keeps the pairing.

@@ -2,6 +2,8 @@
 
 FastACME checks once a day for a newer release and can install it for you. Both features are available from version 2.9.0. To update from an older version, follow the [upgrade checklist](getting-started.md#upgrade-an-existing-installation).
 
+**Updating from 2.9.0 to 2.9.1.** The normal update command is available. Read the warning before confirming. The earlier updater keeps its backup in a shared directory that 2.9.1 cannot safely associate with a specific installation. Save the program, plugins and configuration separately. If you manage several clients from Collector, back up each client first. See the [release notes](release-notes/2.9.1.md) for DNS provider changes.
+
 ## Update notifications
 
 The check is on by default. It runs at the end of the scheduled renewal run, or when you open the main menu if no check ran that day. It downloads the [signed update manifest](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/update-manifest.md) from `github.com` through the configured proxy and sends no information about your certificates or renewals. The check never installs anything.
