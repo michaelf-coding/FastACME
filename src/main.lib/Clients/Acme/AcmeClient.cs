@@ -120,14 +120,6 @@ namespace PKISharp.WACS.Clients.Acme
             await _client.Retry(() => _client.GetAuthorizationDetailsAsync(url), _log);
 
         /// <summary>
-        /// Get challenge details
-        /// </summary>
-        /// <param name="url"></param>
-        /// <returns></returns>
-        internal async Task<AcmeChallenge> GetChallengeDetails(string url) =>
-            await _client.Retry(() => _client.GetChallengeDetailsAsync(url), _log);
-
-        /// <summary>
         /// Decode the challenge
         /// </summary>
         /// <param name="auth"></param>
@@ -203,14 +195,6 @@ namespace PKISharp.WACS.Clients.Acme
             while (challenge.Status == AuthorizationPending || challenge.Status == AuthorizationProcessing);
             return challenge;
         }
-
-        /// <summary>
-        /// Get pre-existing orders (if any)
-        /// </summary>
-        /// <param name="url"></param>
-        /// <returns></returns>
-        internal async Task<AcmeOrders?> GetOrders()
-            => await _client.Retry(() => _client.GetOrdersAsync(_client.Account?.Payload.Orders), _log);
 
         /// <summary>
         /// Get order status
@@ -369,13 +353,6 @@ namespace PKISharp.WACS.Clients.Acme
             var keyauth = Base64Tool.UrlEncode([.. keyAuthBytes]);
             return $"{keyauth}.{serial}";
         }
-
-        /// <summary>
-        /// Check account details
-        /// </summary>
-        /// <returns></returns>
-        internal async Task<AccountDetails> CheckAccount() =>
-            await _client.Retry(() => _client.CheckAccountAsync(), _log);
 
         /// <summary>
         /// Update contacts

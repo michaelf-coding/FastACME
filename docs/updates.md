@@ -44,7 +44,7 @@ The update runs in this order:
 
 If a step fails, FastACME restores the previous version and starts its service. If the update is interrupted, for example by a power failure, the previous version is restored the next time FastACME starts as administrator or root. This includes the scheduled renewal run.
 
-Your `settings.json`, renewals, certificates, pairing, and scheduled task or cron job stay as they are. Files that are part of the release, such as `settings_default.json`, `Web_Config.xml` and the examples in `Scripts`, are replaced. Keep your own changes in files with other names.
+Your `settings.json`, renewals, certificates, pairing, and scheduled task or cron job stay as they are. Files that are part of the release, such as `settings_default.json`, `Web_Config.xml` and `Scripts/README.txt` (a link to external examples), are replaced. Keep your own changes in files with other names.
 
 ### When a manual update is needed
 

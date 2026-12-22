@@ -7,21 +7,11 @@ using PKISharp.WACS.Plugins.Base;
 using PKISharp.WACS.Plugins.Base.Options;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services.Serialization;
-using System;
 
 namespace PKISharp.WACS.Services
 {
     internal interface IAutofacBuilder
     {
-        /// <summary>
-        /// This is used to import renewals from 1.9.x
-        /// </summary>
-        /// <param name="main"></param>
-        /// <param name="fromUri"></param>
-        /// <param name="toUri"></param>
-        /// <returns></returns>
-        ILifetimeScope Legacy(ILifetimeScope main, Uri fromUri, Uri toUri);
-
         /// <summary>
         /// For renewal and creating scheduled task 
         /// </summary>

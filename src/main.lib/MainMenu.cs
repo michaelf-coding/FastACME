@@ -8,7 +8,6 @@ using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
-using PKISharp.WACS.Services.Legacy;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -19,7 +18,6 @@ namespace PKISharp.WACS.Host
 {
     internal class MainMenu(
             ISharingLifetimeScope container,
-            IAutofacBuilder scopeBuilder,
             ExceptionHandler exceptionHandler,
             ILogService log,
             ISettings settings,
@@ -139,30 +137,6 @@ namespace PKISharp.WACS.Host
             };
             var chosen = await input.ChooseFromMenu("Please choose from the menu", options);
             await chosen.Invoke();
-        }
-
-        /// <summary>
-        /// Load renewals from 1.9.account
-        /// </summary>
-        internal async Task Import(RunLevel runLevel)
-        {
-            var importUri = !string.IsNullOrEmpty(_args.ImportBaseUri) ? 
-                new Uri(_args.ImportBaseUri) : 
-                settings.Acme.DefaultBaseUriImport;
-            if (runLevel.HasFlag(RunLevel.Interactive))
-            {
-                var alt = await input.RequestString($"Importing renewals for {importUri}, enter to accept or type an alternative");
-                if (!string.IsNullOrEmpty(alt))
-                {
-                    importUri = new Uri(alt);
-                }
-            }
-            if (importUri != null)
-            {
-                using var scope = scopeBuilder.Legacy(container, importUri, settings.BaseUri);
-                var importer = scope.Resolve<Importer>();
-                await importer.Import(runLevel);
-            }
         }
 
         /// <summary>

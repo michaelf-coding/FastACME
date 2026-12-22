@@ -210,7 +210,15 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
         {
             CreateTree();
             var link = Path.Combine(_folder.FullName, "linked");
-            Directory.CreateSymbolicLink(link, Path.Combine(_folder.FullName, "program"));
+            try
+            {
+                Directory.CreateSymbolicLink(link, Path.Combine(_folder.FullName, "program"));
+            }
+            catch (IOException ex) when (OperatingSystem.IsWindows() && ex.HResult == unchecked((int)0x80070522))
+            {
+                // ERROR_PRIVILEGE_NOT_HELD is a fixture limitation on non-developer Windows hosts.
+                Assert.Inconclusive("This account cannot create a Windows symbolic link.");
+            }
             var path = Path.Combine(link, "bin", OperatingSystem.IsWindows() ? "wacs.exe" : "wacs");
             Assert.IsTrue(File.Exists(path));
             Assert.IsFalse(PathTrust.TrustedInstallLocation(path, _folder.FullName, out var failing));

@@ -6,6 +6,7 @@
 
 | Version | Security fixes |
 | --- | --- |
+| 2.9.x | Yes |
 | 2.8.x | Yes |
 | 2.7.x | Yes |
 | 2.6.x | Yes |

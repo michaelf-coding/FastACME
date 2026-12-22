@@ -144,26 +144,36 @@ namespace PKISharp.WACS.Clients
                     var evaluatedPassword = await _secretService.EvaluateSecret(_password);
                     await client.AuthenticateAsync(new NetworkCredential(_user, evaluatedPassword));
                 }
+                var success = true;
+                var sender = new MailboxAddress(_senderName, _senderAddress);
                 foreach (var receiverAddress in _receiverAddresses)
                 {
                     _log.Information("Sending e-mail with subject {subject} to {_receiverAddress}", subject, receiverAddress);
-                    var sender = new MailboxAddress(_senderName, _senderAddress);
-                    var receiver = new MailboxAddress("Receiver", receiverAddress);
-                    var message = new MimeMessage()
+                    try
                     {
-                        Sender = sender,
-                        Priority = priority,
-                        Subject = subject
-                    };
-                    message.Subject = $"{subject} ({_computerName})";
-                    message.From.Add(sender);
-                    message.To.Add(receiver);
-                    var bodyBuilder = new BodyBuilder();
-                    bodyBuilder.HtmlBody = content + $"<p>Sent by {_settings.Client.ClientName} version {_version} from {_computerName}</p>";
-                    message.Body = bodyBuilder.ToMessageBody();
-                    await client.SendAsync(message);
-                }                       
+                        ArgumentException.ThrowIfNullOrWhiteSpace(receiverAddress);
+                        var receiver = new MailboxAddress("Receiver", receiverAddress);
+                        using var message = new MimeMessage
+                        {
+                            Sender = sender,
+                            Priority = priority,
+                            Subject = $"{subject} ({_computerName})"
+                        };
+                        message.From.Add(sender);
+                        message.To.Add(receiver);
+                        var bodyBuilder = new BodyBuilder();
+                        bodyBuilder.HtmlBody = content + $"<p>Sent by {_settings.Client.ClientName} version {_version} from {_computerName}</p>";
+                        message.Body = bodyBuilder.ToMessageBody();
+                        await client.SendAsync(message);
+                    }
+                    catch (Exception ex) when (client.IsConnected)
+                    {
+                        _log.Error(ex, "Problem sending e-mail to {receiverAddress}", receiverAddress);
+                        success = false;
+                    }
+                }
                 await client.DisconnectAsync(true);
+                return success;
             }
             catch (Exception ex)
             {
@@ -177,7 +187,6 @@ namespace PKISharp.WACS.Clients
                 }
                 return false;
             }
-            return true;
         }
 
         /// <summary>

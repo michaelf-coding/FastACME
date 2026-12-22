@@ -38,6 +38,10 @@ namespace PKISharp.WACS
                                 ConsoleColor.DarkYellow :
                                 ConsoleColor.Green :
                             ConsoleColor.Red)));
+            if (renewalStore.UnavailableIds.Count > 0)
+            {
+                exceptionHandler.HandleException(message: "The renewal list is incomplete. Check for unreadable files and duplicate renewal histories.");
+            }
         }
 
         /// <summary>
