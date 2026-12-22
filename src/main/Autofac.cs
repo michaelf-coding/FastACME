@@ -79,7 +79,8 @@ namespace PKISharp.WACS.Host
                 _ = builder.RegisterType<TargetValidator>().SingleInstance();
                 _ = builder.RegisterType<EmailClient>().SingleInstance();
                 _ = builder.RegisterType<ScriptClient>().SingleInstance();
-                _ = builder.RegisterType<LookupClientProvider>().SingleInstance();
+                // Plugin setup can resolve DNS outside a renewal execution.
+                _ = builder.RegisterType<LookupClientProvider>().InstancePerLifetimeScope();
                 _ = builder.RegisterType<CacheService>().As<ICacheService>().SingleInstance();
                 _ = builder.RegisterType<CertificatePicker>().SingleInstance();
                 _ = builder.RegisterType<DueDateStaticService>().SingleInstance();

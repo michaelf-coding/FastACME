@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -18,7 +19,8 @@ namespace PKISharp.WACS.Clients.DNS
         private readonly ILogService _log;
         private readonly LookupClientWrapper _system;
         private readonly IPAddress? _ipAddress;
-        private readonly LookupClient _lookupClient;
+        internal delegate Task<IDnsQueryResponse> DnsQuery(string host, QueryType type, CancellationToken cancellationToken = default);
+        internal DnsQuery QueryAsync { get; set; }
 
         public string IpAddress => _ipAddress?.ToString() ?? "[System]";
 
@@ -35,7 +37,7 @@ namespace PKISharp.WACS.Clients.DNS
                 new LookupClientOptions(ipAddress.ToArray()) :
                 new LookupClientOptions();
             clientOptions.UseCache = false;
-            _lookupClient = new LookupClient(clientOptions);
+            QueryAsync = CreateQuery(clientOptions);
             _log = logService;
             _system = this;
         }
@@ -54,14 +56,16 @@ namespace PKISharp.WACS.Clients.DNS
                 Recursion = false,
                 UseCache = false
             };
-            _lookupClient = new LookupClient(clientOptions);
+            QueryAsync = CreateQuery(clientOptions);
             _log = logService;
             _system = system;
         }
 
-        internal virtual Task<IDnsQueryResponse> QueryAsync(string host, QueryType type,
-            CancellationToken cancellationToken = default) =>
-            _lookupClient.QueryAsync(host, type, cancellationToken: cancellationToken);
+        private static DnsQuery CreateQuery(LookupClientOptions options)
+        {
+            var client = new LookupClient(options);
+            return (host, type, cancellationToken) => client.QueryAsync(host, type, cancellationToken: cancellationToken);
+        }
 
         private bool IsAuthoritativeWhenRequired(IDnsQueryResponse response) =>
             ReferenceEquals(this, _system) || response.Header.HasAuthorityAnswer;
@@ -69,7 +73,12 @@ namespace PKISharp.WACS.Clients.DNS
         private static bool MatchesOwner(DnsResourceRecord record, string host) =>
             record.DomainName.Value.TrimEnd('.').Equals(host.TrimEnd('.'), StringComparison.OrdinalIgnoreCase);
 
-        public async Task<IEnumerable<IPAddress>> GetNameServers(string host)
+        public async Task<IEnumerable<IPAddress>> GetNameServers(string host) =>
+            await GetDelegatedNameServers(host) ?? [];
+
+        // Only a confirmed absence of delegation (null) allows the caller to keep
+        // using the parent. An empty list routes lookup to the recursive resolver.
+        internal async Task<IEnumerable<IPAddress>?> GetDelegatedNameServers(string host)
         {
             host = host.TrimEnd('.');
             _log.Debug("Querying name servers for {part} at {server}", host, IpAddress);
@@ -77,6 +86,10 @@ namespace PKISharp.WACS.Clients.DNS
             if (nsResponse.HasError)
             {
                 _log.Verbose("Error from {server}: {message}", IpAddress, nsResponse.ErrorMessage);
+                if (nsResponse.Header.ResponseCode != DnsHeaderResponseCode.NotExistentDomain)
+                {
+                    return [];
+                }
             }
             // A recursive response may include the NS set of a CNAME target.
             // Only an exact delegation applies to this name.
@@ -86,30 +99,19 @@ namespace PKISharp.WACS.Clients.DNS
             {
                 nsRecords = nsResponse.Authorities.OfType<NsRecord>().Where(ns => MatchesOwner(ns, host));
             }
-            if (nsRecords.Any())
+            var nsHosts = nsRecords.Select(n => n.NSDName.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (nsHosts.Count == 0)
             {
-                var nsHosts = nsRecords.Select(n => n.NSDName.Value);
-                _log.Verbose("Found nsRecords: {nsRecord}", nsHosts);
-                return GetIpAddresses(nsHosts);
+                return IsAuthoritativeWhenRequired(nsResponse) ? null : [];
             }
-            return [];
-        }
 
-        private List<IPAddress> GetIpAddresses(IEnumerable<string> hosts)
-        {
-            var ret = new List<IPAddress>();    
-            foreach (var nsRecord in hosts)
+            var addresses = new List<IPAddress>();
+            foreach (var nsHost in nsHosts)
             {
-                _log.Verbose("Querying IP for name server {nsRecord}", nsRecord);
-                var aResponse = _system._lookupClient.Query(nsRecord, QueryType.A);
-                var nameServerIp = aResponse.Answers.ARecords().FirstOrDefault()?.Address;
-                if (nameServerIp != null)
-                {
-                    ret.Add(nameServerIp);
-                    _log.Verbose("Name server IP {NameServerIpAddress} identified", nameServerIp);
-                }
+                _log.Verbose("Querying IPs for name server {nsRecord}", nsHost);
+                addresses.AddRange(await _system.GetIps(nsHost, exactOwner: true));
             }
-            return ret;
+            return addresses;
         }
 
         /// <summary>
@@ -162,30 +164,35 @@ namespace PKISharp.WACS.Clients.DNS
             }
         }
 
-        public async Task<IEnumerable<IPAddress>> GetIps(string host)
+        public Task<IEnumerable<IPAddress>> GetIps(string host) => GetIps(host, exactOwner: false);
+
+        private async Task<IEnumerable<IPAddress>> GetIps(string host, bool exactOwner)
         {
-            var ret = new List<IPAddress>();
-            var ipv4 = await _lookupClient.QueryAsync(host, QueryType.A);
-            if (ipv4.HasError)
+            // Keep usable addresses if only one family is available.
+            async Task<IEnumerable<IPAddress>> QueryAddresses(QueryType type)
             {
-                _log.Verbose("Error from {server}: {message}", IpAddress, ipv4.ErrorMessage);
+                try
+                {
+                    var response = await QueryAsync(host, type);
+                    if (response.HasError)
+                    {
+                        _log.Verbose("Error from {server}: {message}", IpAddress, response.ErrorMessage);
+                        return [];
+                    }
+                    var answers = response.Answers.Where(record => !exactOwner || MatchesOwner(record, host));
+                    return type == QueryType.A
+                        ? answers.OfType<ARecord>().Select(record => record.Address)
+                        : answers.OfType<AaaaRecord>().Select(record => record.Address);
+                }
+                catch (Exception ex) when (ex is DnsResponseException or SocketException or TimeoutException or OperationCanceledException)
+                {
+                    _log.Verbose("Failed to resolve {type} for {host} at {server}: {message}", type, host, IpAddress, ex.Message);
+                    return [];
+                }
             }
-            ret.AddRange(ipv4.Answers.ARecords().
-                Where(aRecord => aRecord != null).
-                Select(aRecord => aRecord.Address).
-                Where(ip => ip != null).
-                OfType<IPAddress>());
-            var ipv6 = await _lookupClient.QueryAsync(host, QueryType.AAAA);
-            if (ipv6.HasError)
-            {
-                _log.Verbose("Error from {server}: {message}", IpAddress, ipv6.ErrorMessage);
-            }
-            ret.AddRange(ipv6.Answers.AaaaRecords().
-                Where(aRecord => aRecord != null).
-                Select(aRecord => aRecord.Address).
-                Where(ip => ip != null).
-                OfType<IPAddress>());
-            return ret;
+
+            var addresses = await Task.WhenAll(QueryAddresses(QueryType.A), QueryAddresses(QueryType.AAAA));
+            return addresses.SelectMany(family => family).Distinct().ToList();
         }
 
         public async Task<string?> GetCname(string host)
