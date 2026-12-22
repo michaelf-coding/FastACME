@@ -40,8 +40,9 @@ namespace PKISharp.WACS.UnitTests.Mock.Services
             Func<TSource, Choice<TResult>> creator)
         {
             var input = GetNextInput();
-            return Task.FromResult(options.Select(o => creator(o)).
-                First(c => string.Equals(c.Command, input, StringComparison.InvariantCultureIgnoreCase)).Item);
+            var choices = options.Select(creator).ToList();
+            NumberChoices(choices.OfType<Choice>().ToList());
+            return Task.FromResult(choices.First(c => string.Equals(c.Command, input, StringComparison.InvariantCultureIgnoreCase)).Item);
         }
 
         public string FormatDate(DateTime date) => "";

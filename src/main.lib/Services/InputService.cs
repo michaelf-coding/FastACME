@@ -471,66 +471,42 @@ namespace PKISharp.WACS.Services
         public async Task WritePagedList(IEnumerable<Choice> listItems)
         {
             var currentIndex = 0;
-            var currentPage = 0;
+            var pageSize = Math.Max(1, settings.UI.PageSize);
             CreateSpace();
-            if (!listItems.Any())
+            // Unattended --list must not wait for input, even when stdout is a terminal.
+            // Avoid restarting the projection for every row or page.
+            listItems.TryGetNonEnumeratedCount(out var count);
+            var width = count.ToString().Length;
+            foreach (var target in listItems)
             {
-                WriteLine($" [empty] ");
-                WriteLine();
-                return;
+                if (!arguments.List && currentIndex > 0 && currentIndex % pageSize == 0 && !await Continue())
+                {
+                    return;
+                }
+                if (target.Command == null)
+                {
+                    target.Command = (currentIndex + 1).ToString().PadLeft(width);
+                }
+
+                if (!string.IsNullOrEmpty(target.Command))
+                {
+                    Write($" {target.Command}: ", target.Default ?
+                        ConsoleColor.Green :
+                        target.Disabled ?
+                            ConsoleColor.DarkGray :
+                            ConsoleColor.White);
+                }
+                else
+                {
+                    Write(" * ");
+                }
+
+                WriteLine(target.Description, target.Disabled ? ConsoleColor.DarkGray : target.Color);
+                currentIndex++;
             }
-
-            while (currentIndex <= listItems.Count() - 1)
+            if (currentIndex == 0)
             {
-                // Paging
-                if (currentIndex > 0)
-                {
-                    if (await Continue())
-                    {
-                        currentPage += 1;
-                    }
-                    else
-                    {
-                        return;
-                    }
-                }
-                var page = listItems.
-                    Skip(currentPage * settings.UI.PageSize).
-                    Take(settings.UI.PageSize);
-                foreach (var target in page)
-                {
-                    if (target.Command == null)
-                    {
-                        var prefix = "";
-                        if (listItems.Count() >= 100 && currentIndex < 99)
-                        {
-                            prefix = "  ";
-                        } 
-                        else if (listItems.Count() >= 10 && currentIndex < 9)
-                        {
-                            prefix = " ";
-                        }
-                        target.Command = $"{prefix}{currentIndex + 1}";
-                    }
-
-                    if (!string.IsNullOrEmpty(target.Command))
-                    {
-                        Write($" {target.Command}: ", target.Default ?
-                            ConsoleColor.Green :
-                            target.Disabled ?
-                                ConsoleColor.DarkGray :
-                                ConsoleColor.White);
-                    }
-                    else
-                    {
-                        Write($" * ");
-                    }
-
-                    WriteLine(target.Description, 
-                        target.Disabled ? ConsoleColor.DarkGray : 
-                        target.Color.HasValue ? target.Color.Value : null);
-                    currentIndex++;
-                }
+                WriteLine(" [empty] ");
             }
             WriteLine();
         }

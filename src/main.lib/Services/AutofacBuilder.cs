@@ -3,7 +3,6 @@ using Autofac;
 using PKISharp.WACS.Clients.Acme;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Clients.IIS;
-using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Configuration.Settings;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.DomainObjects.Identifiers;
@@ -14,51 +13,13 @@ using PKISharp.WACS.Plugins.CsrPlugins;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Plugins.OrderPlugins;
 using PKISharp.WACS.Plugins.StorePlugins;
-using PKISharp.WACS.Services.Legacy;
 using PKISharp.WACS.Services.Serialization;
 using System;
-using System.Runtime.Versioning;
 
 namespace PKISharp.WACS.Services
 {
     internal class AutofacBuilder(IPluginService plugins) : IAutofacBuilder
     {
-        /// <summary>
-        /// This is used to import renewals from 1.9.x
-        /// </summary>
-        /// <param name="main"></param>
-        /// <param name="fromUri"></param>
-        /// <param name="toUri"></param>
-        /// <returns></returns>
-        [SupportedOSPlatform("windows")]
-        public ILifetimeScope Legacy(ILifetimeScope main, Uri fromUri, Uri toUri)
-        {
-            return main.BeginLifetimeScope(builder =>
-            {
-                var realSettings = main.Resolve<ISettings>();
-                var realArguments = main.Resolve<MainArguments>();
-   
-                builder.Register(c => new MainArguments { 
-                        BaseUri = fromUri.ToString(),
-                        NoTaskScheduler = realArguments.NoTaskScheduler
-                    }).
-                    As<MainArguments>().
-                    SingleInstance();
-
-                builder.RegisterType<TaskSchedulerService>().As<IAutoRenewService>().
-                    WithParameter(new TypedParameter(typeof(MainArguments), realArguments)).
-                    WithParameter(new TypedParameter(typeof(ISettings), realSettings)).
-                    SingleInstance();
-
-                builder.Register((scope) => main.Resolve<IRenewalStore>()).
-                    As<IRenewalStore>().
-                    SingleInstance();
-
-                builder.RegisterType<Importer>().
-                    SingleInstance();
-            });
-        }
-
         /// <summary>
         /// For renewal and creating scheduled task 
         /// </summary>

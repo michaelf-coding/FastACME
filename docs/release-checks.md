@@ -6,7 +6,7 @@ These examples target FastACME 2.9.0. For an earlier version, use the guide in i
 
 ## Downloads
 
-Each client archive contains a self-contained executable with .NET 10.0.16, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts` folder and `version.txt`, which names the platform, configuration and commit.
+Each client archive contains a self-contained executable with .NET 10.0.16, `settings_default.json`, `Web_Config.xml`, the public suffix list, a `Scripts/README.txt` link to example scripts and `version.txt`, which names the platform, configuration and commit.
 
 | Archive | Contents |
 | --- | --- |
@@ -53,6 +53,8 @@ foreach ($archive in $archives) {
 
 **Earlier releases.** FastACME 2.6.0 provides checksums only. Compare each archive's SHA-256 digest with the exact filename in that release's `SHA256SUMS.txt`.
 
+New builds include `LICENSE` and `ATTRIBUTION.md` in each client ZIP, plugin ZIP and tool package. These notices were absent from the 2.9.0 ZIPs. Run `python .github/release-checks/verify_archives.py out/release` to compare notices and distributed client files with this checkout.
+
 The [release workflow](../.github/workflows/release.yml) builds the archives on GitHub-hosted runners from the tagged commit and verifies the checksums before publishing.
 
 ## Reproduce the build
@@ -65,10 +67,10 @@ Set-Location FastACME
 git rev-parse HEAD
 git -c core.longpaths=true submodule status
 dotnet build src/main/wacs.csproj -c Release -r win-x64
-dotnet test src/main.test/wacs.test.csproj --filter "FullyQualifiedName!~InstallationPluginTests&FullyQualifiedName!~CsrScriptArgumentTests&FullyQualifiedName!~DnsScriptTests&FullyQualifiedName!~When_resolving_name_servers"
+dotnet test src/main.test/wacs.test.csproj --filter "FullyQualifiedName!~InstallationPluginTests&FullyQualifiedName!~CsrScriptArgumentTests&FullyQualifiedName!~DnsScriptTests&TestCategory!=LiveDns"
 ```
 
-Record the resolved commit and the submodule revisions. Run `./build/02-build.ps1 -RestoreOnly` to check the release dependency locks without publishing. The filter excludes script suites and public DNS fixtures. Run public lookups separately with `--filter "FullyQualifiedName~When_resolving_name_servers"`. Review any failures against the current public DNS answers. Run script integration tests only in an isolated environment where those fixtures can execute safely.
+Record the resolved commit and the submodule revisions. Run `./build/02-build.ps1 -RestoreOnly` to check the release dependency locks without publishing. The filter excludes script suites and public DNS fixtures. The normal test and release jobs use resolver fixtures for CNAME, TXT and name server checks. To run the additional public lookups, choose **Run workflow** in **Unit tests** and enable **Run additional public DNS lookups**, or set `FASTACME_LIVE_DNS=1` for a local test run with `--filter "TestCategory=LiveDns"`. Review any failures against the current public DNS answers. Run script integration tests only in an isolated environment where those fixtures can execute safely.
 
 To produce the release archives, run the build script with PowerShell 7 from the repository root. It writes the archives and `SHA256SUMS.txt` to `out/release`.
 

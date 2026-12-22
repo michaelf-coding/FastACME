@@ -92,6 +92,7 @@
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 		<None Include="icon.png" Pack="true" PackagePath="" />
+		<None Include="..\..\LICENSE;..\..\ATTRIBUTION.md" Pack="true" PackagePath="" />
 	</ItemGroup>
 
 	<ItemGroup>

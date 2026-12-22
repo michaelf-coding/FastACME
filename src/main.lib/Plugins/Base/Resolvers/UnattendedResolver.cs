@@ -44,30 +44,12 @@ namespace PKISharp.WACS.Plugins.Resolvers
                 where TOptions : PluginOptions, new()
                 where TCapability : IPluginCapability
         {
-            // Helper method to determine final usability state
-            // combination of plugin being enabled (e.g. due to missing
-            // administrator rights) and being a right fit for the current
-            // renewal (e.g. cannot validate wildcards using http-01)
-            async Task<State> combinedConfigState(PluginFrontend<TCapability, TOptions> plugin)
-            {
-                var baseState = await plugin.Capability.ConfigurationState();
-                if (baseState.Disabled)
-                {
-                    return baseState;
-                }
-                else if (configState != null)
-                {
-                    return configState(plugin.Capability);
-                }
-                return State.EnabledState();
-            };
-
             // Apply default sorting when no sorting has been provided yet
             var options = (await Task.WhenAll(pluginService.
                 GetPlugins(step).
                 Select(x => autofacBuilder.PluginFrontend<TCapability, TOptions>(scope, x)).
                 Select(x => x.Resolve<PluginFrontend<TCapability, TOptions>>()).
-                Select(async x => new PluginChoice<TCapability, TOptions>(x.Meta, x, await combinedConfigState(x), await x.Capability.ExecutionState())))).ToList();
+                Select(async x => new PluginChoice<TCapability, TOptions>(x.Meta, x, await x.ConfigurationState(configState), await x.Capability.ExecutionState())))).ToList();
 
             // Default out when there are no reasonable plugins to pick
             if (options.Count == 0 || options.All(x => x.ConfigurationState.Disabled))
