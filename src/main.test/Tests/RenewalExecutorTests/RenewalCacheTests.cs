@@ -601,6 +601,29 @@ public sealed class RenewalCacheTests
     }
 
     [TestMethod]
+    [DataRow(AcmeClient.OrderReady)]
+    [DataRow(AcmeClient.OrderProcessing)]
+    [DataRow(AcmeClient.OrderValid)]
+    public async Task OrderForSuppliedRequestIsReused(string status)
+    {
+        using var server = new OrderHandler(status);
+        using var http = new HttpClient(server);
+        var client = Client(http);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        byte[] Request() => new CertificateRequest($"CN={Host}", key, HashAlgorithmName.SHA256).CreateSigningRequest();
+        var request = Request();
+
+        async Task<string?> Place(byte[] csr)
+        {
+            var order = new Order(_renewal, new Target(new DnsIdentifier(Host)) { UserCsrBytes = csr });
+            return (await new OrderManager(_log, _settings, _factory).GetOrCreate(order, client, null, RunLevel.Unattended))?.OrderUrl;
+        }
+        Assert.AreEqual("/order/1", await Place(request));
+        Assert.AreEqual("/order/1", await Place(request));
+        Assert.AreEqual("/order/2", await Place(Request()), "Another request needs its own order.");
+    }
+
+    [TestMethod]
     [DataRow("match")]
     [DataRow("missing")]
     [DataRow("different")]
