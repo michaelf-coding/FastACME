@@ -45,7 +45,7 @@ namespace PKISharp.WACS.Plugins.SecretPlugins
             var result = await scriptClient.RunScript(getScript, getScriptArgs, replacements, secretServiceManager: ssm, hideOutput: true);
             if (!result.Success)
             {
-                log.Error("The vault script did not return a value for {key}", identifier);
+                log.Error("The vault script did not return a value");
                 return null;
             }
             return result.Output?.Trim();
