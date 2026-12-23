@@ -33,7 +33,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
         private readonly SecretServiceManager _secretService;
         private async Task<string?> GetPassword()
         {
-            _passwordEvaluated ??= await _secretService.EvaluateSecret(_passwordRaw);
+            _passwordEvaluated ??= await _secretService.EvaluateRequiredSecret(_passwordRaw);
             return _passwordEvaluated;
         }
 
