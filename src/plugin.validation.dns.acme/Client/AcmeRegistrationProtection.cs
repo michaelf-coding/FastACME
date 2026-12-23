@@ -22,7 +22,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         public string File { get; } = file;
     }
 
-    public sealed class AcmeRegistrationProtection(ISettings settings, ProtectedStringFactory protection) : IPluginDataProtection
+    public sealed class AcmeRegistrationProtection(ISettings settings, ProtectedStringFactory protection, ILogService log) : IPluginDataProtection
     {
         private string Shared => Path.Combine(settings.Client.ConfigRoot, "acme-dns");
         private string Legacy => Path.Combine(settings.Client.ConfigurationPath, "acme-dns");
@@ -77,7 +77,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                         {
                             await Read(file, rewrite: true);
                         }
-                        catch
+                        catch (Exception ex) when (ex is not FileTrustException)
                         {
                             throw new InvalidDataException($"Unable to change protection for acme-dns registration {Path.GetFileName(file)}.");
                         }
@@ -115,6 +115,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             }
             // An interrupted first save. Keep the issued credentials only if the
             // temporary file is complete and in the format that Write produces.
+            FileTrust.Require(new FileInfo(temporary), settings, log);
             try
             {
                 var stored = JsonSerializer.Deserialize(await File.ReadAllTextAsync(temporary), AcmeJson.Default.StoredRegistration);
@@ -135,6 +136,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         internal async Task<RegisterResponse?> Read(string file, bool rewrite = false)
         {
             await Recover(file);
+            if (File.Exists(file))
+            {
+                FileTrust.Require(new FileInfo(file), settings, log);
+            }
             string original;
             try
             {

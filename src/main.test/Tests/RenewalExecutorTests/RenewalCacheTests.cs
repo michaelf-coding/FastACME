@@ -634,6 +634,57 @@ public sealed class RenewalCacheTests
         }
     }
 
+    [TestMethod]
+    [DataRow("order")]
+    [DataRow("key")]
+    [DataRow("request")]
+    public async Task CachedOrderIsReplacedWhenAFileFailsTheOwnershipCheck(string kind)
+    {
+        using var server = new OrderHandler(AcmeClient.OrderProcessing);
+        using var http = new HttpClient(server);
+        var client = Client(http);
+        var initial = await CreateCachedOrder(client);
+        var path = kind switch
+        {
+            "order" => _root.GetFiles("*.order.json", SearchOption.AllDirectories).Single().FullName,
+            "key" => initial.KeyPath!,
+            _ => CacheService.CsrPath(_settings, initial)
+        };
+        RenewalPersistenceTests.AllowWriteByOthers(path);
+
+        var result = await new OrderManager(_log, _settings, _factory).GetOrCreate(Order(), client, null, RunLevel.Unattended);
+        Assert.AreEqual("/order/2", result?.OrderUrl);
+        Assert.IsFalse(File.Exists(initial.KeyPath));
+        Assert.Contains(message => message.StartsWith("Skipped {file}", StringComparison.Ordinal), _log.ErrorMessages);
+        Assert.IsTrue(PathTrust.IsTrusted(_root.GetFiles("*.order.json", SearchOption.AllDirectories).Single()));
+    }
+
+    [TestMethod]
+    public async Task ReusedKeyThatFailsTheOwnershipCheckStopsTheOrderAndIsKept()
+    {
+        var path = FilePath("web.keys");
+        ICsrPlugin first = new Ec(_log, _settings, _factory, new());
+        await first.GenerateCsr(Order().Target, path);
+        var content = File.ReadAllText(path);
+        RenewalPersistenceTests.AllowWriteByOthers(path);
+
+        ICsrPlugin second = new Ec(_log, _settings, _factory, new());
+        await Assert.ThrowsExactlyAsync<FileTrustException>(() => second.GenerateCsr(Order().Target, path));
+        await _cache.Encrypt();
+        Assert.AreEqual(content, File.ReadAllText(path));
+        Assert.IsFalse(PathTrust.IsTrusted(new FileInfo(path)));
+    }
+
+    [TestMethod]
+    public async Task CachedCertificateThatFailsTheOwnershipCheckIsNotUsed()
+    {
+        await _cache.StorePfx(Order(), Certificate(Host, -1, 90));
+        Assert.IsNotNull(_cache.CachedInfo(Order()));
+        RenewalPersistenceTests.AllowWriteByOthers(_root.GetFiles("*.pfx").Single().FullName);
+        Assert.IsNull(_cache.CachedInfo(Order()));
+        Assert.Contains(message => message.StartsWith("Skipped {file}", StringComparison.Ordinal), _log.ErrorMessages);
+    }
+
     private IContainer IssuerScope()
     {
         var builder = new ContainerBuilder();

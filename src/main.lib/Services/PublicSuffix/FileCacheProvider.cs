@@ -16,10 +16,12 @@ namespace PKISharp.WACS.Services
             private readonly FileInfo? _file;
             private string? _memoryCache;
             private readonly ILogService _log;
+            private readonly ISettings _settings;
 
             public FileCacheProvider(ILogService log, ISettings settings)
             {
                 _log = log;
+                _settings = settings;
                 var path = Path.Combine(settings.Client.ConfigurationPath, "public_suffix_list.dat");
                 _file = new FileInfo(path);
             }
@@ -44,7 +46,8 @@ namespace PKISharp.WACS.Services
             {
                 if (_file != null)
                 {
-                    return _file.Exists && _file.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-30);
+                    return _file.Exists && _file.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-30) &&
+                        FileTrust.Accept(_file, _settings, _log);
                 }
                 else
                 {
@@ -58,7 +61,7 @@ namespace PKISharp.WACS.Services
                 {
                     try
                     {
-                        await _file.SafeWrite(val);
+                        await _file.SafeWrite(val, ownerOnly: true);
                     } 
                     catch (Exception ex)
                     {
