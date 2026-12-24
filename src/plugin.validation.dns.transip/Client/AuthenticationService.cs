@@ -19,6 +19,8 @@ namespace TransIp.Library
     {
         private readonly string _login;
         private readonly ICipherParameters? _key;
+        private const int TokenMinutes = 30;
+        private DateTime _tokenRenewal;
 
         public AuthenticationService(string? login, string? privateKey, HttpClient httpClient) : base(httpClient)
         {
@@ -44,17 +46,22 @@ namespace TransIp.Library
         protected internal override async Task<HttpClient> GetClient()
         {
             var client = await base.GetClient();
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await GetToken());
+            if (DateTime.UtcNow >= _tokenRenewal)
+            {
+                client.DefaultRequestHeaders.Authorization = null;
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await GetToken());
+                _tokenRenewal = DateTime.UtcNow.AddMinutes(TokenMinutes - 5);
+            }
             return client;
         }
 
-        private async Task<string?> GetToken()
+        private async Task<string> GetToken()
         {
             var request = new AuthenticationRequest()
             {
                 Login = _login,
                 Nonce = Guid.NewGuid().ToString()[..32],
-                ExpirationTime = "30 minutes",
+                ExpirationTime = $"{TokenMinutes} minutes",
                 GlobalKey = true,
                 ReadOnly = false
             };
@@ -64,8 +71,12 @@ namespace TransIp.Library
             var client = await base.GetClient();
             var response = await client.PostAsync("auth", content);
             var result = await ParseResponse(response);
+            if (!result.Success)
+            {
+                throw new Exception($"TransIP did not accept the login ({(int)response.StatusCode}): {result.Payload}");
+            }
             var typedResult = new TransIpResponse<AuthenticationResponse>(result);
-            return typedResult.PayloadTyped?.Token;
+            return typedResult.PayloadTyped?.Token ?? throw new Exception("TransIP did not return an access token");
         }
 
         private string Sign(string body)

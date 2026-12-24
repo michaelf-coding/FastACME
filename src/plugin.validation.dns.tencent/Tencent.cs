@@ -135,7 +135,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 SecretId = await ssm.EvaluateSecret(options.ApiID),
                 SecretKey = await ssm.EvaluateSecret(options.ApiKey)
             };
-            return new CommonClient(mod, ver, cred, region, cpf);
+            return new CommonClient(mod, ver, cred, region, cpf) { HttpClient = http };
         }
     }
 }

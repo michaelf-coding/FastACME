@@ -44,19 +44,18 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
-            var zone = await GetHostedZone(record.Authority.Domain);
-            if (zone == null)
+            var zones = await GetHostedZones(record.Authority.Domain);
+            foreach (var zone in zones)
             {
-                return false;
+                var name = RelativeRecordName(zone.Data.Name, record.Authority.Domain).ToLowerInvariant();
+                if (!_recordSets.TryGetValue((zone, name), out var set))
+                {
+                    set = new AzureTxtRecordSet(zone.GetDnsTxtRecords(), name);
+                    _recordSets.Add((zone, name), set);
+                }
+                set.Requested.Add(record.Value);
             }
-            var name = RelativeRecordName(zone.Data.Name, record.Authority.Domain).ToLowerInvariant();
-            if (!_recordSets.TryGetValue((zone, name), out var set))
-            {
-                set = new AzureTxtRecordSet(zone.GetDnsTxtRecords(), name);
-                _recordSets.Add((zone, name), set);
-            }
-            set.Requested.Add(record.Value);
-            return true;
+            return zones.Count > 0;
         }
 
         public override Task SaveChanges() =>
@@ -95,11 +94,13 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         }
 
         /// <summary>
-        /// Find the appropriate hosting zone to use for record updates
+        /// Find the appropriate hosting zones to use for record updates. Zones in
+        /// different resource groups can share a name. Only one of them is delegated,
+        /// but the subscription does not tell which, so the record goes into each.
         /// </summary>
         /// <param name="recordName"></param>
         /// <returns></returns>
-        private async Task<DnsZoneResource?> GetHostedZone(string recordName)
+        private async Task<IReadOnlyCollection<DnsZoneResource>> GetHostedZones(string recordName)
         {
             var subscription = await Subscription();
           
@@ -122,20 +123,22 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 if (match == null)
                 {
                     _log.Error("Unable to find hosted zone {name}", options.HostedZone);
+                    return [];
                 }
-                return match;
+                return [match];
             }
 
-            var hostedZone = FindBestMatch(_hostedZones.ToDictionary(x => x.Data.Name), recordName);
-            if (hostedZone != null)
+            var zonesByName = _hostedZones.GroupBy(x => x.Data.Name, StringComparer.OrdinalIgnoreCase);
+            var hostedZones = FindBestMatch(zonesByName.ToDictionary(x => x.Key), recordName);
+            if (hostedZones != null)
             {
-                return hostedZone;
+                return [.. hostedZones];
             }
             _log.Error(
                 "Can't find hosted zone for {recordName} in subscription {subscription}",
                 recordName,
                 options.SubscriptionId);
-            return null;
+            return [];
         }
     }
 }

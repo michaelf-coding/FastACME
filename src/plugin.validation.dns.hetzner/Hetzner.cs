@@ -101,14 +101,20 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 throw new InvalidOperationException("No zones could be found using the Hetzner DNS API. Maybe you entered a wrong API Token?");
             }
 
-            var bestZone = FindBestMatch(zones.ToDictionary(x => x.Name), recordName);
-            if (bestZone == null)
+            var zonesByName = zones.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase);
+            var bestZones = FindBestMatch(zonesByName.ToDictionary(x => x.Key), recordName);
+            if (bestZones == null)
             {
                 _log.Error($"No zone could be found that matches with record {recordName} and is not paused. " +
                     $"Maybe the API Token does not allow access to your domain?");
                 throw new Exception();
             }
+            if (bestZones.Count() > 1)
+            {
+                throw new InvalidOperationException($"More than one Hetzner zone is named {bestZones.Key}. Configure the zone ID to choose between them.");
+            }
 
+            var bestZone = bestZones.Single();
             _log.Information($"Best matching zone found: {bestZone.Name}");
 
             return bestZone;

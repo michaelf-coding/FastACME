@@ -38,7 +38,7 @@ public class AzureDnsTests
             ValueTask.FromResult(GetToken(requestContext, cancellationToken));
     }
 
-    private sealed class Plugin(Provider provider) : AzureDns(new(), null!, null!, new ProxyService(), new LogService(),
+    private sealed class Plugin(HttpMessageHandler provider) : AzureDns(new(), null!, null!, new ProxyService(), new LogService(),
         new MockSettingsService(new Settings()))
     {
         protected override Task<ArmClient> CreateClient(HttpClient client) =>
@@ -76,9 +76,10 @@ public class AzureDnsTests
         public bool FailWrite { get; set; }
         public bool OmitETag { get; set; }
         public bool OmitAcknowledgment { get; set; }
+        public string ResourceGroup { get; init; } = "test";
         private string ETag => $"\"version-{_version}\"";
 
-        private static HttpResponseMessage Reply(object value, HttpStatusCode status = HttpStatusCode.OK) =>
+        public static HttpResponseMessage Reply(object value, HttpStatusCode status = HttpStatusCode.OK) =>
             new(status) { Content = new StringContent(JsonConvert.SerializeObject(value), Encoding.UTF8, "application/json") };
 
         private static HttpResponseMessage Error(HttpStatusCode status) =>
@@ -87,7 +88,7 @@ public class AzureDnsTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             const string subscription = "/subscriptions/" + Subscription;
-            const string zoneId = subscription + "/resourceGroups/test/providers/Microsoft.Network/dnsZones/" + Zone;
+            var zoneId = $"{subscription}/resourceGroups/{ResourceGroup}/providers/Microsoft.Network/dnsZones/{Zone}";
             var path = request.RequestUri!.AbsolutePath;
             if (path == subscription)
             {
@@ -132,6 +133,45 @@ public class AzureDnsTests
             Current = JsonConvert.DeserializeObject<Body>(body)!.Properties;
             return Reply(Resource(OmitAcknowledgment ? Set(600, "keep") : Current), status);
         }
+    }
+
+    // Zones with one name in several resource groups, and one that is not involved
+    private sealed class EqualNames(params Provider[] zones) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            const string prefix = "/subscriptions/" + Subscription + "/resourceGroups/";
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/dnsZones", StringComparison.OrdinalIgnoreCase))
+            {
+                object Item(string group, string name) => new { id = $"{prefix}{group}/providers/Microsoft.Network/dnsZones/{name}",
+                    name, type = "Microsoft.Network/dnszones", location = "global" };
+                return Task.FromResult(Provider.Reply(new
+                {
+                    value = zones.Select(x => Item(x.ResourceGroup, Zone)).Append(Item("test", "example.net"))
+                }));
+            }
+            var zone = zones.FirstOrDefault(x => path.StartsWith(prefix + x.ResourceGroup + "/", StringComparison.OrdinalIgnoreCase)) ?? zones[0];
+            return new HttpMessageInvoker(zone, false).SendAsync(request, token);
+        }
+    }
+
+    [TestMethod]
+    public async Task ZonesWithTheSameNameAllReceiveTheRecord()
+    {
+        using var first = new Provider { ResourceGroup = "first" };
+        using var second = new Provider { ResourceGroup = "second", Current = Set(900, "peer") };
+        using var provider = new EqualNames(first, second);
+        using var plugin = new Plugin(provider);
+        var record = Record("mine");
+        Assert.IsTrue(await plugin.CreateRecord(record));
+        await plugin.Commit();
+        Assert.IsTrue(first.Values.SequenceEqual(["mine"]));
+        Assert.IsTrue(second.Values.SequenceEqual(["peer", "mine"]));
+        await plugin.DeleteRecord(record);
+        await plugin.Finalize();
+        Assert.IsNull(first.Current);
+        Assert.IsTrue(second.Values.SequenceEqual(["peer"]));
     }
 
     [TestMethod]

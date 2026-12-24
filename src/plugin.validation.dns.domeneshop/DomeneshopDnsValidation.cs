@@ -1,4 +1,5 @@
 ﻿using Abstractions.Integrations.Domeneshop;
+using Abstractions.Integrations.Domeneshop.Internal;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
@@ -25,7 +26,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         IProxyService proxy,
         DomainParseService domainParser,
         DomeneshopOptions options,
-        SecretServiceManager ssm) : DnsValidation<DomeneshopDnsValidation, DomeneshopClient>(dnsClient, logService, settings, proxy)
+        SecretServiceManager ssm) : DnsValidation<DomeneshopDnsValidation, DomeneShopClientBase>(dnsClient, logService, settings, proxy)
     {
         private readonly DomainParseService _domainParser = domainParser;
         private readonly ILogService _logService = logService;
@@ -33,9 +34,15 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         private Domain? domain;
         private DnsRecord? txt;
 
-        protected override async Task<DomeneshopClient> CreateClient(HttpClient httpClient)
+        /// <summary>
+        /// The public client of the library creates its own HttpClient,
+        /// which does not know about the proxy settings
+        /// </summary>
+        private sealed class ProxiedClient(HttpClient httpClient, Options options) : DomeneShopClientBase(httpClient, options) { }
+
+        protected override async Task<DomeneShopClientBase> CreateClient(HttpClient httpClient)
         {
-            return new DomeneshopClient(new Options
+            return new ProxiedClient(httpClient, new Options
             {
                 ClientId = await ssm.EvaluateSecret(options.ClientId) ?? "",
                 ClientSecret = await ssm.EvaluateSecret(options.ClientSecret) ?? "",
