@@ -250,6 +250,7 @@ namespace PKISharp.WACS.Plugins.Resolvers
                     {
                         Constants.Http01ChallengeType => 1,
                         Constants.Dns01ChallengeType => 2,
+                        Constants.DnsPersist01ChallengeType => 2,
                         Constants.TlsAlpn01ChallengeType => 3,
                         _ => 5,
                     };
