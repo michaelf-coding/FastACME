@@ -8,7 +8,9 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.UnitTests.Tests.UpdateTests;
@@ -38,6 +40,69 @@ public sealed class UpdateInstallerTests
         Assert.Contains("no pluggable build", Refused(test, test.Release(rid: "other-x64")));
         File.Move(test.Program("wacs"), test.Program("renamed"));
         Assert.Contains("renamed executable", Refused(test, test.Release()));
+    }
+
+    [TestMethod]
+    [DataRow(null, true, null)]
+    [DataRow("", true, "")]
+    [DataRow("azure", true, "azure")]
+    [DataRow("azure", false, null)]
+    public async Task ChecksThePluginFolderBeforeChangingFiles(string? shared, bool check, string? failing)
+    {
+        using var test = new Fixture();
+        var library = Path.Combine(test.Plugins, "azure", "PKISharp.WACS.Plugins.ValidationPlugins.azure.dll");
+        var replaced = Path.Combine(test.Plugins, "azure", "earlier.dll.fastacme-old");
+        test.Write(library, "old plugin");
+        test.Write(replaced, "earlier");
+        Restrict(test.Plugins);
+        Restrict(Path.GetDirectoryName(library)!);
+        if (shared != null)
+        {
+            Share(Path.Combine(test.Plugins, shared));
+        }
+        var installer = test.Installer(checkPluginFolder: check);
+        var plan = installer.Plan(test.Release(plugins: ["plugin.validation.dns.azure"]))!;
+        test.Host.Version = "2.9.0";
+        await installer.Download(plan, test.Open);
+
+        if (failing == null)
+        {
+            await installer.Install(plan, Fixture.Before);
+            Assert.AreEqual("new plugin.validation.dns.azure", File.ReadAllText(library));
+            Assert.IsFalse(File.Exists(replaced));
+            return;
+        }
+        var folder = Path.TrimEndingDirectorySeparator(Path.Combine(test.Plugins, failing));
+        Assert.AreEqual($"{folder} fails the ownership and permission check. See docs/troubleshooting.md.",
+            (await Assert.ThrowsExactlyAsync<UpdateException>(() => installer.Install(plan, Fixture.Before))).Message);
+        Assert.AreEqual("old plugin", File.ReadAllText(library));
+        Assert.AreEqual("old", File.ReadAllText(test.Program("wacs")));
+        Assert.IsTrue(File.Exists(replaced));
+        Assert.IsEmpty(test.Host.Calls);
+        await Assert.ThrowsExactlyAsync<UpdateException>(installer.Rollback);
+    }
+
+    [TestMethod]
+    public void SkipsPluginFoldersWithoutASeparateLocation()
+    {
+        using var test = new Fixture();
+        Share(test.ProgramFolder);
+        foreach (var folder in new[] { test.ProgramFolder, Path.Combine(test.Root, "missing") })
+        {
+            var installation = new Installation
+            {
+                ProgramFolder = test.ProgramFolder,
+                PluginFolder = folder,
+                UpdateFolder = test.Updates,
+                ConfigurationRoot = test.Root,
+                BaseUri = new Uri("https://selected.example.test/directory"),
+                Version = new Version("2.8.0"),
+                DisplayVersion = "2.8.0",
+                Pluggable = true,
+                CheckPluginFolder = true
+            };
+            installation.RequireTrustedPluginFolder();
+        }
     }
 
     [TestMethod]
@@ -722,6 +787,36 @@ public sealed class UpdateInstallerTests
         }
     }
 
+    // Everyone may change the entry, but this user still owns it.
+    private static void Share(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var info = new DirectoryInfo(folder);
+            var security = info.GetAccessControl();
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+                FileSystemRights.Modify, AccessControlType.Allow));
+            info.SetAccessControl(security);
+            return;
+        }
+        File.SetUnixFileMode(folder, File.GetUnixFileMode(folder) | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite);
+    }
+
+    // Only this user, on Windows independent of the rules inherited from the temporary folder.
+    private static void Restrict(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var security = new DirectorySecurity();
+            security.SetAccessRuleProtection(true, false);
+            security.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            new DirectoryInfo(folder).SetAccessControl(security);
+            return;
+        }
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly string _version, _display;
@@ -761,7 +856,7 @@ public sealed class UpdateInstallerTests
         }
 
         public UpdateInstaller Installer(string? version = null, string[]? otherPlugins = null,
-            string? pluginFolder = null, string? programFolder = null) => new(new Installation
+            string? pluginFolder = null, string? programFolder = null, bool checkPluginFolder = false) => new(new Installation
         {
             ProgramFolder = programFolder ?? ProgramFolder,
             PluginFolder = pluginFolder ?? Plugins,
@@ -772,6 +867,7 @@ public sealed class UpdateInstallerTests
             DisplayVersion = version ?? _display,
             Pluggable = true,
             OtherPlugins = otherPlugins ?? [],
+            CheckPluginFolder = checkPluginFolder,
             Rid = "test-x64"
         }, Host, new Mock.Services.LogService(false)) { LockWait = TimeSpan.Zero };
 

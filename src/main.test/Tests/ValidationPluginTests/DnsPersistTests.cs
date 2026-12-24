@@ -306,6 +306,7 @@ public class DnsPersistTests
         internal readonly List<(string Name, string Payload)> Answers = [];
 
         public Task Encrypt() => throw new NotSupportedException();
+        public Task<bool> SaveChanges(ValidationPluginOptions options) => throw new NotSupportedException();
         public Task<ValidationPluginOptions?> GetValidationOptions(Identifier identifier) => Task.FromResult<ValidationPluginOptions?>(null);
 
         internal void Publish(string domain, string value) => Records["_validation-persist." + domain] = ["v=spf1 -all", value];

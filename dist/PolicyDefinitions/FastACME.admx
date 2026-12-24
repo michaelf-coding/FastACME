@@ -717,6 +717,16 @@
         <decimal value="0" />
       </disabledValue>
     </policy>
+    <policy name="Validation_RequirePinnedHostKey" class="Machine" displayName="$(string.Validation_RequirePinnedHostKey)" explainText="$(string.Validation_RequirePinnedHostKey_Help)" key="SOFTWARE\Policies\FastACME\Validation" valueName="RequirePinnedHostKey">
+      <parentCategory ref="Validation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
     <policy name="Validation_Dns_Servers" class="Machine" displayName="$(string.Validation_Dns_Servers)" explainText="$(string.Validation_Dns_Servers_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns" presentation="$(presentation.Validation_Dns_Servers)">
       <parentCategory ref="Validation_Dns" />
       <supportedOn ref="SUPPORTED_FastACME" />

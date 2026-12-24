@@ -158,7 +158,7 @@
    secret: true
   -
    name: sftp-hostkey
-   description: "SHA-256 fingerprint (Base64, as shown by ssh-keygen -l) of the SSH host key of the server. When not set, the key presented on the first successful connection is stored and required from then on."
+   description: "SHA-256 fingerprint (Base64, as shown by ssh-keygen -l) of the SSH host key of the server. Recommended for unattended use. When not set, the key that the server presents while the renewal is created is stored and required from then on."
   -
    name: webroot
    description: "Root path of the website. Note that <code>/.well-known/acme-challenge/</code> will be appended automatically. Use <code>‑‑challengeroot</code> instead if you do not want this to happen, e.g. to use a credential with limited access."

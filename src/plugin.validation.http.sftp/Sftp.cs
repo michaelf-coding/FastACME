@@ -2,6 +2,7 @@
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
+using System;
 using System.Net;
 using System.Threading.Tasks;
 
@@ -15,14 +16,21 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
     public class Sftp(
         SftpOptions options,
         HttpValidationParameters pars,
-        SecretServiceManager secretService) : HttpValidation<SftpOptions>(options, pars)
+        SecretServiceManager secretService,
+        IValidationOptionsService validationOptions) : HttpValidation<SftpOptions>(options, pars)
     {
+        internal const string HostKeyRequired = "Set the SHA-256 fingerprint of the SSH host key with --sftp-hostkey. It is required because Validation.RequirePinnedHostKey is enabled.";
+
         private SshFtpClient? _sshFtpClient;
-        private async Task<SshFtpClient> GetClient()
+        internal async Task<SshFtpClient> GetClient()
         {
             if (_sshFtpClient != null)
             {
                 return _sshFtpClient;
+            }
+            if (_settings.Validation.RequirePinnedHostKey && string.IsNullOrWhiteSpace(_options.HostKeyFingerprint))
+            {
+                throw new InvalidOperationException(HostKeyRequired);
             }
             var credential = default(NetworkCredential);
             if (_options.Credential != null)
@@ -34,20 +42,33 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
         }
 
         /// <summary>
-        /// Store the host key accepted on the first connection,
-        /// it is saved with the renewal after this run.
+        /// Store the host key accepted on the first connection. For the options of a
+        /// renewal it is saved with the renewal after this run. Global options are
+        /// saved immediately, and the validation stops when that is not possible.
         /// </summary>
-        private void RecordHostKey(string fingerprint)
+        internal void RecordHostKey(string fingerprint)
         {
             _options.HostKeyFingerprint = fingerprint;
             if (ReferenceEquals(_renewal.ValidationPluginOptions, _options))
             {
                 _log.Warning("Stored SSH host key SHA256:{fingerprint} for this renewal. Later connections require this key.", fingerprint);
+                return;
             }
-            else
+            var failure = default(Exception);
+            try
             {
-                _log.Warning("Accepted SSH host key SHA256:{fingerprint} for this run. Set it with --sftp-hostkey to require it on later runs.", fingerprint);
+                if (validationOptions.SaveChanges(_options).GetAwaiter().GetResult())
+                {
+                    _log.Warning("Stored SSH host key SHA256:{fingerprint} in the global validation options. Later connections require this key.", fingerprint);
+                    return;
+                }
             }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            _options.HostKeyFingerprint = null;
+            throw new InvalidOperationException($"Unable to store SSH host key SHA256:{fingerprint} in the global validation options. Set it with --sftp-hostkey.", failure);
         }
 
         protected override char PathSeparator => '/';

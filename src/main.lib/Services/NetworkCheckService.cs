@@ -96,12 +96,12 @@ namespace PKISharp.WACS.Services
             }
             catch (HttpRequestException ex)
             {
-                log.Debug($"{{error}}: {ex.Message} ({{status}})", ex.HttpRequestError, (int?)ex.StatusCode ?? -1);
+                log.Debug("{error}: {message} ({status})", ex.HttpRequestError, ex.Message, (int?)ex.StatusCode ?? -1);
                 return false;
             }
             catch (Exception ex)
             {
-                log.Debug($"Connection failed: {ex.Message}");
+                log.Debug("Connection failed: {message}", ex.Message);
                 return false;
             }
         }

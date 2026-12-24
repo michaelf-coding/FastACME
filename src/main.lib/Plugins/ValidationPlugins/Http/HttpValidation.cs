@@ -107,7 +107,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
                 else
                 {
                     log.Warning("Preliminary validation failed, the server answered '{value}' instead of '{expected}'. The ACME server might have a different perspective",
-                        value,
+                        ExternalValue.ToLogText(value),
                         challenge.HttpResourceValue);
                 }
             }

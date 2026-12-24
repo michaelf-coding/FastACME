@@ -1,6 +1,7 @@
 using PKISharp.WACS.Clients;
 using PKISharp.WACS.Collector;
 using PKISharp.WACS.Configuration.Arguments;
+using PKISharp.WACS.Configuration.Settings.Types;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
 using System;
@@ -246,7 +247,8 @@ internal sealed class UpdateService(
         ConfigurationRoot = settings.Client.ConfigRoot,
         Version = VersionService.SoftwareVersion,
         DisplayVersion = VersionService.DisplayVersion,
-        Pluggable = VersionService.Pluggable
+        Pluggable = VersionService.Pluggable,
+        CheckPluginFolder = !settings.ScheduledTask.AllowUnprotectedInstallPath && settings.Security.FolderTrust != FolderTrustMode.Warn
     };
 
     private void CheckInstallation(bool checkOnly)
@@ -273,6 +275,7 @@ internal sealed class UpdateService(
         {
             throw new UpdateException($"{failing?.FullName ?? Executable} fails the ownership and permission check. See docs/troubleshooting.md.");
         }
+        Describe(settings).RequireTrustedPluginFolder();
     }
 
     private async Task<bool> Confirm(string question)
