@@ -46,7 +46,8 @@ namespace PKISharp.WACS.Configuration.Settings.Types
             "<tr><td><code>\"[wininet]\"</code></td><td>Auto-discover proxy using the legacy Windows Internet API.</td></tr>" +
             "<tr><td><code>\"[winhttp]\"</code></td><td>Auto-discover proxy using the modern Windows HTTP API. Honestly this should be the default, but isn't because of backwards compatibility.</td></tr>" +
             "<tr><td>Url</td><td>Explictly define a proxy url, e.g. <code>\"https://proxy.example.com:8080/\"</code>.</td></tr>" +
-            "<tr><td>Emtpy</td><td>Attempt to bypass the system proxy</td></tr>" +
+            "<tr><td>Empty</td><td>Do not use a proxy.</td></tr>" +
+            "<tr><td><code>null</code></td><td>On Windows, do not use a proxy. On other platforms, use the proxy from the environment, e.g. <code>https_proxy</code>.</td></tr>" +
             "</table></div></div>")]
         public string? Url { get; set; }
 

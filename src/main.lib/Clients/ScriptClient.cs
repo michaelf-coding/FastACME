@@ -36,43 +36,9 @@ namespace PKISharp.WACS.Clients
             }
 
             // Replace special tokens
-            var comparer = StringComparer.OrdinalIgnoreCase;
-            var caseInsenstive = new Dictionary<string, string?>(replacements, comparer);
-            var ret = new StringBuilder();
-            var pos = 0;
-            foreach (Match m in TokenRegex().Matches(input))
-            {
-                // Append part of the string between the current position and the next match
-                if (m.Index > pos)
-                {
-                    ret.Append(input.AsSpan(pos, m.Index - pos));
-                    pos = m.Index;
-                }
-
-                // Append the replacement value
-                var replacement = m.Value;
-                var key = m.Value.Trim('{', '}').ToLowerInvariant();
-                if (caseInsenstive.TryGetValue(key, out var value))
-                {
-                    replacement = value;
-                }
-                else if (key.StartsWith(SecretServiceManager.VaultPrefix))
-                {
-                    if (secretServiceManager != null && !censor)
-                    {
-                        replacement = await secretServiceManager.EvaluateSecret(key) ?? replacement;
-                    }
-                }
-                ret.Append(replacement);
-                pos += m.Length;
-            }
-
-            // Append trailing part of the string after the last match
-            if (pos < input.Length)
-            {
-                ret.Append(input.AsSpan(pos, input.Length - pos));
-            }
-            return ret.ToString();
+            var values = new Dictionary<string, string?>(replacements, StringComparer.OrdinalIgnoreCase);
+            var (tokens, _) = await ResolveTokens(input, values, censor ? null : secretServiceManager);
+            return ScriptParameters.Substitute(input, tokens);
         }
 
         /// <summary>
@@ -126,7 +92,12 @@ namespace PKISharp.WACS.Clients
 
             // Determine the arguments for the interpreter
             var kind = ScriptParameters.GetKind(script);
-            var tokens = await ResolveTokens(template, values, secretServiceManager);
+            var (tokens, missing) = await ResolveTokens(template, values, secretServiceManager);
+            if (missing.Count > 0)
+            {
+                logService.Error("The script was not started because no value was found for {tokens}", string.Join(", ", missing));
+                return new ScriptResult() { Success = false };
+            }
             ProcessStartInfo psi;
             try
             {
@@ -265,32 +236,39 @@ namespace PKISharp.WACS.Clients
         }
 
         /// <summary>
-        /// Find the tokens in the template that have a value
+        /// Find the tokens in the template that have a value, and
+        /// the vault references for which there is no value
         /// </summary>
-        private static async Task<List<ScriptToken>> ResolveTokens(string template, Dictionary<string, string?> values, SecretServiceManager? secretServiceManager)
+        private static async Task<(List<ScriptToken> Tokens, List<string> Missing)> ResolveTokens(string template, Dictionary<string, string?> values, SecretServiceManager? secretServiceManager)
         {
             var ret = new List<ScriptToken>();
+            var missing = new List<string>();
             if (string.IsNullOrEmpty(template))
             {
-                return ret;
+                return (ret, missing);
             }
             foreach (Match m in TokenRegex().Matches(template))
             {
-                var key = m.Value.Trim('{', '}').ToLowerInvariant();
+                var key = m.Value.Trim('{', '}');
                 if (values.TryGetValue(key, out var value))
                 {
                     ret.Add(new ScriptToken(m.Index, m.Length, m.Value, key, value ?? ""));
                 }
-                else if (key.StartsWith(SecretServiceManager.VaultPrefix) && secretServiceManager != null)
+                else if (key.StartsWith(SecretServiceManager.VaultPrefix, StringComparison.OrdinalIgnoreCase) && secretServiceManager != null)
                 {
+                    // References that cannot be interpreted are returned unchanged
                     var secret = await secretServiceManager.EvaluateSecret(key);
-                    if (secret != null)
+                    if (secret != null && secret != key)
                     {
                         ret.Add(new ScriptToken(m.Index, m.Length, m.Value, key, secret));
                     }
+                    else
+                    {
+                        missing.Add(m.Value);
+                    }
                 }
             }
-            return ret;
+            return (ret, missing);
         }
 
         /// <summary>

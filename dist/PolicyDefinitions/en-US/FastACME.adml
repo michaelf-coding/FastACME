@@ -177,7 +177,9 @@ Value: Meaning
 
 Url: Explictly define a proxy url, e.g. "https://proxy.example.com:8080/".
 
-Emtpy: Attempt to bypass the system proxy
+Empty: Do not use a proxy.
+
+null: On Windows, do not use a proxy. On other platforms, use the proxy from the environment, e.g. https_proxy.
 
 Default: [system]
 
@@ -256,7 +258,7 @@ Enabled sets this to true and Disabled sets it to false on all computers in scop
       <string id="ScheduledTask_RenewalMinimumValidDays">ScheduledTask.RenewalMinimumValidDays</string>
       <string id="ScheduledTask_RenewalMinimumValidDays_Help">The minimum number of days a certificate should still be valid. If the certificate is valid for a smaller number of days, it will be renewed regardless of the RenewalDays setting.
 
-Without a value: equivalent to 7 days
+Without a value: equivalent to 7 days, or 30% of the certificate lifetime if that is less
 
 Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
       <string id="ScheduledTask_StartBoundary">ScheduledTask.StartBoundary</string>

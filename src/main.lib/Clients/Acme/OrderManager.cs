@@ -108,8 +108,14 @@ namespace PKISharp.WACS.Clients.Acme
         // still wait for one can be continued.
         private bool HasUsableKey(Order order, AcmeOrderDetails orderDetails)
         {
+            // A user-supplied request comes with its own key and is part of the
+            // cache key, so the cached order can only belong to the same request.
+            if (order.Target.UserCsrBytes != null)
+            {
+                return true;
+            }
             var ready = orderDetails.Payload.Status == AcmeClient.OrderReady;
-            if (order.Target.UserCsrBytes == null && order.Renewal.CsrPluginOptions?.ExternalKey == true)
+            if (order.Renewal.CsrPluginOptions?.ExternalKey == true)
             {
                 return ready;
             }

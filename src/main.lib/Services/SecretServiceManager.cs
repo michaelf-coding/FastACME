@@ -42,7 +42,7 @@ namespace PKISharp.WACS.Services
                 {
                     return;
                 }
-                if (!full.StartsWith(VaultPrefix))
+                if (!full.StartsWith(VaultPrefix, StringComparison.OrdinalIgnoreCase))
                 {
                     return;
                 }
@@ -432,7 +432,7 @@ namespace PKISharp.WACS.Services
             log.Information("Vault secret {key} successfully stored in backend {backend}", key, key.Provider);
         }
 
-        private ISecretService? GetService(string? key) => Services.FirstOrDefault(b => string.Equals(b.Prefix, key));
-        private ISecretProvider? GetProvider(string? key) => Providers.FirstOrDefault(b => string.Equals(b.Prefix, key));
+        private ISecretService? GetService(string? key) => Services.FirstOrDefault(b => string.Equals(b.Prefix, key, StringComparison.OrdinalIgnoreCase));
+        private ISecretProvider? GetProvider(string? key) => Providers.FirstOrDefault(b => string.Equals(b.Prefix, key, StringComparison.OrdinalIgnoreCase));
     } 
 }

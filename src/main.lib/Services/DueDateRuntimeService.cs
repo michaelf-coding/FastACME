@@ -12,6 +12,12 @@ namespace PKISharp.WACS.Services
         ILogService logService,
         IInputService input)
     {
+        /// <summary>
+        /// Default for RenewalMinimumValidDays, and the
+        /// largest part of the lifetime that it may cover
+        /// </summary>
+        private const double DefaultMinimumValidDays = 7;
+        private const double DefaultMinimumValidShare = 0.3;
 
         /// <summary>
         /// Test if the order should run based on static or dynamic information
@@ -102,8 +108,12 @@ namespace PKISharp.WACS.Services
                 serverStart = serverEnd = null;
             }
 
-            // Basic rule for End: NotAfter - RenewalMinimumValidDays
-            var minValidDays = Math.Max(settings.ScheduledTask.RenewalMinimumValidDays ?? 7, 0);
+            // Basic rule for End: NotAfter - RenewalMinimumValidDays. The default is limited
+            // to a part of the lifetime, because a certificate that is valid for a week or
+            // less would otherwise be due from the moment that it is issued.
+            var minValidDays = settings.ScheduledTask.RenewalMinimumValidDays is int configuredDays ?
+                Math.Max(configuredDays, 0) :
+                Math.Min(DefaultMinimumValidDays, (validUntil - validFrom).TotalDays * DefaultMinimumValidShare);
             var end = validUntil.AddDays(-1 * minValidDays);
             var endSource = "mv";
 
