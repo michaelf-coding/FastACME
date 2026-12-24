@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using PKISharp.WACS.Collector;
 using System;
 using System.ComponentModel;
@@ -19,6 +20,9 @@ internal sealed class UpdateHost(string executable, Uri endpoint) : IUpdateHost
     /// <summary>Starts the program only to print an <see cref="InstallationHealth"/>.</summary>
     internal const string TestArgument = "--update-verify";
 
+    // Written by the Windows installer, see build/installer/fastacme.iss
+    private const string InstallerKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{E4D2B6C8-93A1-4F57-8C0E-2B7A61F5D309}_is1";
+
     private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(3), Observe = TimeSpan.FromSeconds(10);
 
     public ServiceSnapshot CaptureServices() => ReporterService.CaptureForUpdate(executable);
@@ -37,6 +41,29 @@ internal sealed class UpdateHost(string executable, Uri endpoint) : IUpdateHost
         ReporterService.RequireRegistration(executable, services);
         ReporterService.RestoreUnits(services);
         await ReporterService.StartAfterUpdate(services, Observe);
+    }
+
+    /// <summary>Package managers compare the listed version with their own to offer an upgrade.</summary>
+    public void RecordVersion(string version)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        try
+        {
+            using var view = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = view.OpenSubKey(InstallerKey, writable: true);
+            if (key?.GetValue("InstallLocation") is string { Length: > 0 } location &&
+                string.Equals(Path.TrimEndingDirectorySeparator(location), Path.GetDirectoryName(executable), StringComparison.OrdinalIgnoreCase))
+            {
+                key.SetValue("DisplayVersion", version);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // The program works without it. The next update writes the version again.
+        }
     }
 
     internal Func<string[], Task<(int ExitCode, string Output)>>? RunTest { get; init; }

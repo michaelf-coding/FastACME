@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>fastacme</id>
+    <version>$version$</version>
+    <title>FastACME</title>
+    <authors>FastACME contributors, Wouter Tinus and many others</authors>
+    <owners>FastACME</owners>
+    <projectUrl>https://github.com/michaelf-coding/FastACME</projectUrl>
+    <packageSourceUrl>https://github.com/michaelf-coding/FastACME/tree/main/packaging/chocolatey</packageSourceUrl>
+    <projectSourceUrl>https://github.com/michaelf-coding/FastACME</projectSourceUrl>
+    <docsUrl>https://github.com/michaelf-coding/FastACME/tree/main/docs</docsUrl>
+    <bugTrackerUrl>https://github.com/michaelf-coding/FastACME/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/michaelf-coding/FastACME/blob/main/LICENSE</licenseUrl>
+    <iconUrl>https://raw.githubusercontent.com/michaelf-coding/FastACME/v$version$/src/main/icon.png</iconUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <summary>ACME client for Windows with IIS support and scheduled renewals.</summary>
+    <description>FastACME requests, installs and renews TLS certificates from Let's Encrypt and other certificate authorities that support ACME. It works with IIS, the Windows certificate store and scripts, and supports many DNS providers through plugins. FastACME is based on simple-acme.
+
+#### Package parameters
+
+- `/Components:` Comma-separated list of plugins to install, for example `dns\route53,dns\cloudflare`. Plugins that are already installed are always updated.
+- `/NoPath` Do not add FastACME to the system PATH.
+
+Example: `choco install fastacme --params "'/Components:dns\route53'"`
+
+Removing the package stops scheduled renewals. Certificates, settings and renewals are kept.</description>
+    <releaseNotes>https://github.com/michaelf-coding/FastACME/releases/tag/v$version$</releaseNotes>
+    <tags>fastacme acme letsencrypt certificate ssl tls iis admin</tags>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

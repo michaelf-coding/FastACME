@@ -30,6 +30,7 @@ if ($IsWindows) {
 }
 $wacs = Join-Path $program $executable
 $journal = Join-Path $program "update-in-progress.json"
+$installerKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{E4D2B6C8-93A1-4F57-8C0E-2B7A61F5D309}_is1"
 
 function Assert {
 	param([bool] $Condition, [string] $Message)
@@ -58,6 +59,9 @@ function Assert-Installed {
 		$active = $LASTEXITCODE -eq 0
 	}
 	Assert $active "the reporter service is running"
+	if ($IsWindows) {
+		Assert ((Get-ItemProperty $installerKey).DisplayVersion -eq $Version) "Windows lists version $Version"
+	}
 	Assert (-not (Test-Path $journal)) "no update is in progress"
 	Assert (-not (Get-ChildItem $program -Recurse -Filter "*.fastacme-new")) "no temporary files are left"
 }
@@ -68,7 +72,7 @@ function Build-Version {
 	$text = Get-Content $project -Raw
 	$text = $text -replace "<Version>[^<]*<", "<Version>$Version<" -replace "<(Assembly|File)Version>[^<]*<", "<`$1Version>$Version.0<"
 	Set-Content $project $text -NoNewline
-	& (Join-Path $root "build/build.ps1") -Platforms $rid -Configs $config -SkipPlugins -SkipNuGet | Out-Host
+	& (Join-Path $root "build/build.ps1") -Platforms $rid -Configs $config -SkipPlugins -SkipNuGet -SkipInstaller | Out-Host
 	Copy-Item (Join-Path $root "out/release/FastACME.v$Version.$rid.$Kind.zip") $work
 }
 
@@ -117,7 +121,12 @@ Compress-Archive (Join-Path $folder "*") (Join-Path $work "FastACME.v$broken.$ri
 
 $release, $brokenRelease = (New-Release $new), (New-Release $broken)
 
-# Install the older version and pair it with a collector
+# Install the older version and pair it with a collector. The registry values are those of the Windows installer.
+if ($IsWindows) {
+	New-Item $installerKey -Force | Out-Null
+	Set-ItemProperty $installerKey InstallLocation "$program\"
+	Set-ItemProperty $installerKey DisplayVersion $old
+}
 Expand-Archive (Join-Path $work "FastACME.v$old.$rid.$Kind.zip") $program
 $collectorFolder = Join-Path $work "collector"
 New-Item $collectorFolder -ItemType Directory | Out-Null

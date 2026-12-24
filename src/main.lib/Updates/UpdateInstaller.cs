@@ -42,6 +42,9 @@ internal interface IUpdateHost
     /// <summary>Restore the service configuration of the previous version and start the services.</summary>
     Task RestoreServices(ServiceSnapshot services);
 
+    /// <summary>Record the installed version where the operating system lists programs.</summary>
+    void RecordVersion(string version);
+
     /// <summary>Start the installed executable and return what it reports.</summary>
     Task<InstallationHealth> TestInstallation();
 }
@@ -317,7 +320,7 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
             throw new UpdateException($"The update to FastACME {journal.To} failed. Version {journal.From} was restored. {ex.Message}",
                 ex is UpdateException ? null : ex) { ServiceFailure = ex is UpdateException { ServiceFailure: true } };
         }
-        Complete(restoring: false);
+        Complete(journal, restoring: false);
     }
 
     private async Task<InstallationHealth> VerifyVersion(string expected)
@@ -480,7 +483,7 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
         host.StopServices();
         await VerifyVersion(journal.To);
         await RestartServices(journal, restoring: false);
-        Complete(restoring: false);
+        Complete(journal, restoring: false);
     }
 
     private async Task Restore(UpdateJournal journal)
@@ -519,7 +522,7 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
                 $"the recovery steps in docs/updates.md. {ex.Message}", ex) { Incomplete = true };
         }
         await RestartServices(journal, restoring: true);
-        Complete(restoring: true);
+        Complete(journal, restoring: true);
     }
 
     private async Task RestartServices(UpdateJournal journal, bool restoring)
@@ -542,7 +545,7 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
         }
     }
 
-    private void Complete(bool restoring)
+    private void Complete(UpdateJournal journal, bool restoring)
     {
         // Until the journal is gone a retry must still have a complete backup and restart intent.
         try
@@ -553,6 +556,7 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
         {
             throw new UpdateException("FastACME restarted but the update journal could not be removed.", ex) { Incomplete = true };
         }
+        host.RecordVersion(restoring ? journal.From : journal.To);
         try
         {
             if (restoring)

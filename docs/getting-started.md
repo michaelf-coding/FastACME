@@ -4,6 +4,25 @@
 
 For an existing installation, use the [upgrade checklist](#upgrade-an-existing-installation). For a first test, use a separate machine or VM. You can inspect the menus without an account key, DNS token or real domain.
 
+## Use the Windows installer
+
+Releases after 2.9.1 include `FastACME.v<version>.win-x64-setup.exe` and `FastACME.v<version>.win-arm64-setup.exe` for 64-bit Windows 10 version 1607, Windows Server 2016 or later. [Verify the file](release-checks.md#verify-a-download), then run it and approve the administrator prompt.
+
+Setup installs the pluggable client in `Program Files\FastACME`, lets you choose [plugins](#add-a-dns-provider-plugin) and adds `wacs` to the system `PATH`. It does not contact a CA. Continue with [Inspect the menu](#inspect-the-menu) from an elevated prompt.
+
+- **Upgrade.** Run the installer of the new version, or use [`wacs --update`](updates.md#install-an-update). Setup updates every plugin that is already installed, keeps `settings.json` and restarts the reporter service if it was running. It stops if FastACME is running or if a newer version is installed.
+- **Add a plugin.** Run the installer of the installed version again and select the plugin.
+- **Move from an archive.** Existing files in `Program Files\FastACME` are upgraded in place. For another folder, follow the [upgrade checklist](#upgrade-an-existing-installation).
+- **Remove.** Use **Installed apps** in Windows. This removes the program, the reporter service and the scheduled tasks of this installation, so renewals stop. Certificates, settings and renewals are kept. After a new installation, run `wacs --setuptaskscheduler` to schedule them again.
+
+For an unattended installation, use these options. Component names are `dns\<name>`, `http\<name>` and `store\<name>`, with the last part of the plugin archive name.
+
+```powershell
+.\FastACME.v<version>.win-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /COMPONENTS="dns\route53,store\keyvault"
+```
+
+Add `/MERGETASKS="!path"` to leave the `PATH` unchanged and `/LOG="setup.log"` to write a log. Exit code 0 means success.
+
 ## Use a release archive
 
 Choose a [published release](https://github.com/michaelf-coding/FastACME/releases). These examples target 2.9.1. If that version is not listed yet, use the guide for the version you downloaded.
