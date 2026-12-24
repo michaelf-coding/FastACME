@@ -519,9 +519,15 @@ Validation:
     type: "boolean"
     default: "false"
     description:
-      "Allow the FTP, REST and WebDav validation plugins to connect without TLS, or to an FTPS server whose certificate does not pass validation. A warning is logged on every run that uses this. The preferred alternative for an FTPS server with a self-signed certificate is the <code>‑‑ftp-thumbprint</code> option."
+      "Allow the FTP, REST and WebDav validation plugins to connect without TLS, or to an FTPS server whose certificate does not pass validation, and the Czechia, Level27 and Webnames plugins to use a base address that starts with <code>http://</code>. A warning is logged on every run that uses this. The preferred alternative for an FTPS server with a self-signed certificate is the <code>‑‑ftp-thumbprint</code> option."
     warning:
       "Credentials and validation files are sent without encryption or server verification while this is enabled."
+
+  RequirePinnedHostKey:
+    type: "boolean"
+    default: "false"
+    description:
+      "Only connect to an SFTP server when the SHA-256 fingerprint of its host key was provided with <code>‑‑sftp-hostkey</code> or confirmed interactively. When <code>false</code>, the key that the server presents while a renewal is created without that option is stored and required from then on."
 
   Dns:
     Servers:

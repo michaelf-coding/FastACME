@@ -83,7 +83,8 @@ FastACME stops before changing anything and explains why in these cases:
 
 - The release needs manual steps, or your version is too old to update to it directly.
 - The program was installed as a .NET tool. Use `dotnet tool update`.
-- The executable was renamed, or the program folder fails the [ownership and permission check](troubleshooting.md#startup-and-permissions).
+- The executable was renamed.
+- The program folder, or a separate plugin folder or one of its subfolders, fails the [ownership and permission check](troubleshooting.md#startup-and-permissions).
 - A plugin is not part of the FastACME release, or the same plugin is installed twice.
 - The configuration folder is inside the program or plugin folder.
 

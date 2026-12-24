@@ -1,4 +1,5 @@
 using PKISharp.WACS.Clients.DNS;
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
@@ -32,6 +33,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 throw new Exception("Czechia API token missing");
             }
 
+            var baseUri = ProviderAddress.Require(options.ApiBaseUri, "apibaseuri", _settings, _log) ?? "https://api.czechia.com/api";
+            client.BaseAddress = new Uri(baseUri.TrimEnd('/') + "/");
             client.DefaultRequestHeaders.Remove("AuthorizationToken");
             client.DefaultRequestHeaders.Add("AuthorizationToken", token);
             return client;
@@ -64,18 +67,17 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             {
                 var zone = DetermineZone(record);
                 var host = NormalizeHost(RelativeRecordName(zone, record.Authority.Domain));
-                var apiBaseUri = options.ApiBaseUri ?? "https://api.czechia.com/api";
                 var ttl = options.Ttl ?? 3600;
 
                 var ctx = await GetClient();
-                var url = $"{apiBaseUri.TrimEnd('/')}/DNS/{Uri.EscapeDataString(zone)}/TXT";
+                var url = $"DNS/{Uri.EscapeDataString(zone)}/TXT";
                 var body = new TxtBody(host, record.Value, ttl, publishZone: 1);
 
                 using var resp = await ctx.PostAsJsonAsync(url, body).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
                     var msg = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    _log.Error($"Czechia DNS POST failed: {(int)resp.StatusCode} {resp.ReasonPhrase} {msg}");
+                    _log.Error("Czechia DNS POST failed: {status} {response}", (int)resp.StatusCode, ExternalValue.ToLogText(msg));
                     return false;
                 }
 
@@ -94,11 +96,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             {
                 var zone = DetermineZone(record);
                 var host = NormalizeHost(RelativeRecordName(zone, record.Authority.Domain));
-                var apiBaseUri = options.ApiBaseUri ?? "https://api.czechia.com/api";
                 var ttl = options.Ttl ?? 3600;
 
                 var ctx = await GetClient();
-                var url = $"{apiBaseUri.TrimEnd('/')}/DNS/{Uri.EscapeDataString(zone)}/TXT";
+                var url = $"DNS/{Uri.EscapeDataString(zone)}/TXT";
                 var body = new TxtBody(host, record.Value, ttl, publishZone: 1);
 
                 using var req = new HttpRequestMessage(HttpMethod.Delete, url)
@@ -110,7 +111,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 if (!resp.IsSuccessStatusCode)
                 {
                     var msg = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    _log.Warning($"Czechia DNS DELETE failed: {(int)resp.StatusCode} {resp.ReasonPhrase} {msg}");
+                    _log.Warning("Czechia DNS DELETE failed: {status} {response}", (int)resp.StatusCode, ExternalValue.ToLogText(msg));
                 }
             }
             catch (Exception ex)

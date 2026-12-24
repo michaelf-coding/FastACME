@@ -338,5 +338,20 @@ namespace PKISharp.WACS.Services
                 FirstOrDefault()?.
                 ValidationPluginOptions;
         }
+
+        /// <summary>
+        /// Save options that a plugin changed during validation
+        /// </summary>
+        /// <param name="options"></param>
+        /// <returns></returns>
+        public async Task<bool> SaveChanges(ValidationPluginOptions options)
+        {
+            if (_data.Options?.Any(o => ReferenceEquals(o.ValidationPluginOptions, options)) != true)
+            {
+                return false;
+            }
+            await Save();
+            return true;
+        }
     }
 }

@@ -7,14 +7,15 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
-    internal class Level27OptionsFactory(ArgumentsInputService arguments) : PluginOptionsFactory<Level27Options>
+    internal class Level27OptionsFactory(ArgumentsInputService arguments, ISettings settings) : PluginOptionsFactory<Level27Options>
     {
         private ArgumentResult<ProtectedString?> ApiKey => arguments.
             GetProtectedString<Level27Arguments>(a => a.ApiKey).
             Required();
 
         private ArgumentResult<string?> ApiBaseUrl => arguments.
-            GetString<Level27Arguments>(a => a.ApiBaseUrl);
+            GetString<Level27Arguments>(a => a.ApiBaseUrl).
+            ProviderAddressOnly(settings);
 
         public override async Task<Level27Options?> Aquire(IInputService input, RunLevel runLevel)
         {

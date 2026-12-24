@@ -86,8 +86,8 @@ namespace PKISharp.WACS.Clients
                 client.Dispose();
                 throw new InvalidOperationException(
                     $"The SSH host key of {uri.Host} has changed. The server presented SHA256:{NormalizeFingerprint(received)}, " +
-                    $"the renewal expects SHA256:{NormalizeFingerprint(expected) ?? expected}. If the new key is correct, " +
-                    $"edit the renewal to confirm it, or set it with --sftp-hostkey {NormalizeFingerprint(received)}", ex);
+                    $"the validation options expect SHA256:{NormalizeFingerprint(expected) ?? expected}. If the new key is correct, " +
+                    $"edit the renewal or global validation options to confirm it, or set it with --sftp-hostkey {NormalizeFingerprint(received)}", ex);
             }
             if (expected == null && NormalizeFingerprint(received) is string recorded)
             {
@@ -102,7 +102,19 @@ namespace PKISharp.WACS.Clients
                 }
                 if (notify)
                 {
-                    hostKeyRecorded?.Invoke(recorded);
+                    try
+                    {
+                        hostKeyRecorded?.Invoke(recorded);
+                    }
+                    catch
+                    {
+                        lock (_hostKeyLock)
+                        {
+                            _hostKeyFingerprint = null;
+                        }
+                        client.Dispose();
+                        throw;
+                    }
                 }
             }
             return client;

@@ -11,8 +11,13 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
     /// <summary>
     /// Sftp validation
     /// </summary>
-    internal class SftpOptionsFactory(ILogService log, Target target, ArgumentsInputService arguments) : HttpValidationOptionsFactory<SftpOptions, SftpArguments>(arguments, target)
+    internal class SftpOptionsFactory(ILogService log, ISettings settings, Target target, ArgumentsInputService arguments) : HttpValidationOptionsFactory<SftpOptions, SftpArguments>(arguments, target)
     {
+        /// <summary>
+        /// Reads the fingerprint of the host key without logging in. Replaceable for unit tests.
+        /// </summary>
+        internal Func<Uri, string, ILogService, string?> ReadHostKey { get; init; } = SshFtpClient.ReadHostKeyFingerprint;
+
         private ArgumentResult<string?> HostKey => _arguments.
             GetString<SftpArguments>(x => x.HostKeyFingerprint).
             Validate(x => Task.FromResult(SshFtpClient.NormalizeFingerprint(x) != null), "expected a Base64 SHA-256 fingerprint");
@@ -29,11 +34,35 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
 
         public override async Task<SftpOptions?> Default()
         {
-            return new SftpOptions(await BaseDefault())
+            var ret = new SftpOptions(await BaseDefault())
             {
                 Credential = await NetworkCredentialOptions.Create<SftpArguments>(_arguments),
                 HostKeyFingerprint = SshFtpClient.NormalizeFingerprint(await HostKey.GetValue())
             };
+            if (ret.HostKeyFingerprint != null)
+            {
+                return ret;
+            }
+            if (settings.Validation.RequirePinnedHostKey)
+            {
+                log.Error(Sftp.HostKeyRequired);
+                return null;
+            }
+            if (!string.IsNullOrWhiteSpace(ret.Path))
+            {
+                // Nobody can confirm the key, but the first login already requires it
+                var uri = SshFtpClient.CreateUri(ret.Path);
+                ret.HostKeyFingerprint = ReadHostKey(uri, ret.Credential?.UserName ?? "", log);
+                if (ret.HostKeyFingerprint == null)
+                {
+                    log.Warning("The host key will be stored on the first successful connection.");
+                }
+                else
+                {
+                    log.Warning("Stored SSH host key SHA256:{fingerprint} of {host}. Compare it with the server, or provide the expected key with --sftp-hostkey.", ret.HostKeyFingerprint, uri.Host);
+                }
+            }
+            return ret;
         }
 
         public override async Task<SftpOptions?> Aquire(IInputService inputService, RunLevel runLevel)
@@ -55,7 +84,12 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Http
                     log.Error(ex, "Invalid path");
                     return null;
                 }
-                var fingerprint = SshFtpClient.ReadHostKeyFingerprint(uri, ret.Credential?.UserName ?? "", log);
+                var fingerprint = ReadHostKey(uri, ret.Credential?.UserName ?? "", log);
+                if (fingerprint == null && settings.Validation.RequirePinnedHostKey)
+                {
+                    log.Error(Sftp.HostKeyRequired);
+                    return null;
+                }
                 if (fingerprint == null)
                 {
                     log.Warning("The host key will be stored on the first successful connection.");
