@@ -4,6 +4,7 @@ using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Services;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks;
 namespace PKISharp.WACS.Extensions
@@ -104,7 +105,16 @@ namespace PKISharp.WACS.Extensions
             var starting = ci.Intermediates.LastOrDefault() ?? ci.Leaf;
             using var chain = new X509Chain();
             var netCertificate = X509CertificateLoader.LoadCertificate(starting.GetEncoded());
-            _ = chain.Build(netCertificate);
+            try
+            {
+                _ = chain.Build(netCertificate);
+            }
+            catch (CryptographicException)
+            {
+                // Certificate uses an algorithm that is unknown to the operating
+                // system, e.g. ML-DSA with OpenSSL versions before 3.5
+                return null;
+            }
             if (chain.ChainElements.Count > 1 &&
                 !chain.ChainStatus.Any(status => (status.Status & X509ChainStatusFlags.PartialChain) != 0))
             { 

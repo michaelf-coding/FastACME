@@ -140,6 +140,9 @@
     "Ec": {
       "CurveName": "secp384r1",
       "SignatureAlgorithm": "SHA512withECDSA"
+    },
+    "MlDsa": {
+      "ParameterSet": "ML-DSA-44"
     }
   },
   "Store": {

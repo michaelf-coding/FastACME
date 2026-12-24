@@ -29,6 +29,7 @@
   
   <ItemGroup>
     <EmbeddedResource Include="Tests\CsrPluginTests\working.pfx" />
+    <EmbeddedResource Include="Tests\CsrPluginTests\merkle-tree.pem" LogicalName="merkle-tree.pem" />
     <!-- Copy of docs/protocol-vectors.json in FastACME-Collector. -->
     <EmbeddedResource Include="Tests\CollectorTests\protocol-vectors.json" LogicalName="protocol-vectors.json" />
   </ItemGroup>

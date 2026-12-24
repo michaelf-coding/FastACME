@@ -4,6 +4,7 @@ using Org.BouncyCastle.Asn1.Pkcs;
 using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Operators;
+using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Pkcs;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.Extensions;
@@ -22,7 +23,7 @@ using X509Extension = Org.BouncyCastle.Asn1.X509.X509Extension;
 namespace PKISharp.WACS.Plugins.CsrPlugins
 {
     /// <summary>
-    /// Common implementation between RSA and EC certificates
+    /// Common implementation between RSA, EC and ML-DSA certificates
     /// </summary>
     public abstract class CsrPlugin<TOptions>(ILogService log, ISettings settings, ProtectedStringFactory psFactory, TOptions options) : 
         ICsrPlugin
@@ -53,7 +54,7 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
             CsrPlugin<TOptions>.ProcessSan(identifiers, extensions);
 
             var csr = new Pkcs10CertificationRequest(
-                new Asn1SignatureFactory(GetSignatureAlgorithm(), keys.Private),
+                new Asn1SignatureFactory(GetSignatureAlgorithm(keys.Private), keys.Private),
                 dn,
                 keys.Public,
                 new DerSet(new AttributePkcs(
@@ -119,6 +120,13 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
         public abstract string GetSignatureAlgorithm();
 
         /// <summary>
+        /// Signature algorithm for a specific key
+        /// </summary>
+        /// <param name="privateKey"></param>
+        /// <returns></returns>
+        protected virtual string GetSignatureAlgorithm(AsymmetricKeyParameter privateKey) => GetSignatureAlgorithm();
+
+        /// <summary>
         /// Get public and private keys
         /// </summary>
         /// <returns></returns>
@@ -135,11 +143,13 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
                 {
                     try
                     {
-                        _keyPair = PemService.ParsePem<AsymmetricCipherKeyPair>(_cacheData);
-                        if (_keyPair == null)
+                        _keyPair = PemService.ParsePem<object>(_cacheData) switch
                         {
-                            throw new InvalidDataException("key");
-                        }
+                            AsymmetricCipherKeyPair pair => pair,
+                            // Stored as PKCS#8, which is not read back as a pair
+                            MLDsaPrivateKeyParameters key => new AsymmetricCipherKeyPair(key.GetPublicKey(), key),
+                            _ => throw new InvalidDataException("key")
+                        };
                     }
                     catch
                     {

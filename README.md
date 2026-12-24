@@ -144,6 +144,7 @@ On Linux with systemd, the reporter hands signed requests to a [separate action 
 - [Build on Windows](docs/getting-started.md#build-the-client) or [Linux](docs/getting-started.md#build-on-linux) with Git, the pinned submodules and the [SDK specified in global.json](global.json).
 - [Release verification](docs/release-checks.md) covers downloads, checksums and reproducing the build.
 - [DNS-01 operations](DNS-01.md) and [renewals](docs/renewals.md) cover configuration, migration and rollback.
+- [Merkle Tree Certificates and ML-DSA keys](docs/merkle-tree-certificates.md) covers post-quantum certificates in staging and their limits.
 - [Updates](docs/updates.md) cover the daily check, one-step updates and going back to the previous version.
 - [Certificate reporting](docs/collector.md) includes a first test with an empty report, service setup, remote renewals and remote updates.
 - [Troubleshooting](docs/troubleshooting.md) covers startup, permissions, DNS validation and [script parameters](docs/troubleshooting.md#scripts).

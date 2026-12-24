@@ -1,6 +1,7 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using Org.BouncyCastle.Asn1.Nist;
 using Org.BouncyCastle.Asn1.Pkcs;
+using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.OpenSsl;
 using Org.BouncyCastle.Pkcs;
 using Org.BouncyCastle.Security;
@@ -119,7 +120,13 @@ namespace PKISharp.WACS.Plugins.StorePlugins
                 {
                     var password = await GetPassword();
                     var pkPem = default(string);
-                    switch (_format?.ToUpperInvariant().Trim())
+                    var format = _format?.ToUpperInvariant().Trim();
+                    if (format is null or "" or "PKCS#1" && input.PrivateKey is MLDsaPrivateKeyParameters)
+                    {
+                        // ML-DSA keys have no traditional format
+                        format = "PKCS#8";
+                    }
+                    switch (format)
                     {
                         case null:
                         case "":

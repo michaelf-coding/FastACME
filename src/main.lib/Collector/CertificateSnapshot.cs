@@ -316,12 +316,22 @@ public static class CertificateSnapshot
         }
     }
 
-    private static string CertificateType(X509Certificate2 cert)
+    internal static string CertificateType(X509Certificate2 cert)
     {
         using var rsa = cert.GetRSAPublicKey();
         if (rsa != null) { return $"RSA {rsa.KeySize}"; }
         using var ec = cert.GetECDsaPublicKey();
-        if (ec == null) { return "unknown"; }
+        if (ec == null)
+        {
+            // Read from the OID, because not every platform can load these keys
+            return cert.PublicKey.Oid.Value switch
+            {
+                "2.16.840.1.101.3.4.3.17" => "ML-DSA-44",
+                "2.16.840.1.101.3.4.3.18" => "ML-DSA-65",
+                "2.16.840.1.101.3.4.3.19" => "ML-DSA-87",
+                _ => "unknown"
+            };
+        }
         return ec.ExportParameters(false).Curve.Oid.Value switch
         {
             "1.2.840.10045.3.1.7" => "ECDSA P-256",
