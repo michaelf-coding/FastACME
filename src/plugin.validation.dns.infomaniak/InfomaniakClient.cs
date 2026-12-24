@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.ValidationPlugins.Models;
 using PKISharp.WACS.Services;
 using System;
@@ -69,7 +70,7 @@ internal class InfomaniakClient
         var id = createResponse?.Data ?? 0;
         if (id == 0)
         {
-            _log.Error($"Infomaniak did not create record: {jsonResponse}");
+            _log.Error("Infomaniak did not create record: {response}", ExternalValue.ToLogText(jsonResponse));
             return 0;
         }
         _log.Information($"Infomaniak created TXT Record with ID: {id}");
@@ -91,7 +92,7 @@ internal class InfomaniakClient
         }
         
         var content = await response.Content.ReadAsStringAsync();
-        _log.Error($"Infomaniak did not delete record. Request Failure : {content}");
+        _log.Error("Infomaniak did not delete record. Request Failure : {response}", ExternalValue.ToLogText(content));
         response.EnsureSuccessStatusCode();
     }
 }

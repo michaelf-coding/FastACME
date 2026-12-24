@@ -313,7 +313,7 @@ namespace PKISharp.WACS
                 {
                     foreach (var x in batch)
                     {
-                        x.OrderResult.AddErrorMessage("Validation plugin commit stage failed");
+                        x.OrderResult.AddErrorMessage("Validation plugin commit stage failed", !x.Valid);
                     }
                     return;
                 }

@@ -59,7 +59,11 @@ namespace PKISharp.WACS.Plugins.StorePlugins
         {
             yield return (Path.Meta, options.Path);
             yield return (Name.Meta, options.FileName);
-            yield return (Password.Meta, options.PfxPassword);
+            // No password only has to be stated when there is a default to overrule
+            if (!string.IsNullOrEmpty(options.PfxPassword?.Value) || !string.IsNullOrEmpty(PfxFile.DefaultPassword(settings)))
+            {
+                yield return (Password.Meta, options.PfxPassword);
+            }
         }
     }
 

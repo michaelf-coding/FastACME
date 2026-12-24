@@ -46,6 +46,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\main.lib\wacs.lib.csproj" />
+    <ProjectReference Include="..\main.lib.kestrel\wacs.lib.kestrel.csproj" />
     <ProjectReference Include="..\plugin.store.keyvault\wacs.store.keyvault.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.acme\wacs.validation.dns.acme.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.aliyun\wacs.validation.dns.aliyun.csproj" />
@@ -53,6 +54,7 @@
     <ProjectReference Include="..\plugin.validation.dns.azure\wacs.validation.dns.azure.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.bunny\wacs.validation.dns.bunny.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.cloudflare\wacs.validation.dns.cloudflare.csproj" />
+    <ProjectReference Include="..\plugin.validation.dns.czechia\wacs.validation.dns.czechia.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.digitalocean\wacs.validation.dns.digitalocean.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.dnsexit\wacs.validation.dns.dnsexit.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.dnsmadeeasy\wacs.validation.dns.dnsmadeeasy.csproj" />

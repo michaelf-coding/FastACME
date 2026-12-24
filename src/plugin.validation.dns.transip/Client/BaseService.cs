@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using PKISharp.WACS.Extensions;
 using System;
 using System.Linq;
 using System.Net.Http;
@@ -53,7 +54,7 @@ namespace TransIp.Library
             var parsed = await ParseResponse(httpResponse);
             if (parsed.Success == false)
             {
-                throw new Exception(parsed.Payload);
+                throw new Exception(ExternalValue.ToLogText(parsed.Payload));
             }
             return parsed;
         } 

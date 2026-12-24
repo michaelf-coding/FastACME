@@ -15,4 +15,8 @@
 		<ProjectReference Include="..\main.lib\wacs.lib.csproj" />
 	</ItemGroup>
 
+	<ItemGroup>
+		<InternalsVisibleTo Include="wacs.test" />
+	</ItemGroup>
+
 </Project>

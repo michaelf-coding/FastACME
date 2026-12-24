@@ -513,7 +513,11 @@ namespace PKISharp.WACS.Plugins.TargetPlugins
             // Excludes
             var excludes = await ExcludeBindings.GetValue();
             var filtered = iisHelper.FilterBindings(allBindings, options);
-            if (options.IncludeHosts == null && !string.IsNullOrEmpty(excludes))
+            if (options.IncludeHosts != null && !string.IsNullOrEmpty(excludes))
+            {
+                log.Warning("Parameter --excludebindings is ignored, because --host already lists the bindings to use");
+            }
+            else if (!string.IsNullOrEmpty(excludes))
             {
                 if (!ParseHostOptions(excludes, filtered, options, () => options.ExcludeHosts, x => options.ExcludeHosts = x))
                 {

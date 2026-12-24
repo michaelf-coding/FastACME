@@ -117,7 +117,10 @@ namespace PKISharp.WACS
                 log.Warning($"Cancelling renewal {renewal.LastFriendlyName}");
                 try
                 {
-                    await renewalStore.Cancel(renewal);
+                    if (!await renewalStore.Cancel(renewal))
+                    {
+                        continue;
+                    }
                     cacheService.Delete(renewal);
                     await notification.NotifyCancel(renewal);
                 }

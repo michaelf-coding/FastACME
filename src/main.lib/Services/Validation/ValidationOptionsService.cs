@@ -46,7 +46,8 @@ namespace PKISharp.WACS.Services
             {
                 await Load();
             }
-            return _data.Options?.OrderBy(o => o.Priority).ToList() ?? [];
+            // Without a priority, the lowest one applies
+            return _data.Options?.OrderBy(o => o.Priority ?? int.MaxValue).ToList() ?? [];
         }
 
         /// <summary>
@@ -179,7 +180,7 @@ namespace PKISharp.WACS.Services
                 {
                     Choice.Create(() => UpdatePriority(options), "Change priority"),
                     Choice.Create(() => UpdatePattern(options), "Change pattern"),
-                    Choice.Create(() => UpdateOptions(scope, options, RunLevel.Interactive | RunLevel.Advanced), "Change settings"),
+                    Choice.Create<Func<Task>>(() => UpdateOptions(scope, options, RunLevel.Interactive | RunLevel.Advanced), "Change settings"),
                     Choice.Create(() => { exit = true; save = false; return Delete(options); }, "Delete"),
                     Choice.Create(() => { exit = true; save = false; return Task.CompletedTask; }, "Cancel", command: "C"),
                     Choice.Create(() => { exit = true; save = true; return Task.CompletedTask; }, "Save and quit", @default: true, command: "Q")
@@ -228,8 +229,8 @@ namespace PKISharp.WACS.Services
         /// </summary>
         /// <param name="scope"></param>
         /// <param name="input"></param>
-        /// <returns></returns>
-        private async Task UpdateOptions(ILifetimeScope scope, GlobalValidationPluginOptions input, RunLevel runLevel)
+        /// <returns>False when nothing was chosen, which leaves the options unchanged</returns>
+        private async Task<bool> UpdateOptions(ILifetimeScope scope, GlobalValidationPluginOptions input, RunLevel runLevel)
         {
             var dummy = new Target(new DnsIdentifier("www.example.com"));
             var target = autofac.Target(scope, dummy);
@@ -238,12 +239,19 @@ namespace PKISharp.WACS.Services
                     scope.Resolve<InteractiveResolver>(new TypedParameter(typeof(ILifetimeScope), target), new TypedParameter(typeof(RunLevel), runLevel));
 
             var validationPlugin = await resolver.GetValidationPlugin();
-            if (validationPlugin != null)
+            if (validationPlugin == null)
             {
-                input.ValidationPluginOptions = runLevel.HasFlag(RunLevel.Unattended)
-                    ? await validationPlugin.OptionsFactory.Default()
-                    : await validationPlugin.OptionsFactory.Aquire(_input, runLevel);
+                return false;
             }
+            var options = runLevel.HasFlag(RunLevel.Unattended)
+                ? await validationPlugin.OptionsFactory.Default()
+                : await validationPlugin.OptionsFactory.Aquire(_input, runLevel);
+            if (options == null)
+            {
+                return false;
+            }
+            input.ValidationPluginOptions = options;
+            return true;
         }
 
         /// <summary>
@@ -266,7 +274,11 @@ namespace PKISharp.WACS.Services
             _input.CreateSpace();
             var global = new GlobalValidationPluginOptions();
             await UpdatePattern(global);
-            await UpdateOptions(scope, global, RunLevel.Interactive | RunLevel.Advanced);
+            if (!await UpdateOptions(scope, global, RunLevel.Interactive | RunLevel.Advanced))
+            {
+                log.Warning("No validation settings were chosen, nothing has been added");
+                return;
+            }
             await UpdatePriority(global);
             _data.Options ??= [];
             _data.Options.Add(global);
@@ -301,8 +313,7 @@ namespace PKISharp.WACS.Services
                 newOption = true;
             }
             option.Priority = priority ?? int.MaxValue;
-            await UpdateOptions(scope, option, RunLevel.Unattended);
-            if (option.ValidationPluginOptions == null)
+            if (!await UpdateOptions(scope, option, RunLevel.Unattended))
             {
                 throw new Exception("Unable to configure global validation option");
             }
@@ -326,6 +337,21 @@ namespace PKISharp.WACS.Services
                 Where(o => o.Match(identifier)).
                 FirstOrDefault()?.
                 ValidationPluginOptions;
+        }
+
+        /// <summary>
+        /// Save options that a plugin changed during validation
+        /// </summary>
+        /// <param name="options"></param>
+        /// <returns></returns>
+        public async Task<bool> SaveChanges(ValidationPluginOptions options)
+        {
+            if (_data.Options?.Any(o => ReferenceEquals(o.ValidationPluginOptions, options)) != true)
+            {
+                return false;
+            }
+            await Save();
+            return true;
         }
     }
 }

@@ -70,9 +70,33 @@ internal sealed record Installation
 
     /// <summary>Plugin libraries that are loaded but do not follow the names of the published plugins.</summary>
     public IReadOnlyList<string> OtherPlugins { get; init; } = [];
+
+    /// <summary>Change a separate plugin folder only when it passes the ownership and permission check.</summary>
+    public bool CheckPluginFolder { get; init; }
     public string Rid { get; init; } = CurrentRid;
     public string Executable => Rid.StartsWith("win-", StringComparison.Ordinal) ? "wacs.exe" : "wacs";
     public string Kind => Pluggable ? "pluggable" : "trimmed";
+
+    /// <summary>
+    /// Apply the check that plugins have to pass to be loaded to the plugin folder and everything below it.
+    /// The program folder has its own check.
+    /// </summary>
+    internal void RequireTrustedPluginFolder()
+    {
+        var folder = new DirectoryInfo(PluginFolder);
+        if (!CheckPluginFolder || !folder.Exists || UpdateInstaller.SamePath(folder.FullName, ProgramFolder))
+        {
+            return;
+        }
+        // The folder itself is tested before its content is listed.
+        foreach (var entry in new[] { folder }.Concat(folder.EnumerateDirectories("*", SearchOption.AllDirectories)))
+        {
+            if (!PathTrust.IsTrusted(entry))
+            {
+                throw new UpdateException($"{entry.FullName} fails the ownership and permission check. See docs/troubleshooting.md.");
+            }
+        }
+    }
 
     internal static string CurrentRid => (OperatingSystem.IsWindows() ? "win-" : OperatingSystem.IsLinux() ? "linux-" : "other-") +
         RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
@@ -244,6 +268,7 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
     {
         using var locks = await AcquireLocks();
         RequireNoPendingUpdate();
+        installation.RequireTrustedPluginFolder();
         DeleteReplacedFiles(installation.ProgramFolder, installation.PluginFolder);
         var staged = new List<(string New, string Target)>();
         try
@@ -367,7 +392,7 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
 
     private static string Canonical(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
 
-    private static bool SamePath(string path, string expected) => Path.IsPathFullyQualified(path) &&
+    internal static bool SamePath(string path, string expected) => Path.IsPathFullyQualified(path) &&
         string.Equals(Canonical(path), Canonical(expected), OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
@@ -392,6 +417,7 @@ internal sealed partial class UpdateInstaller(Installation installation, IUpdate
     {
         using var locks = await AcquireLocks();
         RequireNoPendingUpdate();
+        installation.RequireTrustedPluginFolder();
         var journal = Previous() ?? throw new UpdateException("There is no previous version to restore for this installation.");
         if (!journal.RollbackSafe)
         {

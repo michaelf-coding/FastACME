@@ -232,6 +232,20 @@ public sealed class LifecycleCommandTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task OnlyExistingRenewalIsCleanedUpAfterCancellation(bool exists)
+    {
+        var renewal = exists
+            ? (await Store.List()).Single()
+            : new Renewal { Id = "gone", LastFriendlyName = "gone" };
+        await _scope.Resolve<IRenewalRevoker>().CancelRenewals([renewal]);
+        CollectionAssert.AreEqual(exists ? new[] { renewal.Id } : [], _cache.Deleted);
+        Assert.AreEqual(0, ExitCode);
+        Assert.HasCount(exists ? 0 : 1, await Store.List());
+    }
+
+    [TestMethod]
     public async Task EmptyRevocationLeavesOrderCacheIntact()
     {
         var path = SeedOrder();
@@ -555,6 +569,8 @@ public sealed class LifecycleCommandTests
     {
         public Dictionary<string, CertificateInfoCache> ById { get; } = [];
         public new CertificateInfoCache? PreviousInfo(Renewal renewal, string order) => ById.GetValueOrDefault(renewal.Id);
+        public List<string> Deleted { get; } = [];
+        public new void Delete(Renewal renewal) => Deleted.Add(renewal.Id);
         public bool FailKeyCleanup { get; set; }
         public new void Revoke(Renewal renewal)
         {

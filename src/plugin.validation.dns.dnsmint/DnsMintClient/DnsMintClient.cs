@@ -1,4 +1,5 @@
-﻿using System;
+﻿using PKISharp.WACS.Extensions;
+using System;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
@@ -40,7 +41,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             if (!response.IsSuccessStatusCode)
             {
                 var detail = await response.Content.ReadAsStringAsync();
-                throw new Exception($"Unable to {log}: {response.ReasonPhrase}. {detail}");
+                throw new Exception($"Unable to {log}: {response.ReasonPhrase}. {ExternalValue.ToLogText(detail)}");
             }
         }
     }

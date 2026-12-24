@@ -61,7 +61,11 @@ namespace PKISharp.WACS.Plugins.StorePlugins
         public override IEnumerable<(CommandLineAttribute, object?)> Describe(PemFilesOptions options)
         {
             yield return (Path.Meta, options.Path);
-            yield return (Password.Meta, options.PemPassword);
+            // No password only has to be stated when there is a default to overrule
+            if (!string.IsNullOrEmpty(options.PemPassword?.Value) || !string.IsNullOrEmpty(settings.Store.PemFiles.DefaultPassword))
+            {
+                yield return (Password.Meta, options.PemPassword);
+            }
         }
     }
 

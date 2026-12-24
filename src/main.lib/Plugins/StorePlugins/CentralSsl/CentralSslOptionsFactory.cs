@@ -54,7 +54,11 @@ namespace PKISharp.WACS.Plugins.StorePlugins
         public override IEnumerable<(CommandLineAttribute, object?)> Describe(CentralSslOptions options)
         {
             yield return (Path.Meta, options.Path);
-            yield return (PfxPassword.Meta, options.PfxPassword);
+            // No password only has to be stated when there is a default to overrule
+            if (!string.IsNullOrEmpty(options.PfxPassword?.Value) || !string.IsNullOrEmpty(settings.Store.CentralSsl.DefaultPassword))
+            {
+                yield return (PfxPassword.Meta, options.PfxPassword);
+            }
         }
     }
 }

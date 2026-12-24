@@ -45,6 +45,7 @@ public class DnsBatchTests
         internal int Checks;
 
         public Task Encrypt() => throw new NotSupportedException();
+        public Task<bool> SaveChanges(ValidationPluginOptions options) => throw new NotSupportedException();
         public Task<ValidationPluginOptions?> GetValidationOptions(Identifier identifier) =>
             Task.FromResult<ValidationPluginOptions?>(Global);
 

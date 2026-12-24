@@ -299,20 +299,16 @@ namespace PKISharp.WACS.Services
         /// <returns></returns>
         public async Task<TResult?> GetValue()
         {
-            var returnValue = _argumentValue;
-            if (!HasValue(returnValue))
-            {
-                returnValue = _defaultValue;
-            }
+            var initialValue = HasValue(_argumentValue) ? _argumentValue : _defaultValue;
+            var returnValue = initialValue;
             while (true)
             {
                 if (_inputService != null)
                 {
                     _inputValue = await GetInput(_inputService, _defaultValue);
-                    if (HasValue(_inputValue))
-                    {
-                        returnValue = _inputValue;
-                    }
+                    // Empty input stands for the argument or default as shown to
+                    // the user, not for an earlier attempt that was rejected
+                    returnValue = HasValue(_inputValue) ? _inputValue : initialValue;
                 }
                 var (valid, validationError) = await IsValid(returnValue);
                 if (!valid)
