@@ -138,6 +138,60 @@ public sealed class RenewalCacheTests
         });
 
     [TestMethod]
+    public async Task PostExecutionScriptRunsAfterUnexpectedFailure()
+    {
+        var windows = OperatingSystem.IsWindows();
+        string Script(string name)
+        {
+            var path = FilePath(name + (windows ? ".cmd" : ".sh"));
+            File.WriteAllText(path, windows ? $"@echo %1>\"%~dp0{name}\"\r\n" : $"echo $1 > \"$(dirname \"$0\")/{name}\"\n");
+            return path;
+        }
+        using var authority = new LifecycleCommandTests.Authority();
+        using var container = Mock.MockContainer.TestScope(commandLine: "--emailaddress test@example.test", settings: new Settings
+        {
+            Client = new ClientSettings { ConfigurationPath = _root.FullName },
+            Security = new SecuritySettings { EncryptConfig = false },
+            Execution = new ExecutionSettings
+            {
+                DefaultPreExecutionScript = Script("before"),
+                DefaultPostExecutionScript = Script("after")
+            }
+        });
+        using var scope = DiskScope(container, authority).BeginLifetimeScope(builder =>
+        {
+            builder.RegisterInstance(new UnavailableKeyCache(_cache)).As<ICacheService>();
+            builder.RegisterType<RenewalExecutor>();
+        });
+        var settings = (Mock.Services.MockSettingsService)scope.Resolve<ISettings>();
+        settings.BaseUri = new Uri("https://ca.example/directory");
+        Directory.CreateDirectory(settings.Cache.CachePath);
+        _renewal.New = true;
+        _renewal.TargetPluginOptions = new Plugins.TargetPlugins.ManualOptions { CommonName = Host, AlternativeNames = [Host] };
+        _renewal.ValidationPluginOptions = new Plugins.ValidationPlugins.Http.SelfHostingOptions();
+        _renewal.OrderPluginOptions = new Plugins.OrderPlugins.SingleOptions();
+        _renewal.CsrPluginOptions = new EcOptions { ReusePrivateKey = true };
+
+        await Assert.ThrowsExactlyAsync<IOException>(() =>
+            scope.Resolve<RenewalExecutor>().HandleRenewal(_renewal, RunLevel.Unattended | RunLevel.NoTaskScheduler));
+        Assert.AreEqual("web", File.ReadAllText(FilePath("before")).Trim());
+        Assert.AreEqual("web", File.ReadAllText(FilePath("after")).Trim());
+    }
+
+    private sealed class UnavailableKeyCache(ICacheService inner) : ICacheService
+    {
+        public FileInfo Key(Order order) => throw new IOException("Simulated key failure.");
+        public CertificateInfoCache? CachedInfo(Order order) => inner.CachedInfo(order);
+        public CertificateInfoCache? PreviousInfo(Renewal renewal, string order) => inner.PreviousInfo(renewal, order);
+        public Task StoreCsr(Order order, string csr) => inner.StoreCsr(order, csr);
+        public Task<ICertificateInfo> StorePfx(Order order, CertificateOption option) => inner.StorePfx(order, option);
+        public Task Encrypt() => inner.Encrypt();
+        public void Delete(Renewal renewal) => inner.Delete(renewal);
+        public void Delete(Renewal renewal, string order) => inner.Delete(renewal, order);
+        public void Revoke(Renewal renewal) => inner.Revoke(renewal);
+    }
+
+    [TestMethod]
     [DataRow("short", "default", "1", "default", false)]
     [DataRow("short", "default", "1", "default", true)]
     [DataRow("short", null, "1", null, true)]

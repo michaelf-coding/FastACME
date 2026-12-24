@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace PKISharp.WACS.Services;
 
 /// <summary>
-/// ACMESharpCore fc5c1e04 reads account and order identifiers using Location.ToString().
+/// ACMESharpCore dd065f9c reads account and order identifiers using Location.ToString().
 /// Preserve the exact value for subsequent signed requests until both decoders use OriginalString.
 /// </summary>
 internal sealed class AcmeLocationHandler(HttpMessageHandler inner) : DelegatingHandler(inner)

@@ -48,6 +48,14 @@ namespace PKISharp.WACS.Services
                 _ => true
             };
 
+        /// <summary>
+        /// Is the proxy turned off. Without a configured proxy the basic handler uses
+        /// the one from the system or the environment, unless it is told not to. This
+        /// remains the default outside of Windows, where the setting is left out of
+        /// the default configuration. An empty value turns the proxy off.
+        /// </summary>
+        private bool BypassProxy => !_enabled || settings.Proxy.Url?.Trim() == "";
+
         public async Task<HttpMessageHandler> GetHttpMessageHandler() => await GetHttpMessageHandler(true);
         internal virtual async Task<HttpMessageHandler> GetHttpMessageHandler(bool checkSsl, bool sensitive = false)
         {
@@ -77,6 +85,7 @@ namespace PKISharp.WACS.Services
                 var basicHandler = new BasicHandler(logger)
                 {
                     AllowAutoRedirect = !sensitive,
+                    UseProxy = !BypassProxy,
                     Proxy = await GetWebProxy(),
                     SslProtocols = SslProtocols
                 }; 
