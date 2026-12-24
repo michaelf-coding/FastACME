@@ -1,4 +1,5 @@
 using ACMESharp.Authorizations;
+using ACMESharp.Crypto.JOSE.Impl;
 using ACMESharp.Protocol.Resources;
 using Autofac;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -70,6 +71,27 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
         [TestMethod]
         public void ChallengesOfOtherTypesDoNotBlockTheSelectedType() =>
             AcmeClient.EnsureValidTokens(Authorization(("http-01", "../outside"), ("dns-01", ValidToken)), "dns-01");
+
+        private static IChallengeValidationDetails DecodeWithLibrary(string type, string token)
+        {
+            using var signer = new ESJwsTool();
+            signer.Init();
+            return AuthorizationDecoder.DecodeChallengeValidation(Authorization((type, token)), type, signer, null, null);
+        }
+
+        [TestMethod]
+        [DataRow("http-01")]
+        [DataRow("dns-01")]
+        [DataRow("tls-alpn-01")]
+        public void LibraryDecodesWellFormedTokens(string type) =>
+            Assert.AreEqual(type, DecodeWithLibrary(type, ValidToken).ChallengeType);
+
+        [TestMethod]
+        [DataRow("http-01")]
+        [DataRow("dns-01")]
+        [DataRow("tls-alpn-01")]
+        public void LibraryRejectsMalformedTokens(string type) =>
+            Assert.ThrowsExactly<InvalidOperationException>(() => DecodeWithLibrary(type, "token value"));
 
         private sealed class RecordingHttpValidation(HttpValidationParameters pars) :
             HttpValidation<FileSystemOptions>(new FileSystemOptions { Path = "webroot" }, pars)
