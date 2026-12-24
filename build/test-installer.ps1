@@ -88,7 +88,7 @@ try {
 	& $wacs --collector install
 	Assert ((Get-Service FastACMEReporter).Status -eq "Running") "the reporter service is running"
 	$null | & $wacs --setuptaskscheduler --test --closeonfinish
-	Assert ((Get-RenewalTask).Count -eq 1) "the scheduled task exists"
+	Assert (@(Get-RenewalTask).Count -eq 1) "the scheduled task exists"
 
 	Write-Host "== Upgrade"
 	Set-Content $route53 "outdated"
@@ -99,7 +99,7 @@ try {
 	Assert (Test-Path (Join-Path $program "PKISharp.WACS.Plugins.ValidationPlugins.Rest.dll")) "a plugin can be added"
 	Assert ((Get-FileHash (Join-Path $program "settings.json")).Hash -eq $settings) "settings are kept"
 	Assert ((Get-Service FastACMEReporter).Status -eq "Running") "the reporter service runs again"
-	Assert ((Get-RenewalTask).Count -eq 1) "the scheduled task is kept"
+	Assert (@(Get-RenewalTask).Count -eq 1) "the scheduled task is kept"
 	Assert ((Get-SystemPath) -eq "$($path.TrimEnd(';'));$program") "the system PATH contains the program once"
 
 	Write-Host "== Refused"
@@ -125,7 +125,7 @@ try {
 	for ($i = 0; $i -lt 60 -and (Test-Path $uninstallKey); $i++) { Start-Sleep -Seconds 1 }
 	Assert (-not (Test-Path $wacs)) "the program is removed"
 	Assert (-not (Get-Service FastACMEReporter -ErrorAction SilentlyContinue)) "the reporter service is removed"
-	Assert ((Get-RenewalTask).Count -eq 0) "the scheduled task is removed"
+	Assert (@(Get-RenewalTask).Count -eq 0) "the scheduled task is removed"
 	Assert ((Get-SystemPath) -eq $path.TrimEnd(';')) "the system PATH is restored"
 	Assert (Test-Path (Join-Path $program "settings.json")) "settings are kept after the removal"
 	Remove-Item $program -Recurse -Force
