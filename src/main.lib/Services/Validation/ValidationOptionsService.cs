@@ -86,6 +86,11 @@ namespace PKISharp.WACS.Services
             try
             {
                 string rawJson;
+                var store = Store;
+                if (store.Exists)
+                {
+                    FileTrust.Require(store, settings, log);
+                }
                 try
                 {
                     rawJson = await File.ReadAllTextAsync(Store.FullName, new UTF8Encoding(false, throwOnInvalidBytes: true));
