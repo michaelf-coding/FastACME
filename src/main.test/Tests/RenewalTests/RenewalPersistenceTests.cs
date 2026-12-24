@@ -102,7 +102,7 @@ public sealed class RenewalPersistenceTests
         return path;
     }
 
-    private static void AllowWriteByOthers(string path)
+    internal static void AllowWriteByOthers(string path)
     {
         if (OperatingSystem.IsWindows())
         {
