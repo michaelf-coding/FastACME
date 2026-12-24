@@ -42,11 +42,28 @@ Pass `--address` when you know the public address. Search engines then get a can
 
 Configure the web server to send `404.html` for addresses that do not exist. GitHub Pages, GitLab Pages, Cloudflare Pages and Netlify do this without configuration.
 
-The workflow [`docs.yml`](../.github/workflows/docs.yml) runs the tests and builds the site for every pull request and for every push to `main`. It keeps the result for 14 days as an artifact named `documentation-site`, which can be downloaded from the run and uploaded to a host as it is. The workflow does not publish anything.
+The workflow [`docs.yml`](../.github/workflows/docs.yml) runs the tests and builds the site for every pull request and for every push to `main`. It keeps the result for 14 days as an artifact named `documentation-site`, which can be downloaded from the run and uploaded to a host as it is.
+
+### GitHub Pages
+
+The same workflow publishes the site to GitHub Pages when Pages is turned on for the repository. In the settings of the repository, open **Pages** and choose **GitHub Actions** as the source. The address of the site is then `https://<owner>.github.io/<repository>/`, or the custom domain that is set on the same page. The workflow asks GitHub for the address and passes it to the build, so a new domain needs no other change.
+
+The site is published by a run for `main`:
+
+- after every push to `main`,
+- after a release is published, so that the site names the new release,
+- once a day, which picks up changes to the documents of FastACME-Collector,
+- when the workflow is started by hand for `main`, on the **Actions** page of the repository.
+
+A run for a pull request builds the site and does not publish it. While Pages is turned off, as in a fork, a run for `main` builds the site and says in a notice that it was not published.
+
+A run that publishes the site builds it with `--address`, so the `documentation-site` artifact of that run names the published address in its canonical links.
+
+To take the site offline, unpublish it on the **Pages** settings page.
 
 ### Which version the site describes
 
-The site describes the checkouts that it is built from. When a checkout is the tagged release of its version, the pages show that version. Otherwise they show the name of the branch and a note that the branch is ahead of the last release, because `main` can describe changes that are not released yet.
+The site describes the checkouts that it is built from. When a checkout is the tagged release of its version, the pages show that version. Otherwise they show the name of the branch and a note that the branch is ahead of the last release, because `main` can describe changes that are not released yet. The last release is the nearest release tag in the history of the checkout. Release notes of a later version, which a branch holds while that release is prepared, are marked as not released yet.
 
 To publish documentation that matches the releases, build from the release tags of both repositories. Fetch the tags first. A shallow clone without tags counts as a branch.
 

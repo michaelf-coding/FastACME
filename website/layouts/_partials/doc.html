@@ -8,7 +8,9 @@
     {{ partial "nav-tree.html" (dict "product" $product "here" .Params.path) }}
   </nav>
   <main id="content" class="content" tabindex="-1">
-    {{- if not $product.released }}
+    {{- if .Params.unreleased }}
+    <p class="branch-note">{{ .Title }} is not released yet. These notes follow the <code>{{ $product.branch }}</code> branch, which is ahead of {{ $product.name }} {{ $product.version }}.</p>
+    {{- else if not $product.released }}
     <p class="branch-note">These pages follow the <code>{{ $product.branch }}</code> branch, which is ahead of {{ $product.name }} {{ $product.version }}. {{ with $product.release_notes }}The <a href="{{ . }}">release notes</a> list what version {{ $product.version }} contains.{{ end }}</p>
     {{- end }}
     {{ partial "breadcrumbs.html" . }}
