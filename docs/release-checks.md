@@ -12,6 +12,7 @@ Each client archive contains a self-contained executable with .NET 10.0.16, `set
 | --- | --- |
 | `FastACME.v2.9.1.<platform>.pluggable.zip` | Client that loads plugin libraries placed next to the executable. Use this build for Route 53, Google Cloud DNS, GoDaddy and the other external providers. |
 | `FastACME.v2.9.1.<platform>.trimmed.zip` | Smaller client limited to the built-in plugins. It cannot load external plugins. |
+| `FastACME.v<version>.win-<x64 or arm64>-setup.exe` | [Windows installer](getting-started.md#use-the-windows-installer) for the pluggable client and its plugins, in releases after 2.9.1. |
 | `plugin.<type>.<name>.v2.9.1.zip` | External plugin. Extract the libraries next to a pluggable client of the same version. |
 | `FastACME.2.9.1.nupkg` | The client as a .NET tool package. |
 | `SHA256SUMS.txt` | SHA-256 checksums of the archives and the tool package. |
@@ -78,7 +79,7 @@ To produce the release archives, run the build script with PowerShell 7 from the
 pwsh ./build/build.ps1
 ```
 
-Pass `-Platforms` and `-Configs` to build a subset, for example `-Platforms win-x64 -Configs Release`. `-SkipPlugins` and `-SkipNuGet` leave out the plugin archives and the tool package. The executables are not bit-for-bit reproducible, so compare behavior and the reported version rather than checksums.
+Pass `-Platforms` and `-Configs` to build a subset, for example `-Platforms win-x64 -Configs Release`. `-SkipPlugins` and `-SkipNuGet` leave out the plugin archives and the tool package. The Windows installers need Windows and [Inno Setup 6](https://jrsoftware.org/isdl.php). Pass `-SkipInstaller` to leave them out. The executables are not bit-for-bit reproducible, so compare behavior and the reported version rather than checksums.
 
 ## Acceptance checks
 

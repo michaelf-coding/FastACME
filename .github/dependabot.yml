@@ -31,7 +31,9 @@ updates:
           - "FluentFTP"
           - "FluentFTP.*"
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/sign"
     schedule:
       interval: "weekly"
     cooldown:

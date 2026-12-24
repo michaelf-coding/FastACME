@@ -42,6 +42,22 @@ function Compress-Folder {
 	[IO.Compression.ZipFile]::CreateFromDirectory($Dir, $Target)
 }
 
+# The files of a client archive, without the notices.
+function Copy-ClientFiles {
+	param($Config, $Platform, $Target)
+	$sourceDir = Join-Path $Publish "$Config/$Platform"
+	$binary = "wacs.exe"
+	$settings = "settings.json"
+	if ($Platform -like "linux*") {
+		$binary = "wacs"
+		$settings = "settings.linux.json"
+	}
+	Copy-Item (Join-Path $sourceDir $binary) $Target
+	Copy-Item (Join-Path $sourceDir $settings) (Join-Path $Target "settings_default.json")
+	Copy-Item (Join-Path $Root "dist/*") $Target -Recurse
+	Set-Content -Path (Join-Path $Target "version.txt") -Value "FastACME v$Version ($Platform, $Config, $Commit)"
+}
+
 function New-Archive {
 	param($Dir, $Files, $Target)
 	Reset-Folder $Temp
@@ -90,3 +106,6 @@ $Commit = (git -C $Root rev-parse HEAD)
 $Temp = Join-Path $Root "out/temp"
 $Publish = Join-Path $Root "out/publish"
 $Out = Join-Path $Root "out/release"
+$InstallerWork = Join-Path $Root "out/installer"
+$UninstallerDir = Join-Path $InstallerWork "uninstaller"
+$InstallerPlatforms = @("win-x64", "win-arm64")
