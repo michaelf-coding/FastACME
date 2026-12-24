@@ -47,6 +47,24 @@ namespace PKISharp.WACS.Services
             }
         }
 
+        /// <summary>
+        /// Call before writing a file that the program can do without. An existing
+        /// file in the configuration or cache folder that fails the check is deleted,
+        /// because on Windows the content of a replaced file changes, but not its
+        /// permissions. The new file gets the permissions of its folder.
+        /// </summary>
+        public static void PrepareWrite(FileInfo file, ISettings settings, ILogService log)
+        {
+            file.Refresh();
+            if (!file.Exists || settings.Security.FolderTrust == FolderTrustMode.Warn ||
+                FoldersBelowRoot(file, settings) == null || PathTrust.IsTrusted(file))
+            {
+                return;
+            }
+            file.Delete();
+            log.Warning("Deleted {file} to create it again: it fails the ownership and permission check. See {link}.", file.FullName, Troubleshooting);
+        }
+
         private const string Troubleshooting = Configuration.Settings.FolderHelpers.Troubleshooting;
 
         private static bool Accepted(FileInfo file, ISettings settings, ILogService log)
@@ -69,6 +87,16 @@ namespace PKISharp.WACS.Services
             {
                 return false;
             }
+            var folders = FoldersBelowRoot(file, settings) ?? [file.Directory];
+            return folders.All(folder => PathTrust.IsTrusted(folder));
+        }
+
+        /// <summary>
+        /// Folders between the file and the configuration or cache folder
+        /// </summary>
+        /// <returns>Null for a file in another location</returns>
+        private static List<DirectoryInfo>? FoldersBelowRoot(FileInfo file, ISettings settings)
+        {
             var roots = new[] { settings.Client.ConfigurationPath, settings.Client.ConfigRoot, settings.Cache.CachePath }
                 .Where(root => !string.IsNullOrWhiteSpace(root))
                 .Select(root => Normalize(Path.GetFullPath(root)))
@@ -78,11 +106,11 @@ namespace PKISharp.WACS.Services
             {
                 if (roots.Contains(Normalize(folder.FullName)))
                 {
-                    return folders.All(x => PathTrust.IsTrusted(x));
+                    return folders;
                 }
                 folders.Add(folder);
             }
-            return PathTrust.IsTrusted(file.Directory);
+            return null;
         }
 
         private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(path);

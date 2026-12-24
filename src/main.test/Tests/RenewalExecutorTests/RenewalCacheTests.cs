@@ -813,6 +813,24 @@ public sealed class RenewalCacheTests
         Assert.Contains(message => message.StartsWith("Skipped {file}", StringComparison.Ordinal), _log.ErrorMessages);
     }
 
+    [TestMethod]
+    public async Task CachedFileThatFailsTheOwnershipCheckIsCreatedAgain()
+    {
+        await _cache.StoreCsr(Order(), "request");
+        await _cache.StorePfx(Order(), Certificate(Host, -1, 90));
+        var files = _root.GetFiles();
+        Assert.HasCount(2, files);
+        foreach (var file in files) { RenewalPersistenceTests.AllowWriteByOthers(file.FullName); }
+
+        await _cache.StoreCsr(Order(), "updated");
+        var updated = await _cache.StorePfx(Order(), Certificate(Host, -1, 90));
+        Assert.HasCount(2, _log.WarningMessages.Where(message => message.StartsWith("Deleted {file}", StringComparison.Ordinal)));
+        CollectionAssert.AreEquivalent(files.Select(f => f.Name).ToArray(), _root.GetFiles().Select(f => f.Name).ToArray());
+        foreach (var file in files) { Assert.IsTrue(FileTrust.Accept(file, _settings, _log)); }
+        Assert.AreEqual("updated", File.ReadAllText(CacheService.CsrPath(_settings, Order())));
+        Assert.AreEqual(updated.Thumbprint, _cache.CachedInfo(Order())?.Thumbprint);
+    }
+
     private IContainer IssuerScope()
     {
         var builder = new ContainerBuilder();
