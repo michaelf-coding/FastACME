@@ -1,7 +1,6 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using ACMESharp.Protocol;
 using ACMESharp.Protocol.Resources;
-using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Pkcs;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Context;
@@ -131,11 +130,11 @@ namespace PKISharp.WACS.Clients.Acme
             {
                 var key = psFactory.Parse(File.ReadAllText(order.KeyPath!));
                 if (key.Error || key.Value == null) { return false; }
-                var pair = PemService.ParsePem<AsymmetricCipherKeyPair>(key.Value);
+                var pair = PemService.ParseKeyPair(key.Value);
                 var request = new FileInfo(CacheService.CsrPath(settings, order));
                 if (request.Exists && !FileTrust.Accept(request, settings, log)) { return false; }
                 var csr = PemService.ParsePem<Pkcs10CertificationRequest>(File.ReadAllText(request.FullName));
-                return pair != null && csr != null && pair.Public.Equals(csr.GetPublicKey());
+                return pair != null && csr != null && PemService.PublicKeyEquals(pair.Public, csr.GetPublicKey());
             }
             catch (Exception ex)
             {

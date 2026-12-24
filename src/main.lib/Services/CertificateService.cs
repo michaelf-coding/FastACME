@@ -132,6 +132,12 @@ namespace PKISharp.WACS.Services
          
             if (certInfo.Links != null)
             {
+                // Smaller version of a Merkle Tree Certificate, only usable by servers that
+                // can choose between the two for each connection. Never a replacement.
+                if (certInfo.Links["acme-optional-alternate"].Any())
+                {
+                    log.Debug("The server also offers a landmark-relative certificate, which is not downloaded");
+                }
                 var alts = certInfo.Links["alternate"].ToList();
                 foreach (var alt in alts)
                 {

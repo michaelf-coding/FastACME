@@ -63,6 +63,7 @@ namespace PKISharp.WACS.Services
                 // CSR plugins
                 new(typeof(Plugins.CsrPlugins.Ec)), new(typeof(Plugins.CsrPlugins.EcArguments)),
                 new(typeof(Plugins.CsrPlugins.Rsa)), new(typeof(Plugins.CsrPlugins.RsaArguments)),
+                new(typeof(Plugins.CsrPlugins.MlDsa)), new(typeof(Plugins.CsrPlugins.MlDsaArguments)),
 
                 // Store plugins
                 new(typeof(Plugins.StorePlugins.CertificateStore)), new(typeof(Plugins.StorePlugins.CertificateStoreArguments)),

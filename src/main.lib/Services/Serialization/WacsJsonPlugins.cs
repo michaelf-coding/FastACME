@@ -30,6 +30,7 @@ namespace PKISharp.WACS.Services.Serialization
     [JsonSerializable(typeof(Order.SiteOptions))]
     [JsonSerializable(typeof(Csr.EcOptions))]
     [JsonSerializable(typeof(Csr.RsaOptions))]
+    [JsonSerializable(typeof(Csr.MlDsaOptions))]
     [JsonSerializable(typeof(Store.CentralSslOptions))]
     [JsonSerializable(typeof(Store.CertificateStoreOptions))]
     [JsonSerializable(typeof(Store.PemFilesOptions))]
