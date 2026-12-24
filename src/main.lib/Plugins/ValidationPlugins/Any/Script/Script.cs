@@ -101,7 +101,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
                 {
                     args = options.CreateScriptArguments;
                 }
-                var escapeToken = script.EndsWith(".ps1");
+                var escapeToken = script.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
                 var result = await RunScript(script, identifier, domain, value, args, escapeToken);
                 return result.Success;
             }
@@ -131,7 +131,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Any
                 {
                     args = options.DeleteScriptArguments;
                 }
-                var escapeToken = script.EndsWith(".ps1");
+                var escapeToken = script.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
                 var result = await RunScript(script, identifier, domain, value, args, escapeToken);
                 if (!result.Success)
                 {

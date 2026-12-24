@@ -9,6 +9,7 @@ using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.UnitTests.Mock.Services;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -138,6 +139,52 @@ namespace PKISharp.WACS.UnitTests.Tests.AcmeClientTests
             }
             Assert.AreEqual(!expired, cache.CertificateStored);
             Assert.AreEqual(0, handler.RemainingResponses);
+        }
+
+        [TestMethod]
+        public void KeepsEveryCertificateOfAChainWithEqualNames()
+        {
+            var now = DateTimeOffset.UtcNow;
+            using var rootKey = ECDsa.Create();
+            using var upperKey = ECDsa.Create();
+            using var lowerKey = ECDsa.Create();
+            using var leafKey = ECDsa.Create();
+            static CertificateRequest Request(string name, ECDsa key, bool authority)
+            {
+                var request = new CertificateRequest(name, key, HashAlgorithmName.SHA256);
+                request.CertificateExtensions.Add(new X509BasicConstraintsExtension(authority, false, 0, true));
+                return request;
+            }
+            using var root = Request("CN=Example Root", rootKey, true).CreateSelfSigned(now.AddDays(-1), now.AddDays(9));
+            using var upper = Request("CN=Example CA, O=Upper", upperKey, true).
+                Create(root, now.AddDays(-1), now.AddDays(8), [1]).CopyWithPrivateKey(upperKey);
+            using var lower = Request("CN=Example CA, O=Lower", lowerKey, true).
+                Create(upper, now.AddDays(-1), now.AddDays(7), [2]).CopyWithPrivateKey(lowerKey);
+            var names = new SubjectAlternativeNameBuilder();
+            names.AddDnsName("example.test");
+            var leafRequest = Request("CN=example.test", leafKey, false);
+            leafRequest.CertificateExtensions.Add(names.Build());
+            using var leaf = leafRequest.Create(lower, now.AddDays(-1), now.AddDays(6), [3]);
+            var chain = string.Join("\n", new[] { leaf, lower, upper }.Select(x => x.ExportCertificatePem()));
+
+            using var http = new HttpClient();
+            var log = new LogService();
+            var settings = new MockSettingsService();
+            var service = new Services.CertificateService(log, settings, CreateClient(http), new InputService([]),
+                new RecordingCacheService(), new Services.CertificatePicker(log, settings));
+            var key = Services.PemService.ParsePem<Org.BouncyCastle.Crypto.AsymmetricCipherKeyPair>(leafKey.ExportECPrivateKeyPem())!.Private;
+
+            // The friendly name can be equal to the name of an issuer as well
+            foreach (var friendlyName in new[] { "example.test", "Example CA" })
+            {
+                var info = new CertificateInfo(service.ParseData(Encoding.UTF8.GetBytes(chain), friendlyName, key));
+                Assert.AreEqual(leaf.Thumbprint, info.Thumbprint);
+                Assert.AreEqual(friendlyName, info.FriendlyName);
+                Assert.IsNotNull(info.PrivateKey);
+                CollectionAssert.AreEqual(
+                    new[] { lower.RawData, upper.RawData }.Select(Convert.ToHexString).ToArray(),
+                    info.Intermediates.Select(x => Convert.ToHexString(x.GetEncoded())).ToArray());
+            }
         }
 
         private static AcmeClient CreateClient(HttpClient http)

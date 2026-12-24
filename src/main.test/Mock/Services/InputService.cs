@@ -11,6 +11,10 @@ namespace PKISharp.WACS.UnitTests.Mock.Services
         private readonly Queue<string> _inputs = new(inputs);
         private string GetNextInput() => _inputs.Dequeue();
 
+        // Enter without any input picks the default choice, as in the console
+        private static bool IsChosen(Choice choice, string input) =>
+            input == "" ? choice.Default : string.Equals(choice.Command, input, StringComparison.InvariantCultureIgnoreCase);
+
         public Task<TResult?> ChooseOptional<TSource, TResult>(
             string what,
             IEnumerable<TSource> options,
@@ -42,7 +46,7 @@ namespace PKISharp.WACS.UnitTests.Mock.Services
             var input = GetNextInput();
             var choices = options.Select(creator).ToList();
             NumberChoices(choices.OfType<Choice>().ToList());
-            return Task.FromResult(choices.First(c => string.Equals(c.Command, input, StringComparison.InvariantCultureIgnoreCase)).Item);
+            return Task.FromResult(choices.First(c => IsChosen(c, input)).Item);
         }
 
         public string FormatDate(DateTime date) => "";

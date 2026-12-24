@@ -180,6 +180,62 @@ public sealed class RenewalPersistenceTests
     }
 
     [TestMethod]
+    [DataRow("short", "short")]
+    [DataRow(null, null)]
+    public async Task ProfileOfTheRenewalIsTheDefaultChoice(string? own, string? expected)
+    {
+        var path = Seed("site");
+        var record = Record("site");
+        record.Settings = new Settings { Acme = new AcmeSettings { CertificateProfile = own } };
+        File.WriteAllText(path, JsonSerializer.Serialize(record, _scope.Resolve<WacsJson>().Renewal));
+        var settings = _scope.Resolve<ISettings>().Merge(
+            new Settings { Acme = new AcmeSettings { CertificateProfile = "default" } }, null);
+        using var directory = new ProfileDirectory();
+        using var scope = _scope.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterInstance(settings).As<ISettings>();
+            builder.RegisterInstance(new ProfileProxy(directory)).As<IProxyService>();
+            builder.RegisterInstance(new Mock.Services.InputService([""])).As<IInputService>();
+            builder.RegisterType<AcmeClientManager>().SingleInstance();
+            builder.RegisterType<RenewalCreator>();
+        });
+        await scope.Resolve<RenewalCreator>().SetupRenewal(
+            RunLevel.Interactive | RunLevel.Advanced | RunLevel.NoTaskScheduler, Steps.Profile,
+            (await Store.List()).Single(), TimeSpan.Zero);
+        Assert.AreEqual(expected, Executor.Calls.Single().Settings?.Acme?.CertificateProfile);
+    }
+
+    [TestMethod]
+    [DataRow("own", new[] { "", "other", "own" }, true)]
+    [DataRow(null, new[] { "other", "" }, true)]
+    [DataRow(null, new[] { "other" }, true)]
+    [DataRow("own", new[] { "other" }, true)]
+    [DataRow("own", new[] { "own" }, false)]
+    [DataRow(null, new[] { "" }, false)]
+    [DataRow(null, new string[0], false)]
+    public async Task AccountOfTheRenewalIsTheDefaultChoice(string? own, string[] accounts, bool asks)
+    {
+        foreach (var account in accounts)
+        {
+            File.WriteAllText(Path.Combine(_directory, (account == "" ? "" : account + ".") + "Registration_v2"), "{}");
+        }
+        var path = Seed("site");
+        var record = Record("site");
+        record.Account = own;
+        File.WriteAllText(path, JsonSerializer.Serialize(record, _scope.Resolve<WacsJson>().Renewal));
+        using var scope = _scope.BeginLifetimeScope(builder =>
+        {
+            // The queue is empty when the user should not be asked
+            builder.RegisterInstance(new Mock.Services.InputService(asks ? [""] : [])).As<IInputService>();
+            builder.RegisterType<RenewalCreator>();
+        });
+        await scope.Resolve<RenewalCreator>().SetupRenewal(
+            RunLevel.Interactive | RunLevel.Advanced | RunLevel.NoTaskScheduler, Steps.Account,
+            (await Store.List()).Single(), TimeSpan.Zero);
+        Assert.AreEqual(own ?? "", Executor.Calls.Single().Account ?? "");
+    }
+
+    [TestMethod]
     public async Task WaitingEditPreservesManagedHistoryAndLatestConfiguration()
     {
         var path = Seed("site", "nested");

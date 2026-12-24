@@ -36,11 +36,15 @@ namespace PKISharp.WACS
                     var meta = arg.Key;
                     if (!args.ContainsKey(meta.ArgumentName))
                     {
-                        var value = arg.Value;
+                        var value = arg.Value is ProtectedString { Value: null } ? null : arg.Value;
                         if (value != null)
                         {
                             var add = true;
-                            if (value is ProtectedString protectedString)
+                            if (value is ProtectedString { Value: "" })
+                            {
+                                value = "\"\"";
+                            }
+                            else if (value is ProtectedString protectedString)
                             {
                                 value = protectedString.Value?.StartsWith(SecretServiceManager.VaultPrefix) ?? false ? protectedString.Value : (object)"*******";
                             }
@@ -131,7 +135,7 @@ namespace PKISharp.WACS
             {
                 args.Add("account", renewal.Account);
             }
-            return "wacs.exe " + string.Join(" ", args.Select(a => $"--{a.Key.ToLowerInvariant()} {a.Value}".Trim()));
+            return (OperatingSystem.IsWindows() ? "wacs.exe " : "wacs ") + string.Join(" ", args.Select(a => $"--{a.Key.ToLowerInvariant()} {a.Value}".Trim()));
         }
 
         /// <summary>

@@ -28,7 +28,7 @@ namespace PKISharp.WACS.Plugins.TargetPlugins
             "for the source. By default this will be the first binding that is enumerated.")]
         public string? CommonName { get; set; }
 
-        [CommandLine(Description = "Exclude host names from the certificate. This may be a comma-separated list.")]
+        [CommandLine(Description = "Exclude host names from the certificate. This may be a comma-separated list. Has no effect in combination with `--host`.")]
         public string? ExcludeBindings { get; set; }
 
         [CommandLine(Default = "http", Name = "host-type", Description = "Specify which types of bindings to consider. May be set to `http`, `ftp` or both (comma separated)")]

@@ -306,10 +306,13 @@ namespace PKISharp.WACS.Services
                 {
                     if (info.Key != ConsoleKey.Backspace)
                     {
-                        Write("*");
-                        password.Append(info.KeyChar);
+                        if (IsPasswordCharacter(info))
+                        {
+                            Write("*");
+                            password.Append(info.KeyChar);
+                        }
                     }
-                    else if (info.Key == ConsoleKey.Backspace)
+                    else
                     {
                         if (password.Length > 0)
                         {
@@ -348,6 +351,14 @@ namespace PKISharp.WACS.Services
                 return Task.FromResult<string?>(ret);
             }
         }
+
+        /// <summary>
+        /// Arrow keys, function keys and the like are reported
+        /// as a key press as well, but do not type anything
+        /// </summary>
+        /// <param name="info"></param>
+        /// <returns></returns>
+        internal static bool IsPasswordCharacter(ConsoleKeyInfo info) => !char.IsControl(info.KeyChar);
 
         /// <summary>
         /// Version of the picker where null may be returned

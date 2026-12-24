@@ -26,7 +26,7 @@ namespace PKISharp.WACS.Services
         Task<IEnumerable<Renewal>> FindByArguments(string? id, string? friendlyName);
         Task EnsureCanSave(Renewal renewal);
         Task Save(Renewal renewal, RenewResult result);
-        Task Cancel(Renewal renewal);
+        Task<bool> Cancel(Renewal renewal);
         Task Clear();
         Task Import(Renewal renewal);
         Task Encrypt();
