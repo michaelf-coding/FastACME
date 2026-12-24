@@ -3,6 +3,7 @@ using PKISharp.WACS.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -155,6 +156,11 @@ namespace PKISharp.WACS.Clients
             catch (FormatException ex)
             {
                 logService.Error("Unable to process the script parameters: {message}", ex.Message);
+                return new ScriptResult() { Success = false };
+            }
+            catch (InvalidOperationException ex)
+            {
+                logService.Error("Unable to start the script: {message}", ex.Message);
                 return new ScriptResult() { Success = false };
             }
             SetEnvironment(psi, replacements);
@@ -345,8 +351,7 @@ namespace PKISharp.WACS.Clients
                         $"& {ScriptParameters.PowerShellLiteral(actualScript)} {ScriptParameters.PowerShellArguments(template, tokens)}\n" +
                         "exit $LASTEXITCODE\n" +
                         "}";
-                    ret.FileName = settings.Script.PowershellExecutablePath ??
-                        (OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh");
+                    ret.FileName = FindPowerShell(settings.Script.PowershellExecutablePath);
                     ret.ArgumentList.Add("-NonInteractive");
                     ret.ArgumentList.Add("-ExecutionPolicy");
                     ret.ArgumentList.Add("Bypass");
@@ -363,7 +368,7 @@ namespace PKISharp.WACS.Clients
                     ret.ArgumentList.Add(command);
                     break;
                 case ScriptKind.Shell:
-                    ret.FileName = "sh";
+                    ret.FileName = "/bin/sh";
                     ret.ArgumentList.Add(actualScript);
                     foreach (var argument in ScriptParameters.SplitArguments(template, tokens))
                     {
@@ -383,6 +388,48 @@ namespace PKISharp.WACS.Clients
                     break;
             }
             return ret;
+        }
+
+        /// <summary>
+        /// Full path of the PowerShell executable. A name without a folder is
+        /// looked up in the system folder or in the PATH, never in the current
+        /// folder or the program folder.
+        /// </summary>
+        /// <param name="setting">Value of Script.PowershellExecutablePath</param>
+        /// <exception cref="InvalidOperationException">PowerShell was not found</exception>
+        internal static string FindPowerShell(string? setting)
+        {
+            var name = string.IsNullOrWhiteSpace(setting)
+                ? (OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh")
+                : setting.Trim();
+            if (Path.IsPathFullyQualified(name))
+            {
+                return name;
+            }
+            if (name != Path.GetFileName(name))
+            {
+                throw new InvalidOperationException(
+                    $"Script.PowershellExecutablePath has to be a full path or a file name without a folder, not {name}");
+            }
+            if (OperatingSystem.IsWindows())
+            {
+                if (!Path.HasExtension(name))
+                {
+                    name += ".exe";
+                }
+                if (string.Equals(name, "powershell.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", name);
+                }
+            }
+            return (Environment.GetEnvironmentVariable("PATH") ?? "").
+                Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).
+                Select(folder => folder.Trim('"')).
+                Where(Path.IsPathFullyQualified).
+                Select(folder => Path.Combine(folder, name)).
+                FirstOrDefault(File.Exists) ??
+                throw new InvalidOperationException(
+                    $"Unable to find {name}, set Script.PowershellExecutablePath to its full path");
         }
 
         [GeneratedRegex("{.+?}")]
