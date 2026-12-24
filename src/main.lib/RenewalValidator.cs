@@ -480,7 +480,7 @@ namespace PKISharp.WACS
                     // responsibility to also call CleanUp later, which is signalled by
                     // the AcmeChallenge propery being not null
                     var client = context.Scope.Resolve<AcmeClient>();
-                    context.ChallengeDetails = client.DecodeChallengeValidation(context.AuthorizationContext.Authorization, challenge);
+                    context.ChallengeDetails = await client.DecodeChallengeValidation(context.AuthorizationContext, challenge);
                     context.Challenge = challenge;
                     var ret = await context.ValidationPlugin.PrepareChallenge(context);
                     if (!ret)
@@ -619,7 +619,10 @@ namespace PKISharp.WACS
             {
                 log.Debug("[{identifier}] Submitting challenge answer", validationContext.Label);
                 var client = validationContext.Scope.Resolve<AcmeClient>();
-                var updatedChallenge = await client.AnswerChallenge(validationContext.AuthorizationContext, validationContext.Challenge);
+                var updatedChallenge = await client.AnswerChallenge(
+                    validationContext.AuthorizationContext,
+                    validationContext.Challenge,
+                    (validationContext.ChallengeDetails as DnsPersistChallenge)?.Response());
                 validationContext.Challenge = updatedChallenge;
                 if (updatedChallenge.Status != AcmeClient.ChallengeValid)
                 {

@@ -20,6 +20,7 @@ namespace PKISharp.WACS.Clients.Acme
     [JsonSerializable(typeof(AccountSigner))]
     [JsonSerializable(typeof(AccountDetails))]
     [JsonSerializable(typeof(ServiceDirectory))]
+    [JsonSerializable(typeof(AcmeChallenge))]
     [JsonSerializable(typeof(AcmeOrderDetails))]
     internal partial class AcmeClientJson : JsonSerializerContext
     {

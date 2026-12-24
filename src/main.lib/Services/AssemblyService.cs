@@ -50,6 +50,7 @@ namespace PKISharp.WACS.Services
                 new(typeof(Plugins.ValidationPlugins.Any.Manual)),
                 new(typeof(Plugins.ValidationPlugins.Any.Script)), new(typeof(Plugins.ValidationPlugins.Any.ScriptArguments)),
                 new(typeof(Plugins.ValidationPlugins.Any.Null)),
+                new(typeof(Plugins.ValidationPlugins.Dns.DnsPersist)),
                 new(typeof(Plugins.ValidationPlugins.Http.FileSystem)), new(typeof(Plugins.ValidationPlugins.Http.FileSystemArguments)),
                 new(typeof(Plugins.ValidationPlugins.Http.SelfHosting)), new(typeof(Plugins.ValidationPlugins.Http.SelfHostingArguments)),
                 new(typeof(Plugins.ValidationPlugins.Tls.SelfHosting)), new(typeof(Plugins.ValidationPlugins.Tls.SelfHostingArguments)),

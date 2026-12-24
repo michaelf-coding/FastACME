@@ -130,6 +130,12 @@ namespace PKISharp.WACS.Clients.DNS
         }
 
         /// <summary>
+        /// Look up the alias of a name again the next time it is needed,
+        /// because the user may have changed it in the meantime.
+        /// </summary>
+        internal void ForgetAlias(string domainName) => _cnames.TryRemove(domainName, out _);
+
+        /// <summary>
         /// Ask the name servers in turn until one of them gives a usable
         /// answer. A single unreachable or misconfigured server should not
         /// fail validation while another one can answer authoritatively.
