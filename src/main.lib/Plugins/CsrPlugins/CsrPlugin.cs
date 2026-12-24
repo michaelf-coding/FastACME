@@ -22,7 +22,7 @@ using X509Extension = Org.BouncyCastle.Asn1.X509.X509Extension;
 namespace PKISharp.WACS.Plugins.CsrPlugins
 {
     /// <summary>
-    /// Common implementation between RSA and EC certificates
+    /// Common implementation between RSA, EC and ML-DSA certificates
     /// </summary>
     public abstract class CsrPlugin<TOptions>(ILogService log, ISettings settings, ProtectedStringFactory psFactory, TOptions options) : 
         ICsrPlugin
@@ -53,7 +53,7 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
             CsrPlugin<TOptions>.ProcessSan(identifiers, extensions);
 
             var csr = new Pkcs10CertificationRequest(
-                new Asn1SignatureFactory(GetSignatureAlgorithm(), keys.Private),
+                new Asn1SignatureFactory(GetSignatureAlgorithm(keys.Private), keys.Private),
                 dn,
                 keys.Public,
                 new DerSet(new AttributePkcs(
@@ -121,6 +121,13 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
         async Task<AsymmetricCipherKeyPair?> ICsrPlugin.GetKeys() => await GetKeys();
 
         /// <summary>
+        /// Signature algorithm for a specific key
+        /// </summary>
+        /// <param name="privateKey"></param>
+        /// <returns></returns>
+        protected virtual string GetSignatureAlgorithm(AsymmetricKeyParameter privateKey) => GetSignatureAlgorithm();
+
+        /// <summary>
         /// Get public and private keys
         /// </summary>
         /// <returns></returns>
@@ -137,11 +144,7 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
                 {
                     try
                     {
-                        _keyPair = PemService.ParsePem<AsymmetricCipherKeyPair>(_cacheData);
-                        if (_keyPair == null)
-                        {
-                            throw new InvalidDataException("key");
-                        }
+                        _keyPair = PemService.ParseKeyPair(_cacheData) ?? throw new InvalidDataException("key");
                     }
                     catch
                     {

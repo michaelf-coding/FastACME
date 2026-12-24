@@ -671,6 +671,13 @@ Default: SHA512withECDSA
 Note that not all certificate providers support all types of signatures.
 
 Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
+      <string id="Csr_MlDsa">MlDsa</string>
+      <string id="Csr_MlDsa_ParameterSet">Csr.MlDsa.ParameterSet</string>
+      <string id="Csr_MlDsa_ParameterSet_Help">The parameter set to use for ML-DSA keys. This should be one supported by your ACME provider: ML-DSA-44, ML-DSA-65 or ML-DSA-87.
+
+Default: ML-DSA-44
+
+Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
       <string id="Store">Store</string>
       <string id="Store_DefaultStore">Store.DefaultStore</string>
       <string id="Store_DefaultStore_Help">Default store plugin(s)
@@ -1144,6 +1151,11 @@ Enabled applies this value to all computers in scope, before settings.json and t
       <presentation id="Csr_Ec_SignatureAlgorithm">
         <textBox refId="SignatureAlgorithm">
           <label>SignatureAlgorithm</label>
+        </textBox>
+      </presentation>
+      <presentation id="Csr_MlDsa_ParameterSet">
+        <textBox refId="ParameterSet">
+          <label>ParameterSet</label>
         </textBox>
       </presentation>
       <presentation id="Store_DefaultStore">

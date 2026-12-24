@@ -146,6 +146,7 @@ On Linux with systemd, the reporter hands signed requests to a [separate action 
 - [Your first certificate](docs/first-certificate.md) follows one order from the menu to the scheduled renewal. [Unattended use](docs/unattended.md) covers the same order from the command line.
 - [Persistent DNS validation](docs/persistent-dns.md) covers the permanent TXT record for `dns-persist-01`.
 - [DNS-01 operations](DNS-01.md) and [renewals](docs/renewals.md) cover configuration, migration and rollback.
+- [Merkle Tree Certificates and ML-DSA keys](docs/merkle-tree-certificates.md) covers post-quantum certificates in staging and their limits.
 - [Updates](docs/updates.md) cover the daily check, one-step updates and going back to the previous version.
 - [Group Policy](docs/group-policy.md) manages the settings of all machines in a Windows domain.
 - [Azure Key Vault](docs/azure-key-vault.md) stores certificates, private keys and secrets.

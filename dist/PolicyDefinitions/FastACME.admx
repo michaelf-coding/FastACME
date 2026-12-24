@@ -98,6 +98,9 @@
     <category name="Csr_Ec" displayName="$(string.Csr_Ec)">
       <parentCategory ref="Csr" />
     </category>
+    <category name="Csr_MlDsa" displayName="$(string.Csr_MlDsa)">
+      <parentCategory ref="Csr" />
+    </category>
     <category name="Store" displayName="$(string.Store)">
       <parentCategory ref="FastACME" />
     </category>
@@ -880,6 +883,13 @@
       <supportedOn ref="SUPPORTED_FastACME" />
       <elements>
         <text id="SignatureAlgorithm" valueName="SignatureAlgorithm" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Csr_MlDsa_ParameterSet" class="Machine" displayName="$(string.Csr_MlDsa_ParameterSet)" explainText="$(string.Csr_MlDsa_ParameterSet_Help)" key="SOFTWARE\Policies\FastACME\Csr\MlDsa" presentation="$(presentation.Csr_MlDsa_ParameterSet)">
+      <parentCategory ref="Csr_MlDsa" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ParameterSet" valueName="ParameterSet" required="false" maxLength="8192" />
       </elements>
     </policy>
     <policy name="Store_DefaultStore" class="Machine" displayName="$(string.Store_DefaultStore)" explainText="$(string.Store_DefaultStore_Help)" key="SOFTWARE\Policies\FastACME\Store" presentation="$(presentation.Store_DefaultStore)">

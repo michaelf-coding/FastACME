@@ -108,6 +108,10 @@ namespace PKISharp.WACS.Clients.Acme
             if (_client.Directory.RenewalInfo != null && parameters.Replaces != null)
             {
                 replaces = CertificateId(parameters.Replaces);
+                if (replaces == null)
+                {
+                    _log.Debug("Certificate {thumbprint} has no authority key identifier, order will not refer to it", parameters.Replaces.Thumbprint);
+                }
             }
             return await _client.Retry(() => _client.CreateOrderAsync(acmeIdentifiers, replaces, notAfter: parameters.NotAfter, profile: parameters.Profile), _log);
         }
@@ -370,19 +374,32 @@ namespace PKISharp.WACS.Clients.Acme
             {
                 return null;
             }
-            return await _client.Retry(() => _client.GetRenewalInfo(CertificateId(certificate)), _log);
+            var certificateId = CertificateId(certificate);
+            if (certificateId == null)
+            {
+                _log.Debug("Certificate {thumbprint} has no authority key identifier, renewal information is not available", certificate.Thumbprint);
+                return null;
+            }
+            return await _client.Retry(() => _client.GetRenewalInfo(certificateId), _log);
         }
 
         /// <summary>
-        /// Certificate identifier for ARI requests
+        /// Certificate identifier for ARI requests (RFC 9773), which requires
+        /// the certificate to have an authority key identifier. That is
+        /// optional for Merkle Tree Certificates.
         /// </summary>
         /// <param name="certificate"></param>
         /// <returns></returns>
-        private static string CertificateId(ICertificateInfo certificate)
+        internal static string? CertificateId(ICertificateInfo certificate)
         {
             var serialBytes = certificate.Leaf.SerialNumber.ToByteArray();
-            var keyAuth = AuthorityKeyIdentifier.GetInstance(certificate.Leaf.GetExtensionValue(X509Extensions.AuthorityKeyIdentifier).GetOctets());
-            var keyAuthBytes = keyAuth.KeyIdentifier.GetOctets();
+            var extension = certificate.Leaf.GetExtensionValue(X509Extensions.AuthorityKeyIdentifier);
+            var keyAuthBytes = extension == null ? null :
+                AuthorityKeyIdentifier.GetInstance(extension.GetOctets()).KeyIdentifier?.GetOctets();
+            if (keyAuthBytes == null)
+            {
+                return null;
+            }
             var serial = Base64Tool.UrlEncode([.. serialBytes]);
             var keyauth = Base64Tool.UrlEncode([.. keyAuthBytes]);
             return $"{keyauth}.{serial}";
