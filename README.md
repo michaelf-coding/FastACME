@@ -22,7 +22,7 @@ Each host can run independently. For a shared view of expiry dates, [report to y
 
 ## Quick start
 
-This guide targets [FastACME 2.9.1](docs/release-notes/2.9.1.md). For an earlier version, use the guide in its release tag. For an existing installation, start with the [upgrade checklist](docs/getting-started.md#upgrade-an-existing-installation).
+This guide targets the release candidate [FastACME 2.10.0-rc.1](docs/release-notes/2.10.0-rc.1.md), which is meant for testing. For production, use [FastACME 2.9.1](https://github.com/michaelf-coding/FastACME/tree/v2.9.1#quick-start) and the guide in its release tag. For an existing installation, start with the [upgrade checklist](docs/getting-started.md#upgrade-an-existing-installation).
 
 1. [Download a self-contained ZIP](https://github.com/michaelf-coding/FastACME/releases) and `SHA256SUMS.txt`. Choose Windows (`win-x64`, `win-x86`, `win-arm64`) or Linux (`linux-x64`, `linux-arm64`). The **pluggable** build loads external plugins. The smaller **trimmed** build includes only built-in plugins.
 2. [Verify each download](docs/release-checks.md#verify-a-download) before extracting it. For releases with per-file attestations, verify the archive and checksum file against the release tag. Always compare the archive's SHA-256 digest with its entry in `SHA256SUMS.txt`. FastACME 2.6.0 provides checksums only.

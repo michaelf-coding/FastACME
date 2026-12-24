@@ -141,7 +141,11 @@ def read_release(root: Path, version: str) -> tuple[str, bool]:
 
 
 def version_key(version: str) -> tuple:
-    return tuple(int(part) if part.isdigit() else part for part in re.split(r"[.\-]", version))
+    """Sorts versions, with a prerelease such as 2.10.0-rc.1 before its release."""
+    release, _, prerelease = version.partition("-")
+    # A number and a word in the same place cannot be compared directly.
+    suffix = tuple((0, int(part), "") if part.isdigit() else (1, 0, part) for part in prerelease.split("."))
+    return tuple(int(part) for part in release.split(".")), not prerelease, suffix
 
 
 # ---------------------------------------------------------------------------
