@@ -517,6 +517,19 @@
    secret: true
 
 -
+ name: ML-DSA
+ pluginid: "7730afff-a938-4cdb-8634-838dcc6e3625"
+ plugintype: "csr"
+ condition: "--csr mldsa"
+ arguments:
+  -
+   name: ocsp-must-staple
+   description: "Enable OCSP Must Staple extension on certificate."
+  -
+   name: reuse-privatekey
+   description: "Reuse the same private key for each renewal."
+
+-
  name: WebDav
  pluginid: "7e191d0e-30d1-47b3-ae2e-442499d33e16"
  plugintype: "validation.http"

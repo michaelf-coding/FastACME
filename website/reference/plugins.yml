@@ -505,6 +505,25 @@
     type: "string"
 
 -
+ name: "ML-DSA"
+ id: 7730afff-a938-4cdb-8634-838dcc6e3625
+ trigger: mldsa
+ description: "Generate an ML-DSA (post-quantum) public/private key pair"
+ type: csr
+ options:
+  OcspMustStaple:
+    type: "boolean"
+
+  ReusePrivateKey:
+    type: "boolean"
+
+  ExternalKey:
+    type: "boolean"
+
+  Plugin:
+    type: "string"
+
+-
  name: "WebDav"
  id: 7e191d0e-30d1-47b3-ae2e-442499d33e16
  trigger: webdav

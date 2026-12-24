@@ -681,6 +681,13 @@ Csr:
       warning:
         "Note that not all certificate providers support all types of signatures."
 
+  MlDsa:
+    ParameterSet:
+      type: "string"
+      default: "ML-DSA-44"
+      description:
+        "The parameter set to use for ML-DSA keys. This should be one supported by your ACME provider: ML-DSA-44, ML-DSA-65 or ML-DSA-87."
+
 Store:
   DefaultStore:
     type: "string"

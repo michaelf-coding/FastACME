@@ -72,6 +72,7 @@ pages = [
     { slug = "unattended", source = "docs/unattended.md", title = "Unattended use" },
     { slug = "notifications", source = "docs/notifications.md", title = "Notifications" },
     { slug = "azure-key-vault", source = "docs/azure-key-vault.md", title = "Azure Key Vault" },
+    { slug = "merkle-tree-certificates", source = "docs/merkle-tree-certificates.md", title = "Merkle Tree Certificates" },
     { slug = "group-policy", source = "docs/group-policy.md", title = "Group Policy" },
     { slug = "updates", source = "docs/updates.md", title = "Updates" },
     { slug = "collector", source = "docs/collector.md", title = "Report to a collector" },
