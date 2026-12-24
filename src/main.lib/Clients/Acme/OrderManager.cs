@@ -1,7 +1,6 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using ACMESharp.Protocol;
 using ACMESharp.Protocol.Resources;
-using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Pkcs;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Context;
@@ -90,9 +89,7 @@ namespace PKISharp.WACS.Clients.Acme
                 var orderDetails = await GetFromCache(cacheKey, client, runLevel);
                 if (orderDetails != null)
                 {
-                    var key = new FileInfo(order.KeyPath);
-                    if (key.Exists && FileTrust.Accept(key, settings, log) &&
-                        (orderDetails.Payload.Status == AcmeClient.OrderReady || MatchesRequest(order)))
+                    if (HasUsableKey(order, orderDetails))
                     {
                         log.Warning("Using cache. To force a new order within {days} days, run with --{switch}. Beware that you might run into rate limits.", 
                             settings.Cache.ReuseDays, 
@@ -106,6 +103,25 @@ namespace PKISharp.WACS.Clients.Acme
             return await CreateOrder(cacheKey, client, orderParameters, order.Target);
         }
 
+        // The CSR of an external key is not known here, so only orders that
+        // still wait for one can be continued.
+        private bool HasUsableKey(Order order, AcmeOrderDetails orderDetails)
+        {
+            // A user-supplied request comes with its own key and is part of the
+            // cache key, so the cached order can only belong to the same request.
+            if (order.Target.UserCsrBytes != null)
+            {
+                return true;
+            }
+            var ready = orderDetails.Payload.Status == AcmeClient.OrderReady;
+            if (order.Renewal.CsrPluginOptions?.ExternalKey == true)
+            {
+                return ready;
+            }
+            var key = new FileInfo(order.KeyPath!);
+            return key.Exists && FileTrust.Accept(key, settings, log) && (ready || MatchesRequest(order));
+        }
+
         // Finalized orders already have a CSR. A key at the expected path
         // might have been replaced since submission, or may be unreadable.
         private bool MatchesRequest(Order order)
@@ -114,11 +130,11 @@ namespace PKISharp.WACS.Clients.Acme
             {
                 var key = psFactory.Parse(File.ReadAllText(order.KeyPath!));
                 if (key.Error || key.Value == null) { return false; }
-                var pair = PemService.ParsePem<AsymmetricCipherKeyPair>(key.Value);
+                var pair = PemService.ParseKeyPair(key.Value);
                 var request = new FileInfo(CacheService.CsrPath(settings, order));
                 if (request.Exists && !FileTrust.Accept(request, settings, log)) { return false; }
                 var csr = PemService.ParsePem<Pkcs10CertificationRequest>(File.ReadAllText(request.FullName));
-                return pair != null && csr != null && pair.Public.Equals(csr.GetPublicKey());
+                return pair != null && csr != null && PemService.PublicKeyEquals(pair.Public, csr.GetPublicKey());
             }
             catch (Exception ex)
             {

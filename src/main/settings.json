@@ -77,6 +77,14 @@
       "Parameters": null,
       "NotifyOnSuccess": false,
       "NotifyOnUpdate": false
+    },
+    "Webhook": {
+      "Url": null,
+      "Headers": [],
+      "Body": null,
+      "AllowInsecureUrl": false,
+      "NotifyOnSuccess": false,
+      "NotifyOnUpdate": false
     }
   },
   "Security": {
@@ -140,6 +148,9 @@
     "Ec": {
       "CurveName": "secp384r1",
       "SignatureAlgorithm": "SHA512withECDSA"
+    },
+    "MlDsa": {
+      "ParameterSet": "ML-DSA-44"
     }
   },
   "Store": {
@@ -178,6 +189,16 @@
     "Script": {
       "Get": null,
       "GetArguments": null
+    },
+    "KeyVault": {
+      "VaultName": null,
+      "AzureEnvironment": null,
+      "UseManagedIdentity": false,
+      "TenantId": null,
+      "ClientId": null,
+      "ClientSecret": null,
+      "Certificate": null,
+      "CertificatePassword": null
     }
   }
 }

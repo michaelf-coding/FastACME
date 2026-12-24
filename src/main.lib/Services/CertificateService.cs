@@ -62,7 +62,7 @@ namespace PKISharp.WACS.Services
                 var csr = await csrPlugin.GenerateCsr(order.Target, order.KeyPath);
                 var keySet = await csrPlugin.GetKeys();
                 order.Target.CsrBytes = csr.GetDerEncoded();
-                order.Target.PrivateKey = keySet.Private;
+                order.Target.PrivateKey = keySet?.Private;
             }
 
             if (order.Target.CsrBytes == null)
@@ -132,6 +132,12 @@ namespace PKISharp.WACS.Services
          
             if (certInfo.Links != null)
             {
+                // Smaller version of a Merkle Tree Certificate, only usable by servers that
+                // can choose between the two for each connection. Never a replacement.
+                if (certInfo.Links["acme-optional-alternate"].Any())
+                {
+                    log.Debug("The server also offers a landmark-relative certificate, which is not downloaded");
+                }
                 var alts = certInfo.Links["alternate"].ToList();
                 foreach (var alt in alts)
                 {

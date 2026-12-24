@@ -138,14 +138,57 @@ public sealed class LifecycleCommandTests
         Assert.IsNotNull(free);
     }
 
+    [TestMethod]
+    public async Task EncryptRequiresLockAndRewritesRefreshedStore()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "Certificates"));
+        var backend = new Snapshot { Writable = true };
+        using var scope = _scope.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterInstance(backend).As<IRenewalStoreBackend>();
+            builder.RegisterType<RenewalStore>().As<IRenewalStore>().SingleInstance();
+            builder.RegisterType<ValidationOptionsService>().AsSelf().As<IValidationOptionsService>().SingleInstance();
+            builder.RegisterType<CacheService>().As<ICacheService>().SingleInstance();
+            builder.RegisterType<RenewalManager>();
+            builder.RegisterType<Host.MainMenu>();
+        });
+        var menu = scope.Resolve<Host.MainMenu>();
+        Assert.AreEqual("old", (await scope.Resolve<IRenewalStore>().List()).Single().LastFriendlyName);
+        Task waiting;
+        using (var held = await RenewalLock.AcquireAsync(_directory, TimeSpan.Zero))
+        {
+            Assert.IsNotNull(held);
+            await menu.Encrypt(RunLevel.Unattended, TimeSpan.Zero);
+            Assert.IsNull(backend.Written);
+            Assert.AreNotEqual(0, ExitCode);
+            _scope.Resolve<ExceptionHandler>().ClearError();
+
+            waiting = menu.Encrypt(RunLevel.Unattended, TimeSpan.FromSeconds(10));
+            Assert.IsFalse(waiting.IsCompleted);
+            backend.Latest = "updated";
+        }
+        await waiting;
+        Assert.AreEqual(0, ExitCode);
+        Assert.AreEqual("updated", backend.Written);
+        using var free = await RenewalLock.AcquireAsync(_directory, TimeSpan.Zero);
+        Assert.IsNotNull(free);
+    }
+
     private sealed class Snapshot : IRenewalStoreBackend
     {
+        public bool Writable { get; set; }
+        public string? Written { get; private set; }
         public string Latest { get; set; } = "old";
         private Renewal? _snapshot;
         public void InvalidateCache() => _snapshot = null;
         public Task<IEnumerable<Renewal>> Read() =>
             Task.FromResult<IEnumerable<Renewal>>([_snapshot ??= new() { Id = "1", LastFriendlyName = Latest }]);
-        public Task Write(IEnumerable<Renewal> renewals) => throw new NotSupportedException();
+        public Task Write(IEnumerable<Renewal> renewals)
+        {
+            if (!Writable) { throw new NotSupportedException(); }
+            Written = renewals.Single().LastFriendlyName;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class Recorder(string directory) : IRenewalRevoker

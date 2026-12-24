@@ -50,6 +50,7 @@ namespace PKISharp.WACS.Services
                 new(typeof(Plugins.ValidationPlugins.Any.Manual)),
                 new(typeof(Plugins.ValidationPlugins.Any.Script)), new(typeof(Plugins.ValidationPlugins.Any.ScriptArguments)),
                 new(typeof(Plugins.ValidationPlugins.Any.Null)),
+                new(typeof(Plugins.ValidationPlugins.Dns.DnsPersist)),
                 new(typeof(Plugins.ValidationPlugins.Http.FileSystem)), new(typeof(Plugins.ValidationPlugins.Http.FileSystemArguments)),
                 new(typeof(Plugins.ValidationPlugins.Http.SelfHosting)), new(typeof(Plugins.ValidationPlugins.Http.SelfHostingArguments)),
                 new(typeof(Plugins.ValidationPlugins.Tls.SelfHosting)), new(typeof(Plugins.ValidationPlugins.Tls.SelfHostingArguments)),
@@ -62,6 +63,7 @@ namespace PKISharp.WACS.Services
                 // CSR plugins
                 new(typeof(Plugins.CsrPlugins.Ec)), new(typeof(Plugins.CsrPlugins.EcArguments)),
                 new(typeof(Plugins.CsrPlugins.Rsa)), new(typeof(Plugins.CsrPlugins.RsaArguments)),
+                new(typeof(Plugins.CsrPlugins.MlDsa)), new(typeof(Plugins.CsrPlugins.MlDsaArguments)),
 
                 // Store plugins
                 new(typeof(Plugins.StorePlugins.CertificateStore)), new(typeof(Plugins.StorePlugins.CertificateStoreArguments)),
@@ -81,7 +83,8 @@ namespace PKISharp.WACS.Services
 
                 // Notification targets
                 new(typeof(Plugins.NotificationPlugins.NotificationTargetEmail)),
-                new(typeof(Plugins.NotificationPlugins.NotificationTargetScript))
+                new(typeof(Plugins.NotificationPlugins.NotificationTargetScript)),
+                new(typeof(Plugins.NotificationPlugins.NotificationTargetWebhook))
             ];
         }
 

@@ -150,11 +150,39 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
         [DataRow("{vault://mock/key1}", "{vault://mock/key1}", true)]
         [DataRow("--secret={vault://mock/key2}&bla=1", "--secret=secret2&bla=1")]
         [DataRow("{vault://mock/key3}", "{vault://mock/key3}")]
+        [DataRow("{vault://mock/MixedCase}", "secret3")]
+        [DataRow("{VAULT://Mock/MixedCase}", "secret3")]
+        [DataRow("{vault://mock/mixedcase}", "{vault://mock/mixedcase}")]
         public void TestReplace(string original, string expected, bool censor = false)
         {
             var mock = MockContainer.TestScope();
+            _ = mock.Resolve<ISecretService>().PutSecret("MixedCase", "secret3");
             var replaced = ScriptClient.ReplaceTokens(original, new Dictionary<string, string?> { { "aaa", "bbb" }, { "a", "bla\\bla\\bla" } }, mock.Resolve<SecretServiceManager>(), censor).Result;
             Assert.AreEqual(expected, replaced);
+        }
+
+        [TestMethod]
+        [DataRow("vault://mock/MixedCase", true)]
+        [DataRow("vault://mock/missing", false)]
+        [DataRow("vault://unknown/key1", false)]
+        [DataRow("vault://mock/key1/extra", false)]
+        public async Task ScriptRequiresValuesForVaultReferences(string reference, bool available)
+        {
+            var mock = MockContainer.TestScope();
+            await mock.Resolve<ISecretService>().PutSecret("MixedCase", "secret3");
+            var client = new ScriptClient(log, new MockSettingsService());
+            var windows = OperatingSystem.IsWindows();
+            var executable = windows ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/echo";
+            var arguments = (windows ? "/d /c echo " : "") + $"{{{reference}}}";
+
+            var result = await client.RunScript(executable, arguments, [], secretServiceManager: mock.Resolve<SecretServiceManager>());
+            Assert.AreEqual(available, result.Success);
+            Assert.AreEqual(available ? "secret3" : null, result.Output?.Trim());
+            Assert.AreEqual(!available, log.ErrorMessages.Any(message => message.Contains("no value was found")));
+
+            // Callers that do not support vault references pass the text as it is.
+            result = await client.RunScript(executable, arguments, []);
+            Assert.AreEqual($"{{{reference}}}", result.Output?.Trim());
         }
 
         private const string MixedText = "Tom's \"draft\" costs $5; see `notes` (draft & final) | 100% <ok> ^ ! # = , {x} \\";
@@ -221,6 +249,50 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             {
                 Script = new Configuration.Settings.Types.ScriptSettings() { PowershellExecutablePath = path }
             });
+        }
+
+        [TestMethod]
+        public void PowerShellIsStartedByFullPath()
+        {
+            var folder = Infrastructure.Directory.Temp().FullName;
+            var name = OperatingSystem.IsWindows() ? "custom-shell.exe" : "custom-shell";
+            var path = Path.Combine(folder, name);
+            File.WriteAllText(path, "");
+            Assert.AreEqual(path, ScriptClient.FindPowerShell(path));
+
+            var relative = $"custom-shell-{Guid.NewGuid():N}";
+            var original = Environment.GetEnvironmentVariable("PATH");
+            try
+            {
+                Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator, ".", "", folder, original));
+                Assert.AreEqual(path, ScriptClient.FindPowerShell("custom-shell"));
+                // Relative to the current folder, which may be on another drive than the temporary folder
+                Directory.CreateDirectory(relative);
+                File.WriteAllText(Path.Combine(relative, name), "");
+                Environment.SetEnvironmentVariable("PATH", relative);
+                Assert.ThrowsExactly<InvalidOperationException>(() => ScriptClient.FindPowerShell("custom-shell"));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("PATH", original);
+                if (Directory.Exists(relative))
+                {
+                    Directory.Delete(relative, true);
+                }
+            }
+            Assert.ThrowsExactly<InvalidOperationException>(() => ScriptClient.FindPowerShell(Path.Combine("tools", name)));
+        }
+
+        [OSCondition(OperatingSystems.Windows)]
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("powershell.exe")]
+        [DataRow("PowerShell")]
+        public void WindowsPowerShellComesFromTheSystemFolder(string? setting)
+        {
+            var path = ScriptClient.FindPowerShell(setting);
+            Assert.StartsWith(Environment.SystemDirectory, path);
+            Assert.IsTrue(File.Exists(path));
         }
 
         private static string FromHex(string hex) => Encoding.UTF8.GetString(Convert.FromHexString(hex));

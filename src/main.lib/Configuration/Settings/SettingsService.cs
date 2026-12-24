@@ -1,5 +1,6 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using PKISharp.WACS.Configuration.Arguments;
+using PKISharp.WACS.Configuration.Settings.Policy;
 using PKISharp.WACS.Configuration.Settings.Types;
 using PKISharp.WACS.Services;
 using System;
@@ -13,16 +14,18 @@ namespace PKISharp.WACS.Configuration.Settings
         private readonly ILogService _log;
         private readonly FolderHelpers _folderHelpers;
         private readonly MainArguments? _arguments;
+        private readonly Func<PolicySettings> _loadPolicy;
         private readonly InheritSettings _globalSettings = new();
         private readonly InheritSettings _settings = new();
         public ISettings Current => _settings;
 
         public SettingsService(ILogService log, ArgumentsParser parser)
-            : this(log, parser, VersionService.SettingsPath) { }
+            : this(log, parser, VersionService.SettingsPath, PolicySettings.Load) { }
 
-        internal SettingsService(ILogService log, ArgumentsParser parser, string settingsPath)
+        internal SettingsService(ILogService log, ArgumentsParser parser, string settingsPath, Func<PolicySettings>? loadPolicy = null)
         {
             _log = log;
+            _loadPolicy = loadPolicy ?? (() => new());
             _folderHelpers = new FolderHelpers(log);
 
             if (!parser.ValidateMain())
@@ -98,7 +101,8 @@ namespace PKISharp.WACS.Configuration.Settings
             InheritSettings? ret;
             try
             {
-                ret = new InheritSettings(Settings.Load(globalFile));
+                var policy = LoadPolicy();
+                ret = InheritSettings.Create(Settings.Load(globalFile), policy.Settings);
             }
             catch (Exception ex)
             {
@@ -130,6 +134,25 @@ namespace PKISharp.WACS.Configuration.Settings
                 return null;
             }
             return ret;
+        }
+
+        /// <summary>
+        /// Settings enforced with Group Policy. A policy that cannot be read
+        /// stops the program, because it may restrict what is allowed.
+        /// </summary>
+        /// <returns></returns>
+        private PolicySettings LoadPolicy()
+        {
+            var policy = _loadPolicy();
+            foreach (var name in policy.Unknown)
+            {
+                _log.Warning("Policy {name} is not a setting of this version and is ignored", name);
+            }
+            if (policy.Names.Count > 0)
+            {
+                _log.Verbose("Settings enforced by policy: {names}", string.Join(", ", policy.Names));
+            }
+            return policy;
         }
 
         /// <summary>

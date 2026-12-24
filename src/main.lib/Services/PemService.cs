@@ -1,5 +1,9 @@
-﻿using Org.BouncyCastle.Security;
+﻿using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Security;
 using Org.BouncyCastle.Utilities.IO.Pem;
+using Org.BouncyCastle.X509;
+using System;
 using System.IO;
 using OpenSsl = Org.BouncyCastle.OpenSsl;
 
@@ -52,5 +56,32 @@ namespace PKISharp.WACS.Services
             var pr = new OpenSsl.PemReader(tr);
             return pr.ReadObject() as T;
         }
+
+        /// <summary>
+        /// Helper function for reading a private key with its public key
+        /// </summary>
+        /// <param name="pem"></param>
+        /// <returns></returns>
+        public static AsymmetricCipherKeyPair? ParseKeyPair(string pem) =>
+            ParsePem<object>(pem) switch
+            {
+                AsymmetricCipherKeyPair pair => pair,
+                // Stored as PKCS#8, which is not read back as a pair
+                MLDsaPrivateKeyParameters key => new AsymmetricCipherKeyPair(key.GetPublicKey(), key),
+                _ => null
+            };
+
+        /// <summary>
+        /// Compare public keys by their encoding, because not every key type
+        /// in BouncyCastle implements equality by value
+        /// </summary>
+        /// <param name="a"></param>
+        /// <param name="b"></param>
+        /// <returns></returns>
+        public static bool PublicKeyEquals(AsymmetricKeyParameter a, AsymmetricKeyParameter b) =>
+            Encode(a).SequenceEqual(Encode(b));
+
+        private static ReadOnlySpan<byte> Encode(AsymmetricKeyParameter key) =>
+            SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(key).GetDerEncoded();
     }
 }

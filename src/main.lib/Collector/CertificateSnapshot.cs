@@ -1,5 +1,6 @@
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Configuration.Settings;
+using PKISharp.WACS.Configuration.Settings.Policy;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Encryption;
@@ -37,12 +38,12 @@ public static class CertificateSnapshot
             ? OperatingSystem.IsWindows() ? "settings.json" : "settings.linux.json"
             : "settings_default.json";
         var global = OptionalSettings(settings) ?? Settings.Load(new FileInfo(Path.Combine(VersionService.ResourcePath, template)));
-        return ReadConfigured(global, allowMissing);
+        return ReadConfigured(global, allowMissing, PolicySettings.Load().Settings);
     }
 
-    internal static IReadOnlyList<CertificateStatus> ReadConfigured(Settings global, bool allowMissing = false)
+    internal static IReadOnlyList<CertificateStatus> ReadConfigured(Settings global, bool allowMissing = false, Settings? policy = null)
     {
-        var settings = new InheritSettings(global);
+        var settings = InheritSettings.Create(global, policy);
         settings.BaseUri = SettingsService.ChooseBaseUri(settings, new MainArguments());
         // A new pairing can precede the first invocation of FastACME. Once
         // enrolled a missing endpoint directory must never clear a report.
@@ -316,12 +317,22 @@ public static class CertificateSnapshot
         }
     }
 
-    private static string CertificateType(X509Certificate2 cert)
+    internal static string CertificateType(X509Certificate2 cert)
     {
         using var rsa = cert.GetRSAPublicKey();
         if (rsa != null) { return $"RSA {rsa.KeySize}"; }
         using var ec = cert.GetECDsaPublicKey();
-        if (ec == null) { return "unknown"; }
+        if (ec == null)
+        {
+            // Read from the OID, because not every platform can load these keys
+            return cert.PublicKey.Oid.Value switch
+            {
+                "2.16.840.1.101.3.4.3.17" => "ML-DSA-44",
+                "2.16.840.1.101.3.4.3.18" => "ML-DSA-65",
+                "2.16.840.1.101.3.4.3.19" => "ML-DSA-87",
+                _ => "unknown"
+            };
+        }
         return ec.ExportParameters(false).Curve.Oid.Value switch
         {
             "1.2.840.10045.3.1.7" => "ECDSA P-256",

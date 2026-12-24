@@ -1,4 +1,5 @@
-﻿using PKISharp.WACS.DomainObjects;
+﻿using Org.BouncyCastle.Crypto.Parameters;
+using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
 using System;
@@ -26,6 +27,12 @@ namespace PKISharp.WACS.Plugins.StorePlugins
         /// <returns></returns>
         public bool InstallCertificate(ICertificateInfo certificate, X509KeyStorageFlags flags)
         {
+            // Older versions of Windows could store the certificate without its private key
+            if (certificate.PrivateKey is MLDsaPrivateKeyParameters && !MLDsa.IsSupported)
+            {
+                throw new PlatformNotSupportedException("This version of Windows does not support ML-DSA private keys");
+            }
+
             // Determine storage flags
             if (settings.Store.CertificateStore.PrivateKeyExportable)
             {

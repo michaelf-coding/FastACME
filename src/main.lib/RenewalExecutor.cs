@@ -265,20 +265,25 @@ namespace PKISharp.WACS
             {
                 await scriptClient.RunScript(preScript, "{RenewalId}", new() { ["RenewalId"] = renewal.Id });
             }
-            await orderProcessor.ExecuteOrders(runnableContexts, runLevel);
-
-
-            // Handle all the store/install steps
-            await orderProcessor.ProcessOrders(runnableContexts, result);
-
-            // Run the post-execution script. Note that this is different
-            // from the script installation pluginService, which is handled
-            // in the previous step. This is only meant to undo any
-            // (firewall?) changes made by the pre-execution script.
-            var postScript = settings.Execution.DefaultPostExecutionScript;
-            if (!string.IsNullOrWhiteSpace(postScript))
+            try
             {
-                await scriptClient.RunScript(postScript, "{RenewalId}", new() { ["RenewalId"] = renewal.Id });
+                await orderProcessor.ExecuteOrders(runnableContexts, runLevel);
+
+                // Handle all the store/install steps
+                await orderProcessor.ProcessOrders(runnableContexts, result);
+            }
+            finally
+            {
+                // Run the post-execution script. Note that this is different
+                // from the script installation pluginService, which is handled
+                // in the previous step. This is only meant to undo any
+                // (firewall?) changes made by the pre-execution script, so it
+                // also has to run when the steps above fail unexpectedly.
+                var postScript = settings.Execution.DefaultPostExecutionScript;
+                if (!string.IsNullOrWhiteSpace(postScript))
+                {
+                    await scriptClient.RunScript(postScript, "{RenewalId}", new() { ["RenewalId"] = renewal.Id });
+                }
             }
 
             // Return final result
