@@ -206,7 +206,7 @@ namespace PKISharp.WACS.Services
                 key = await input.RequestString("Please provide a unique name to reference this secret", false);
                 key = key.Trim().ToLower().Replace(" ", "-");
                 var keys = await backend.ListKeys();
-                if (keys.Contains(key))
+                if (keys.Contains(key, StringComparer.OrdinalIgnoreCase))
                 {
                     var overwrite = await input.PromptYesNo($"Key {key} already exists in vault, overwrite?", true);
                     if (!overwrite)
@@ -277,6 +277,22 @@ namespace PKISharp.WACS.Services
         }
 
         /// <summary>
+        /// Same as <see cref="EvaluateSecret(string?)"/>, for secrets that cannot be left out:
+        /// a vault reference without a value is an error instead of an empty result
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
+        public async Task<string?> EvaluateRequiredSecret(string? input)
+        {
+            var ret = await EvaluateSecret(input);
+            if (ret == null && input != null)
+            {
+                throw new InvalidOperationException($"No value found for {input}");
+            }
+            return ret;
+        }
+
+        /// <summary>
         /// Manage secrets from the main menu
         /// </summary>
         /// <returns></returns>
@@ -343,11 +359,10 @@ namespace PKISharp.WACS.Services
         /// </summary>
         /// <param name="input"></param>
         /// <returns></returns>
-        private Task DeleteSecret(ISecretService backend, string key)
+        private async Task DeleteSecret(ISecretService backend, string key)
         {
-            backend.DeleteSecret(key);
-            log.Warning($"Secret {key} deleted from {backend.Prefix} store");
-            return Task.CompletedTask;
+            await backend.DeleteSecret(key);
+            log.Warning("Secret {key} deleted from {store} store", key, backend.Prefix);
         }
 
         /// <summary>
