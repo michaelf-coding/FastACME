@@ -33,7 +33,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             _settings = settings;
             _baseUri = new Uri(endpoint.BaseUri!);
             _credential = endpoint.Credential;
-            _registrations = new AcmeRegistrationProtection(settings, protection);
+            _registrations = new AcmeRegistrationProtection(settings, protection, log);
             _secretService = secretService;
             _proxy = proxy;
             _dnsClient = dnsClient;
@@ -245,6 +245,10 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             {
                 _log.Error("An unfinished write blocks the acme-dns registration for {domain}. " +
                     "If no other FastACME process is running, check the registration and remove {file}.", domain, unfinished.File);
+            }
+            else if (ex is FileTrustException)
+            {
+                _log.Error("The acme-dns registration for {domain} was not used. {message}", domain, ex.Message);
             }
             else
             {
