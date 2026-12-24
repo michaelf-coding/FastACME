@@ -67,6 +67,7 @@ pages = [
 title = "Guides"
 pages = [
     { slug = "dns-01", source = "DNS-01.md", title = "DNS-01 validation" },
+    { slug = "persistent-dns", source = "docs/persistent-dns.md", title = "Persistent DNS validation" },
     { slug = "renewals", source = "docs/renewals.md", title = "Renewals and scheduling" },
     { slug = "unattended", source = "docs/unattended.md", title = "Unattended use" },
     { slug = "notifications", source = "docs/notifications.md", title = "Notifications" },

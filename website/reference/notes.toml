@@ -41,6 +41,12 @@ title = "DNS validation plugins"
 summary = "For DNS-01 validation the certificate authority looks up a TXT record below each name. These plugins create that record at a DNS provider and remove it afterwards. Wildcard names need DNS validation."
 more = "Read the [DNS-01 guide](DNS-01.md) before the first order. It lists the [permissions and cleanup behavior](DNS-01.md#provider-requirements) of the providers and explains how FastACME [checks the record](DNS-01.md#resolver-policy) before it asks the certificate authority to look."
 
+[type."validation.dns-persist"]
+nav = "Persistent DNS"
+title = "Persistent DNS validation plugins"
+summary = "For `dns-persist-01` validation the certificate authority looks up a permanent TXT record that you create once for each domain. Later renewals reuse the record, so FastACME needs no access to the DNS provider."
+more = "Read the [guide to persistent DNS validation](docs/persistent-dns.md) before the first order. It lists [the servers that offer the method](docs/persistent-dns.md#availability) and describes the record and when it has to be replaced."
+
 [type."validation.tls-alpn"]
 nav = "TLS-ALPN"
 title = "TLS-ALPN validation plugins"
@@ -85,6 +91,11 @@ windows = true
 
 [plugin."installation/iis"]
 windows = true
+
+# Persistent DNS validation
+
+[plugin."validation/dns-persist/dns-persist"]
+text = "The [guide to persistent DNS validation](docs/persistent-dns.md) describes the record and the servers that offer the method. For an unattended order, name the method as well: `--validation dns-persist --validationmode dns-persist-01`."
 
 # DNS providers
 

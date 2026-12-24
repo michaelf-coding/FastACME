@@ -289,6 +289,16 @@
     type: "string"
 
 -
+ name: "Persistent record"
+ id: 43b1c0c7-5b3c-4a2f-9a5e-0d6f4d1b7e92
+ trigger: dns-persist
+ description: "Verify with a permanent TXT record that you create once"
+ type: validation.dns-persist
+ options:
+  Plugin:
+    type: "string"
+
+-
  name: "Route 53"
  id: 4e5dc595-45c7-4461-929a-8f96a0c96b3d
  trigger: route53

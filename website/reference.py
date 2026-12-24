@@ -330,6 +330,7 @@ PLUGIN_TYPES = [
     ("order", "Order"),
     ("validation.http", "HTTP validation"),
     ("validation.dns", "DNS validation"),
+    ("validation.dns-persist", "Persistent DNS validation"),
     ("validation.tls-alpn", "TLS-ALPN validation"),
     ("validation", "Other validation"),
     ("csr", "CSR"),

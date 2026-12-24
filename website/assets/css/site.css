@@ -1078,6 +1078,7 @@ code.option {
 }
 
 .prose table.facts {
+  margin-bottom: 1rem;
   border-top: 1px solid var(--line);
 }
 

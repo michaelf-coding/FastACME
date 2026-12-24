@@ -98,6 +98,8 @@ The workflow [`docs-reference.yml`](../.github/workflows/docs-reference.yml) run
 
 A new DNS plugin with requirements in the provider table of [`DNS-01.md`](../DNS-01.md) also needs an entry in `reference/notes.toml`. The build names the missing entry.
 
+A plugin for a new kind of validation gets its own group of pages. `update` stops with the name of the unknown type. Add the type to `PLUGIN_TYPES` in `reference.py`, and its heading and introduction to `reference/notes.toml`.
+
 ## Run the tests
 
 ```sh

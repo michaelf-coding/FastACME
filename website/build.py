@@ -1066,12 +1066,10 @@ To see the same descriptions in the terminal, run `wacs --help`. The [guide to u
         parts = [self.notes["index"]["intro"].strip(), ""]
         for key, label in reference.PLUGIN_TYPES:
             if key == "validation":
-                continue
-            parts += [f"## [{steps[key]['title']}]({self._type_pages[key].url})", "", steps[key]["summary"].strip(), ""]
+                parts += ["## Validation for any challenge", "", steps[key]["summary"].strip(), ""]
+            else:
+                parts += [f"## [{steps[key]['title']}]({self._type_pages[key].url})", "", steps[key]["summary"].strip(), ""]
             parts += [table([p for p in self.reference.plugins if p.type == key]), ""]
-            if key == "validation.tls-alpn":
-                parts += ["## Validation for any challenge", "", steps["validation"]["summary"].strip(), ""]
-                parts += [table([p for p in self.reference.plugins if p.type == "validation"]), ""]
         index.description = "The plugins of the FastACME client, by the step of a renewal that they handle."
         index.body = "\n".join(parts)
 
@@ -1079,7 +1077,7 @@ To see the same descriptions in the terminal, run `wacs --help`. The [guide to u
         for key, page in self._type_pages.items():
             parts = [steps[key]["summary"].strip(), ""]
             if key == "validation":
-                for sub in ("validation.http", "validation.dns", "validation.tls-alpn"):
+                for sub in (name for name, _ in reference.PLUGIN_TYPES if name.startswith("validation.")):
                     parts += [f"## [{steps[sub]['title']}]({self._type_pages[sub].url})", "", steps[sub]["summary"].strip(), ""]
                     parts += [table([p for p in self.reference.plugins if p.type == sub]), ""]
                 parts += ["## Any challenge", ""]
