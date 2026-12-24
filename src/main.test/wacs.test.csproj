@@ -60,6 +60,7 @@
     <ProjectReference Include="..\plugin.validation.dns.ipprojects\wacs.validation.dns.ipprojects.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.linode\wacs.validation.dns.linode.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.ns1\wacs.validation.dns.ns1.csproj" />
+    <ProjectReference Include="..\plugin.validation.dns.rfc2136\wacs.validation.dns.rfc2136.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.route53\wacs.validation.dns.route53.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.simply\wacs.validation.dns.simply.csproj" />
     <ProjectReference Include="..\plugin.validation.dns.tencent\wacs.validation.dns.tencent.csproj" />
