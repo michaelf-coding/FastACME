@@ -44,7 +44,7 @@ function Get-SystemPath {
 }
 
 function Get-RenewalTask {
-	return @(Get-ScheduledTask | Where-Object { $_.Actions | Where-Object { "$($_.PSObject.Properties['Execute'].Value)".Trim('"') -eq $wacs } })
+	return @(Get-ScheduledTask | Where-Object { $_.Actions | Where-Object { $_.PSObject.Properties['Execute'] -and "$($_.Execute)".Trim('"') -eq $wacs } })
 }
 
 if (Test-Path $program) { throw "$program exists already." }
