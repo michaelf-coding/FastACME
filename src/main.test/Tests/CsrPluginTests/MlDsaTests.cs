@@ -207,6 +207,7 @@ public sealed class MlDsaTests
         if (!OperatingSystem.IsWindows())
         {
             Assert.Inconclusive("Requires Windows");
+            return;
         }
         var settings = new MockSettingsService(new Settings
         {
