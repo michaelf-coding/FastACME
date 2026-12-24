@@ -87,10 +87,6 @@
       <BuildType Solution="DebugTrimmed|*" Project="Debug" />
       <BuildType Solution="ReleaseTrimmed|*" Project="Release" />
     </Project>
-    <Project Path="plugin.validation.dns.huaweicloud/wacs.validation.dns.huaweicloud.csproj">
-      <BuildType Solution="DebugTrimmed|*" Project="Debug" />
-      <BuildType Solution="ReleaseTrimmed|*" Project="Release" />
-    </Project>
     <Project Path="plugin.validation.dns.infomaniak/wacs.validation.dns.infomaniak.csproj">
       <BuildType Solution="DebugTrimmed|*" Project="Debug" />
       <BuildType Solution="ReleaseTrimmed|*" Project="Release" />
