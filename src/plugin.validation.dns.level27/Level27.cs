@@ -97,7 +97,11 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
             var client = await GetClient();
             var registeredDomain = domainParser.GetRegisterableDomain(challengeDomain);
             var zones = await client.GetZones(registeredDomain);
-            return FindBestMatch(zones.ToDictionary(x => x.Name), challengeDomain);
+            var zonesByName = zones.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase);
+            var matches = FindBestMatch(zonesByName.ToDictionary(x => x.Key), challengeDomain);
+            return matches?.Count() > 1
+                ? throw new InvalidOperationException($"More than one Level27 domain is named {matches.Key}")
+                : matches?.Single();
         }
     }
 }

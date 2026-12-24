@@ -4,7 +4,6 @@ using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -29,8 +28,7 @@ internal class InfomaniakDnsValidation(
     InfomaniakOptions options,
     SecretServiceManager ssm) : DnsValidation<InfomaniakDnsValidation, InfomaniakClient>(dnsClient, logService, settings, proxy)
 {
-    private readonly Dictionary<string, int> _domainIds = [];
-    private readonly ConcurrentDictionary<int, List<int>> _recordIds = new();
+    private readonly ConcurrentDictionary<DnsValidationRecord, (int DomainId, int RecordId)> _created = new();
 
     protected override async Task<InfomaniakClient> CreateClient(HttpClient client)
     {
@@ -47,7 +45,6 @@ internal class InfomaniakDnsValidation(
             {
                 throw new InvalidDataException("Infomaniak did not return a valid domain id.");
             }
-            _ = _domainIds.TryAdd(record.Authority.Domain, domainId);
 
             var recordName = RelativeRecordName(domain, record.Authority.Domain);
             var recordId = await client.CreateRecord(domainId, recordName, record.Value);
@@ -55,10 +52,7 @@ internal class InfomaniakDnsValidation(
             {
                 throw new InvalidDataException("Infomaniak did not return a valid domain record id.");
             }
-            _ = _recordIds.AddOrUpdate(
-                domainId,
-                [recordId],
-                (b, s) => [.. s, recordId]);
+            _created[record] = (domainId, recordId);
             return true;
         }
         catch (Exception ex)
@@ -70,21 +64,18 @@ internal class InfomaniakDnsValidation(
 
     public override async Task DeleteRecord(DnsValidationRecord record)
     {
-        var client = await GetClient();
-        if (_domainIds.TryGetValue(record.Authority.Domain, out var domainId) && 
-            _recordIds.TryGetValue(domainId, out var recordIds))
+        if (!_created.TryRemove(record, out var created))
         {
-            foreach (var recordId in recordIds)
-            {
-                try
-                {
-                    await client.DeleteRecord(domainId, recordId);
-                }
-                catch (Exception ex)
-                {
-                    _log.Warning(ex, "Unable to delete record {recordId} from Infomaniak domain {domainId}: {message}", recordId, domainId);
-                }
-            }
+            return;
+        }
+        try
+        {
+            var client = await GetClient();
+            await client.DeleteRecord(created.DomainId, created.RecordId);
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Unable to delete record {recordId} from Infomaniak domain {domainId}", created.RecordId, created.DomainId);
         }
     }
 

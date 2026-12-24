@@ -3,7 +3,7 @@ using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -60,7 +60,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         }
 
         private static readonly Uri _LuaDnsApiEndpoint = new("https://api.luadns.com/v1/", UriKind.Absolute);
-        private static readonly Dictionary<string, RecordData> _recordsMap = [];
+        private readonly ConcurrentDictionary<DnsValidationRecord, RecordData> _created = new();
         private readonly string? _userName = options.Username;
 
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
@@ -106,13 +106,13 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 _log.Error("Empty or invalid response");
                 return false;
             }
-            _recordsMap[record.Authority.Domain] = newRecord;
+            _created[record] = newRecord;
             return true;
         }
 
         public override async Task DeleteRecord(DnsValidationRecord record)
         {
-            if (!_recordsMap.TryGetValue(record.Authority.Domain, out RecordData? value))
+            if (!_created.TryRemove(record, out var created))
             {
                 _log.Warning($"No record with name {record.Authority.Domain} was created");
                 return;
@@ -121,15 +121,11 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             _log.Information("Deleting LuaDNS verification record");
 
             var client = await GetClient();
-            var created = value;
             var response = await client.DeleteAsync(new Uri(_LuaDnsApiEndpoint, $"zones/{created.ZoneId}/records/{created.Id}"));
             if (!response.IsSuccessStatusCode)
             {
                 _log.Warning("Failed to delete DNS verification record");
-                return;
             }
-
-            _ = _recordsMap.Remove(record.Authority.Domain);
         }
 
         protected override async Task<HttpClient> CreateClient(HttpClient client)
