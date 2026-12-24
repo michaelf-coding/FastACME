@@ -46,7 +46,7 @@ The workflow [`docs.yml`](../.github/workflows/docs.yml) runs the tests and buil
 
 ### Which version the site describes
 
-The site describes the checkouts that it is built from. When a checkout is the tagged release of its version, the pages show that version. Otherwise they show the name of the branch and a note that the branch is ahead of the last release, because `main` can describe changes that are not released yet.
+The site describes the checkouts that it is built from. When a checkout is the tagged release of its version, the pages show that version. Otherwise they show the name of the branch and a note that the branch is ahead of the last release, because `main` can describe changes that are not released yet. The last release is the nearest release tag in the history of the checkout. Release notes of a later version, which a branch holds while that release is prepared, are marked as not released yet.
 
 To publish documentation that matches the releases, build from the release tags of both repositories. Fetch the tags first. A shallow clone without tags counts as a branch.
 

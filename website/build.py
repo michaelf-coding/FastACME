@@ -55,7 +55,7 @@ class Repository:
     root: Path
     github: str
     branch: str
-    version: str
+    version: str  # the release that the checkout is, or the last one before it
     commit: str
     released: bool  # the checkout is the release that `version` names
 
@@ -82,6 +82,7 @@ class Page:
     section: bool = False
     children: list["Page"] = field(default_factory=list)
     layout: str | None = None
+    unreleased: bool = False  # release notes of a version that has no release yet
 
     @property
     def url(self) -> str:
@@ -109,26 +110,34 @@ def read_commit(root: Path) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def read_released(root: Path, version: str) -> bool:
-    """Whether the checkout is the release that its version names.
-
-    A branch keeps the version of the last release until the next one, so
-    the version alone does not tell. The tag of the release does. A copy
-    without Git, such as the source archive of a release, counts as the
-    release.
-    """
+def git_output(root: Path, *arguments: str) -> str | None:
+    """Output of a Git command in a checkout, or None when the command fails."""
     try:
-        result = subprocess.run(
-            ["git", "-C", str(root), "tag", "--points-at", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        result = subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, text=True, check=False)
     except OSError:
-        return True
-    if result.returncode != 0:
-        return True
-    return f"v{version}" in result.stdout.split()
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def read_release(root: Path, version: str) -> tuple[str, bool]:
+    """The release that a checkout describes, and whether the checkout is that release.
+
+    `version` is the version in the project file. A branch keeps it until
+    the next release is prepared, and from then on it names a release that
+    does not exist yet. So the version alone does not tell, and the tags of
+    the releases do. A checkout with the tag of its version is that
+    release. Any other checkout is ahead of the last release in its
+    history. Without tags, as in a shallow clone, that is taken to be the
+    version in the project file. A copy without Git, such as the source
+    archive of a release, counts as the release.
+    """
+    tags = git_output(root, "tag", "--points-at", "HEAD")
+    if tags is None or f"v{version}" in tags.split():
+        return version, True
+    # The last release is the nearest tag of a version. Tags of
+    # prereleases, which have a hyphen, are passed over.
+    last = git_output(root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*", "HEAD")
+    return (last.strip().removeprefix("v") if last else version), False
 
 
 def version_key(version: str) -> tuple:
@@ -294,7 +303,7 @@ class Site:
                     f"{root} is not a checkout of {entry['github']}. "
                     "Pass its location with --collector or FASTACME_COLLECTOR_REPO."
                 )
-            version = read_version(root, entry["version_file"])
+            version, released = read_release(root, read_version(root, entry["version_file"]))
             self.repositories[key] = Repository(
                 key=key,
                 root=root,
@@ -302,7 +311,7 @@ class Site:
                 branch=entry["branch"],
                 version=version,
                 commit=read_commit(root),
-                released=read_released(root, version),
+                released=released,
             )
         self.pages: list[Page] = []
         self.by_source: dict[tuple[str, str], Page] = {}
@@ -425,6 +434,8 @@ class Site:
                 product=product["id"],
                 repository=repository,
                 source=f"{entry['source']}/{version}.md",
+                # A branch can hold the notes of the release that is being prepared.
+                unreleased=not repository.released and version_key(version) > version_key(repository.version),
             )
             index.children.append(self._add(page))
         return index
@@ -508,6 +519,8 @@ class Site:
         }
         if page.layout:
             front["layout"] = page.layout
+        if page.unreleased:
+            front["params"]["unreleased"] = True
         if self.landings.get(page.repository.key if page.repository else "") is page:
             # The breadcrumbs name the landing page of a product after the product.
             front["params"]["crumb"] = next(p["name"] for p in self.manifest["product"] if p["id"] == page.product)
@@ -765,9 +778,10 @@ class Site:
             '<ul class="page-list">',
         ]
         for child in page.children:
+            description = f"Not released yet. {child.description}" if child.unreleased else child.description
             parts.append(
                 f'<li><a href="{child.url}">{html.escape(child.title)}</a>'
-                f"<span>{html.escape(child.description)}</span></li>"
+                f"<span>{html.escape(description)}</span></li>"
             )
         parts.append("</ul>")
         page.description = f"What changed in each release of {name}."
