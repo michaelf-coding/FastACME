@@ -115,6 +115,9 @@ namespace PKISharp.WACS.Host
                 yamlService.GeneratePluginsYaml();
                 yamlService.GenerateSettingsYaml();
                 yamlService.GenerateSettingsYaml2();
+#if PLUGGABLE
+                PolicyTemplateService.Write();
+#endif
                 return 0;
             }
 

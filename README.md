@@ -146,6 +146,9 @@ On Linux with systemd, the reporter hands signed requests to a [separate action 
 - [Persistent DNS validation](docs/persistent-dns.md) covers the permanent TXT record for `dns-persist-01`.
 - [DNS-01 operations](DNS-01.md) and [renewals](docs/renewals.md) cover configuration, migration and rollback.
 - [Updates](docs/updates.md) cover the daily check, one-step updates and going back to the previous version.
+- [Group Policy](docs/group-policy.md) manages the settings of all machines in a Windows domain.
+- [Azure Key Vault](docs/azure-key-vault.md) stores certificates, private keys and secrets.
+- [Notifications](docs/notifications.md) cover email, scripts and webhooks.
 - [Certificate reporting](docs/collector.md) includes a first test with an empty report, service setup, remote renewals and remote updates.
 - [Troubleshooting](docs/troubleshooting.md) covers startup, permissions, DNS validation and [script parameters](docs/troubleshooting.md#scripts).
 

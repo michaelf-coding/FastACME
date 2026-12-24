@@ -27,7 +27,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         [SettingsValue(
             Default = "powershell.exe",
             SubType = "path",
-            Description = "Customize this value to use a different version of Powershell to execute <code>.ps1</code> scripts. E.g. <code>C:\\\\Program Files\\\\PowerShell\\\\6.0.0\\\\pwsh.exe</code> for Powershell Core 6.")]
+            Description = "Customize this value to use a different version of Powershell to execute <code>.ps1</code> scripts. E.g. <code>C:\\\\Program Files\\\\PowerShell\\\\6.0.0\\\\pwsh.exe</code> for Powershell Core 6. Use a full path, or a file name without a folder. <code>powershell.exe</code> is taken from the Windows system folder, any other name is looked up in the <code>PATH</code>.")]
         public string? PowershellExecutablePath { get; set; }
     }
 }

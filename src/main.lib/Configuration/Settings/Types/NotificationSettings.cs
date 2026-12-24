@@ -16,6 +16,8 @@ namespace PKISharp.WACS.Configuration.Settings.Types
 
         IScriptNotificationSettings? Script { get; }
 
+        IWebhookNotificationSettings? Webhook { get; }
+
         /// <summary>
         /// Log in to the SMTP server even when the
         /// connection is not encrypted
@@ -28,6 +30,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
         public string? ComputerName => Get(x => x.ComputerName);
         public IEmailSettings? Email => new InheritEmailSettings(Chain.Select(x => x?.Email));
         public IScriptNotificationSettings? Script => new InheritScriptNotificationSettings(Chain.Select(x => x?.Script));
+        public IWebhookNotificationSettings? Webhook => new InheritWebhookNotificationSettings(Chain.Select(x => x?.Webhook));
         public bool AllowInsecureAuthentication => Get(x => x.AllowInsecureAuthentication) ?? false;
     }
 
@@ -41,6 +44,9 @@ namespace PKISharp.WACS.Configuration.Settings.Types
 
         [SettingsValue(Split = true)]
         public ScriptNotificationSettings? Script { get; set; }
+
+        [SettingsValue(Split = true)]
+        public WebhookNotificationSettings? Webhook { get; set; }
 
         [SettingsValue(
             Default = "false",

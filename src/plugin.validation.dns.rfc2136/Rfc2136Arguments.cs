@@ -17,7 +17,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         [CommandLine(Description = "TSIG key secret (Base64 encoded)", Secret = true)]
         public string? TsigKeySecret { get; set; }
 
-        [CommandLine(Description = "TSIG key algorithm")]
+        [CommandLine(Description = "TSIG key algorithm: Sha256 (default), Sha384 or Sha512. The truncated variants Sha256_128, Sha384_192 and Sha512_256 are also supported.")]
         public string? TsigKeyAlgorithm { get; set; }
     }
 }

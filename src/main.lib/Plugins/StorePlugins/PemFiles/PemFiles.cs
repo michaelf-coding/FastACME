@@ -39,7 +39,7 @@ namespace PKISharp.WACS.Plugins.StorePlugins
         private readonly SecretServiceManager _secretService;
         private async Task<string?> GetPassword()
         {
-            _passwordEvaluated ??= await _secretService.EvaluateSecret(_passwordRaw);
+            _passwordEvaluated ??= await _secretService.EvaluateRequiredSecret(_passwordRaw);
             return _passwordEvaluated;
         }
 
@@ -107,6 +107,10 @@ namespace PKISharp.WACS.Plugins.StorePlugins
                     rootString = PemService.GetPem("CERTIFICATE", rootCertificateExport);
                 }
 
+                // Resolve the password before replacing any file, so that
+                // the certificate and the private key stay together
+                var password = input.PrivateKey != null ? await GetPassword() : null;
+
                 // Save chains
                 await FileInfoExtensions.SafeWrite(Path.Combine(_path, $"{name}-crt.pem"), certString);
                 await FileInfoExtensions.SafeWrite(Path.Combine(_path, $"{name}-chain.pem"), certString + chainString);
@@ -117,7 +121,6 @@ namespace PKISharp.WACS.Plugins.StorePlugins
                 // Private key
                 if (input.PrivateKey != null)
                 {
-                    var password = await GetPassword();
                     var pkPem = default(string);
                     switch (_format?.ToUpperInvariant().Trim())
                     {

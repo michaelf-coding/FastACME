@@ -41,8 +41,11 @@ To continue existing renewals, stop the old scheduled job and copy the old data 
 | GoDaddy v3 | Use the `--godaddytoken` option with a personal access token scoped for `domains.domain:read` and `domains.dns:update`. | The plugin rechecks the returned record ID and value before deletion. Avoid concurrent edits to that same ID between the read and delete. |
 | GoDaddy legacy | Existing API key and secret deployments can add records. | The legacy API can only delete every TXT value at a name. The plugin removes the challenge record when its own value is the only one left there. Otherwise it logs a warning and the expired value must be removed manually. Avoid concurrent edits to that name during cleanup. |
 | Hetzner Cloud | Allow zone and record set reads, changes to individual records and reading zone actions. | The plugin checks its record comment and uses the add and remove actions for individual values. Leave the comment intact until cleanup. |
-| Huawei Cloud and IBM NS1 | Use a dedicated name with no existing TXT set. Allow zone listing, record set creation and reads. | **Manual cleanup.** A set ID can cover multiple values. FastACME refuses to replace an existing set or delete the whole set. |
+| IBM NS1 | Use a dedicated name with no existing TXT set. Allow zone listing, record set creation and reads. | **Manual cleanup.** A set ID can cover multiple values. FastACME refuses to replace an existing set or delete the whole set. |
+| RFC 2136 | Create a TSIG key for HMAC-SHA256, HMAC-SHA384 or HMAC-SHA512 on the DNS server and allow it to update the challenge TXT names. New renewals use HMAC-SHA256 unless `--tsigkeyalgorithm` names another one. Renewals saved without an algorithm still use HMAC-MD5 and log a warning. The server has to sign its replies with the same key. | The plugin adds and removes only the challenge value. |
 | Simply | Allow product and DNS record reads, creation and deletion. | Cleanup checks the returned record ID, full owner and exact TXT value, including at the zone apex. |
+
+Releases after 2.9.1 do not include the Huawei Cloud plugin. [Move affected renewals](docs/getting-started.md#move-away-from-huawei-cloud-dns) before upgrading.
 
 For providers requiring manual cleanup, remove the challenge value after each validation, including a failed attempt. Leaving it in place can block the next renewal. For unattended renewals, choose a provider with automatic value-specific cleanup or delegate the challenge name to one. Avoid editing a record between the plugin's ownership check and deletion.
 

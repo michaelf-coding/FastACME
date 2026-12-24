@@ -14,6 +14,7 @@ The check is on by default. It runs at the end of the scheduled renewal run, or 
 | Log and Windows Event Log | The scheduled run logs one warning for each release. |
 | Email | The scheduled run sends one message for each release if email notifications are configured. Set `Notification.Email.NotifyOnUpdate` to `false` to stop these messages. |
 | Notification script | Set `Notification.Script.NotifyOnUpdate` to `true` to run the script with event type `update`. `{UpdateVersion}` and `{UpdateUrl}` contain the version and the address of the release notes. |
+| Webhook | Set `Notification.Webhook.NotifyOnUpdate` to `true` to send a [webhook](notifications.md#webhooks) with the event `update`. |
 
 If a notification cannot be sent, the next scheduled run tries again. A release is marked as a security release if it, or a release you skipped, fixes a security problem.
 

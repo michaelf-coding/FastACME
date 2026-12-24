@@ -73,7 +73,7 @@ internal sealed record SnapshotValidation(string? Plugin, string? ChallengeType)
             "966c4c3d-1572-44c7-9134-5e2bc8fa021d" => Constants.Dns01ChallengeType, // godaddy
             "b61505e9-1709-43fd-996f-c74c3686286c" => Constants.Dns01ChallengeType, // googledns
             "7176cc8f-ba08-4b07-aa39-2f5d012c1d5a" => Constants.Dns01ChallengeType, // hetzner
-            "ec5a5198-7224-447e-aac5-99c2ccda78a1" => Constants.Dns01ChallengeType, // huaweicloud
+            "ec5a5198-7224-447e-aac5-99c2ccda78a1" => Constants.Dns01ChallengeType, // huaweicloud, removed after 2.9.1
             "d1401d1e-b925-407d-a38b-924d67b2d1b5" => Constants.Dns01ChallengeType, // infomaniak
             "6370923c-7840-4e8c-b003-a3b514312e5a" => Constants.Dns01ChallengeType, // ipprojects
             "55891a42-ca55-4085-b107-b6a0c4f6f30b" => Constants.Dns01ChallengeType, // level27
