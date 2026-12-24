@@ -38,7 +38,7 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
 
         async Task<Pkcs10CertificationRequest> ICsrPlugin.GenerateCsr(Target target, string? keyPath)
         {
-            var identifiers = target.GetIdentifiers();
+            var identifiers = target.GetRequestIdentifiers();
             var commonName = target.CommonName;
             var extensions = new Dictionary<DerObjectIdentifier, X509Extension>();
 
