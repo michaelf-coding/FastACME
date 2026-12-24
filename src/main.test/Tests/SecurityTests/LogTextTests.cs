@@ -52,7 +52,8 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
             {
                 Console.SetOut(console);
                 var log = new LogService(true, false);
-                log.CreateDiskLogger(folder.FullName);
+                // Closed before the folder is deleted, because Windows does not delete open files
+                using var disk = log.CreateDiskLogger(folder.FullName);
                 log.Error("Single: {value}", Marked);
                 log.Error("List: {values}", [new[] { Marked }]);
                 log.Error("Template: " + Marked);

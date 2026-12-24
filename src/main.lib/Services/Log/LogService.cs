@@ -131,8 +131,10 @@ namespace PKISharp.WACS.Services
         /// Set up the disk logger
         /// </summary>
         /// <param name="logPath"></param>
+        /// <returns>The logger, which keeps its file open until it is disposed, 
+        /// or null if it could not be created</returns>
         [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "Primitive type (string) used")]
-        internal void CreateDiskLogger(string logPath)
+        internal Logger? CreateDiskLogger(string logPath)
         {
             try
             {
@@ -177,10 +179,12 @@ namespace PKISharp.WACS.Services
                          outputTemplate: " {Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u4}] {Message:l}{NewLine} {Exception}")
                      .ReadFrom.Configuration(fileConfig, new ConfigurationReaderOptions(typeof(LogService).Assembly) { SectionName = "disk" })
                      .CreateLogger();
+                return _diskLogger;
             }
             catch (Exception ex)
             {
                 Warning(ex, "Error creating disk logger");
+                return null;
             }
         }
 
