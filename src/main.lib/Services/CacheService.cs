@@ -465,6 +465,7 @@ namespace PKISharp.WACS.Services
         public async Task StoreCsr(Order order, string csr)
         {
             var csrPath = new FileInfo(CsrPath(_settings, order, MaxCacheKeyVersion));
+            FileTrust.PrepareWrite(csrPath, _settings, _log);
             await csrPath.SafeWrite(csr, ownerOnly: true);
             ClearCache(Files(order.Renewal, order.CacheKeyPart ?? "main")
                 .Where(x => x.Named && x.Suffix == CsrPostFix && !PathComparer.Equals(x.File.FullName, csrPath.FullName))
@@ -499,6 +500,7 @@ namespace PKISharp.WACS.Services
                 save = option.WithoutPrivateKey;
             }
 
+            FileTrust.PrepareWrite(new FileInfo(path), _settings, _log);
             var cache = await save.PfxSave(path, order.Renewal.PfxPassword?.Value);
             _infoCache.TryRemove(cache.FullName, out _);
             ClearCache(previous.Where(file => !PathComparer.Equals(file.FullName, cache.FullName)));

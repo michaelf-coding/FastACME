@@ -6,15 +6,23 @@ using PKISharp.WACS.Configuration.Settings;
 using PKISharp.WACS.Configuration.Settings.Types;
 using PKISharp.WACS.Configuration.Settings.Types.Secrets;
 using PKISharp.WACS.DomainObjects.Identifiers;
+using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.SecretPlugins;
 using PKISharp.WACS.Plugins.ValidationPlugins.Http;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
 using PKISharp.WACS.UnitTests.Mock;
+using PKISharp.WACS.UnitTests.Tests.RenewalTests;
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using static PKISharp.WACS.UnitTests.Tests.RenewalTests.RenewalPersistenceTests;
 
@@ -103,6 +111,62 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
             Assert.IsEmpty(Log.ErrorMessages);
         }
 
+        [TestMethod]
+        [DataRow(true, null, false, false)]
+        [DataRow(false, null, false, true)]
+        [DataRow(false, "Warn", false, false)]
+        [DataRow(false, null, true, false)]
+        public async Task FileThatFailsTheCheckIsDeletedBeforeAWrite(bool trusted, string? folderTrust, bool elsewhere, bool deleted)
+        {
+            Restart(folderTrust);
+            var file = Create(elsewhere ? Path.Combine(_root.FullName, "other") : _server, "file.dat");
+            if (!trusted) { AllowWriteByOthers(file.FullName); }
+
+            FileTrust.PrepareWrite(file, Settings, Log);
+            Assert.AreEqual(!deleted, File.Exists(file.FullName));
+            Assert.HasCount(deleted ? 1 : 0, Log.WarningMessages.Where(message => message.StartsWith("Deleted {file}", StringComparison.Ordinal)));
+
+            await file.SafeWrite("updated", ownerOnly: true);
+            Assert.AreEqual("updated", File.ReadAllText(file.FullName));
+            if (trusted || deleted) { Assert.IsTrue(FileTrust.Accept(file, Settings, Log)); }
+            FileTrust.PrepareWrite(new FileInfo(Path.Combine(_server, "missing.dat")), Settings, Log);
+        }
+
+        [TestMethod]
+        [OSCondition(OperatingSystems.Windows)]
+        [SupportedOSPlatform("windows")]
+        [DataRow(FileSystemRights.Read, 1)]
+        [DataRow(FileSystemRights.Modify, 0)]
+        public async Task PermissionsOfAFileThatPassesTheCheckAreKept(FileSystemRights rights, int expected)
+        {
+            var file = Create(_server, "file.dat");
+            var security = file.GetAccessControl();
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), rights, AccessControlType.Allow));
+            file.SetAccessControl(security);
+
+            FileTrust.PrepareWrite(file, Settings, Log);
+            await file.SafeWrite("updated", ownerOnly: true);
+            Assert.HasCount(expected, file.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier)));
+        }
+
+        private sealed class ListHandler : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("// ===BEGIN ICANN DOMAINS===\ncom\n// ===END ICANN DOMAINS===\n") });
+        }
+
+        [TestMethod]
+        public async Task PublicSuffixListThatFailsTheCheckIsCreatedAgain()
+        {
+            var file = Create(_server, "public_suffix_list.dat");
+            AllowWriteByOthers(file.FullName);
+            using var handler = new ListHandler();
+            await new DomainParseService(Log, new LifecycleCommandTests.Proxy(handler), Settings).Initialize();
+            Assert.HasCount(1, Log.WarningMessages.Where(message => message.StartsWith("Deleted {file}", StringComparison.Ordinal)));
+            StringAssert.Contains(File.ReadAllText(file.FullName), "ICANN");
+            Assert.IsTrue(FileTrust.Accept(file, Settings, Log));
+        }
+
         private async Task StoreAccount()
         {
             var account = new Clients.Acme.Account(new AccountDetails { Kid = "https://ca.example/account/1", Payload = new() }, new AccountSigner("ES256"));
@@ -140,7 +204,7 @@ namespace PKISharp.WACS.UnitTests.Tests.SecurityTests
 
         [TestMethod]
         [OSCondition(OperatingSystems.Linux)]
-        [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+        [UnsupportedOSPlatform("windows")]
         [DataRow("Signer_v2")]
         [DataRow("Registration_v2")]
         public async Task AccountFileOfAnotherUserStopsTheRun(string name)
