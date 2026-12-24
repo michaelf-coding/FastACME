@@ -96,7 +96,7 @@ foreach ($platform in $InstallerPlatforms | Where-Object { $Platforms -contains 
 		Copy-Item -LiteralPath (Join-Path $Root $notice) -Destination $source
 	}
 	$arguments = @("/Qp", "/DAppVersion=$Version", "/DFileVersion=$(($Version -split '-')[0]).0", "/DArchitecture=$($platform.Substring(4))",
-		"/DSourceDir=$source", "/DPlugins=$pluginScript", "/DOutputDir=$Out")
+		"/DSourceDir=$source", "/DPlugins=$pluginScript", "/DOutputDir=$Out", $script)
 	if ($UninstallerOnly -or $signed) {
 		$arguments += "/DSignedUninstallerDir=$UninstallerDir"
 	}
