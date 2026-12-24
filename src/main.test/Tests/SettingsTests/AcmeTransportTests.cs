@@ -128,6 +128,43 @@ public class AcmeTransportTests
         StringAssert.Contains(error.Message, "only allows https");
     }
 
+    [TestMethod]
+    [DataRow(null, true)]
+    [DataRow("", false)]
+    [DataRow(" ", false)]
+    [DataRow("[System]", true)]
+    [DataRow("http://proxy.example:8080", true)]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    public async Task EmptyProxyUrlTurnsProxyOff(string? url, bool expected)
+    {
+        using var handler = await ProxyHandler(url, bypass: false);
+        Assert.AreEqual(expected, handler.UseProxy);
+        Assert.AreEqual(url?.StartsWith("http") == true, handler.Proxy != null);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("[System]")]
+    [DataRow("http://proxy.example:8080")]
+    public async Task ProxyBypassTurnsProxyOff(string? url)
+    {
+        using var handler = await ProxyHandler(url, bypass: true);
+        Assert.IsFalse(handler.UseProxy);
+        Assert.IsNull(handler.Proxy);
+    }
+
+    private static async Task<HttpClientHandler> ProxyHandler(string? url, bool bypass)
+    {
+        var log = new Mock.Services.LogService();
+        var settings = new MockSettingsService(new Settings { Proxy = new ProxySettings { Url = url } });
+        var proxy = new Services.ProxyService(log, settings, new SecretServiceManager(null!, null!, null!, log));
+        if (bypass)
+        {
+            proxy.Disable();
+        }
+        return (HttpClientHandler)await proxy.GetHttpMessageHandler();
+    }
+
     private sealed class Counter : HttpMessageHandler
     {
         public int Requests { get; private set; }

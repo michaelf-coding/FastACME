@@ -67,7 +67,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types
 
         [SettingsValue(
             Default = null,
-            NullBehaviour = "equivalent to 7 days",
+            NullBehaviour = "equivalent to 7 days, or 30% of the certificate lifetime if that is less",
             Description = "The minimum number of days a certificate should still be valid. If the certificate is valid " +
             "for a smaller number of days, it will be renewed regardless of the <code>RenewalDays</code> setting.")]
         public int? RenewalMinimumValidDays { get; set; }
