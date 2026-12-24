@@ -139,6 +139,16 @@ class LinkTests(unittest.TestCase):
         html = '<a href="docs/guide.md#part">guide</a>\n'
         self.assertEqual(self.site._markdown(self.landing, html), '<a href="/client/guide/#part">guide</a>\n')
 
+    def test_documents_without_a_page_are_found(self):
+        root = self.repository.root
+        (root / "docs" / "notes").mkdir()
+        for name in ("EXTRA.md", "TEMPLATE.md", "docs/notes/deep.md"):
+            (root / name).write_text("x", encoding="utf-8")
+        self.site.manifest = {"repositories": {"client": {"skip": ["TEMPLATE.md"]}}}
+        self.assertEqual(
+            self.site.unlisted_documents(), ["example/client EXTRA.md", "example/client docs/notes/deep.md"]
+        )
+
     def test_images_become_assets_with_their_dark_version(self):
         name = self.site._asset(self.guide, "picture.png")
         self.assertEqual(name, "src/client/docs/picture.png")

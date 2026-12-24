@@ -350,6 +350,28 @@ class Site:
                     "groups": groups,
                 }
             )
+        unlisted = self.unlisted_documents()
+        if unlisted:
+            raise BuildError(
+                "documents without a page:\n  " + "\n  ".join(unlisted) + "\nAdd them to pages.toml, "
+                "or to `skip` of their repository when they are not documentation."
+            )
+
+    def unlisted_documents(self) -> list[str]:
+        """Markdown documents of the repositories that pages.toml does not name.
+
+        The documents are the Markdown files in the root of a repository
+        and below its `docs` folder.
+        """
+        unlisted = []
+        for key, repository in self.repositories.items():
+            skip = set(self.manifest["repositories"][key].get("skip", []))
+            files = sorted(repository.root.glob("*.md")) + sorted((repository.root / "docs").rglob("*.md"))
+            for file in files:
+                path = file.relative_to(repository.root).as_posix()
+                if (key, path) not in self.by_source and path not in skip:
+                    unlisted.append(f"{repository.github} {path}")
+        return unlisted
 
     def _release_notes_url(self, product: dict, repository: Repository) -> str:
         """Address of the notes of the release that the version names, if the site has them."""

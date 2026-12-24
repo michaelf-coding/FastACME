@@ -71,6 +71,8 @@ The build writes its working files to `website/.build` and `website/resources`. 
 2. Add the page to `pages.toml`.
 3. Build the site.
 
+The build stops when a Markdown file in the root of a repository or below its `docs` folder has no page. A file that is not documentation, such as a template, goes in the `skip` list of its repository in `pages.toml`.
+
 Links between documents keep working on GitHub and on the site. The build turns a link to a document that has a page into a link to that page. A link to any other file of the repository, such as a source file, becomes a link to that file on GitHub.
 
 In the documents of FastACME, a code span that names an option or a setting, such as `--renew` or `Csr.DefaultCsr`, links to its entry in the reference. The build adds the link to the first mention below each heading. A name that more than one plugin uses gets no link.

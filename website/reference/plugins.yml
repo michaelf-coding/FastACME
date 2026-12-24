@@ -403,6 +403,33 @@
     type: "string"
 
 -
+ name: "Azure Key Vault"
+ id: 6dad95a0-5199-4ff1-8de5-ffc7b5c73544
+ trigger: keyvault
+ external: true
+ provider: Microsoft
+ description: "Generate the private key in Azure Key Vault"
+ type: csr
+ options:
+  KeyType:
+    type: "string"
+
+  Exportable:
+    type: "boolean"
+
+  ExternalKey:
+    type: "boolean"
+
+  OcspMustStaple:
+    type: "boolean"
+
+  ReusePrivateKey:
+    type: "boolean"
+
+  Plugin:
+    type: "string"
+
+-
  name: "Tencent Cloud"
  id: 6ea628c3-0f74-68bb-cf17-4fdd3d53f3af
  trigger: tencent
@@ -663,6 +690,9 @@
   ReusePrivateKey:
     type: "boolean"
 
+  ExternalKey:
+    type: "boolean"
+
   Plugin:
     type: "string"
 
@@ -719,6 +749,13 @@
 
   TenantId:
     type: "string"
+
+  ClientCertificate:
+    type: "string"
+
+  ClientCertificatePassword:
+    type: "string"
+    subtype: "secret"
 
   HostedZone:
     type: "string"
@@ -807,6 +844,9 @@
     type: "boolean"
 
   ReusePrivateKey:
+    type: "boolean"
+
+  ExternalKey:
     type: "boolean"
 
   Plugin:
@@ -987,6 +1027,13 @@
 
   TenantId:
     type: "string"
+
+  ClientCertificate:
+    type: "string"
+
+  ClientCertificatePassword:
+    type: "string"
+    subtype: "secret"
 
   VaultName:
     type: "string"

@@ -458,6 +458,25 @@
    secret: true
 
 -
+ name: Azure Key Vault
+ pluginid: "6dad95a0-5199-4ff1-8de5-ffc7b5c73544"
+ plugintype: "csr"
+ condition: "--csr keyvault"
+ arguments:
+  -
+   name: keyvaultkeytype
+   description: "Type of key to create in the key vault. Valid inputs are rsa (default), ec, and rsa-hsm or ec-hsm for a vault with the premium tier. The size and curve are those in settings.json."
+  -
+   name: keyvaultexportable
+   description: "Allow the private key to be exported from the key vault. Required for Azure services that use a copy of the certificate, such as App Service and Application Gateway."
+  -
+   name: ocsp-must-staple
+   description: "Enable OCSP Must Staple extension on certificate."
+  -
+   name: reuse-privatekey
+   description: "Reuse the same private key for each renewal."
+
+-
  name: Tencent Cloud
  pluginid: "6ea628c3-0f74-68bb-cf17-4fdd3d53f3af"
  plugintype: "validation.dns"
@@ -687,6 +706,13 @@
    name: azuresecret
    description: "Client secret. Found/created under Entra ID > App registrations."
    secret: true
+  -
+   name: azurecertificate
+   description: "Certificate to sign in with instead of a client secret. Path to a .pfx or .pem file with the private key, or on Windows the thumbprint of a certificate in the personal store."
+  -
+   name: azurecertificatepassword
+   description: "Password of the file specified for ‑‑azurecertificate."
+   secret: true
 
 -
  name: Central Certificate Store
@@ -866,6 +892,13 @@
   -
    name: azuresecret
    description: "Client secret. Found/created under Entra ID > App registrations."
+   secret: true
+  -
+   name: azurecertificate
+   description: "Certificate to sign in with instead of a client secret. Path to a .pfx or .pem file with the private key, or on Windows the thumbprint of a certificate in the personal store."
+  -
+   name: azurecertificatepassword
+   description: "Password of the file specified for ‑‑azurecertificate."
    secret: true
 
 -

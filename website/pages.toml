@@ -35,6 +35,9 @@ branch = "main"
 version_file = "src/main/wacs.csproj"
 # The screenshots of the client are terminal windows with their own frame.
 image_style = "window"
+# Markdown files in the root or in docs that are not documentation. The
+# build stops for any other document that has no page.
+skip = ["PULL_REQUEST_TEMPLATE.md"]
 
 [repositories.collector]
 github = "michaelf-coding/FastACME-Collector"
@@ -66,6 +69,9 @@ pages = [
     { slug = "dns-01", source = "DNS-01.md", title = "DNS-01 validation" },
     { slug = "renewals", source = "docs/renewals.md", title = "Renewals and scheduling" },
     { slug = "unattended", source = "docs/unattended.md", title = "Unattended use" },
+    { slug = "notifications", source = "docs/notifications.md", title = "Notifications" },
+    { slug = "azure-key-vault", source = "docs/azure-key-vault.md", title = "Azure Key Vault" },
+    { slug = "group-policy", source = "docs/group-policy.md", title = "Group Policy" },
     { slug = "updates", source = "docs/updates.md", title = "Updates" },
     { slug = "collector", source = "docs/collector.md", title = "Report to a collector" },
     { slug = "troubleshooting", source = "docs/troubleshooting.md", title = "Troubleshooting" },
@@ -85,6 +91,7 @@ title = "Project"
 pages = [
     { slug = "release-notes", generate = "release-notes", source = "docs/release-notes", title = "Release notes" },
     { slug = "contributing", source = "CONTRIBUTING.md", title = "Contributing" },
+    { slug = "code-of-conduct", source = "CODE_OF_CONDUCT.md", title = "Code of conduct" },
     { slug = "security", source = "SECURITY.md", title = "Security policy" },
     { slug = "attribution", source = "ATTRIBUTION.md", title = "Credits" },
 ]
