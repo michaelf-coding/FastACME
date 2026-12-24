@@ -285,25 +285,29 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(build.read_release(root, "1.1.0"), ("1.0.0", False))
         git("tag", "v1.1.0")
         self.assertEqual(build.read_release(root, "1.1.0"), ("1.1.0", True))
+        self.assertEqual(build.read_tags(root), {"v1.0.0", "v1.1.0-rc.1", "v1.1.0"})
 
     def test_notes_after_the_last_release_are_marked(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         folder = root / "docs" / "release-notes"
         folder.mkdir(parents=True)
-        for version in ("1.2.3", "1.3.0"):
+        for version in ("1.2.3", "1.3.0-rc.1", "1.3.0"):
             (folder / f"{version}.md").write_text("x", encoding="utf-8")
         product = {"id": "client", "name": "Client"}
         entry = {"slug": "release-notes", "source": "docs/release-notes", "title": "Release notes"}
 
-        def marked(released: bool) -> list[tuple[str, bool]]:
+        def marked(released: bool, *tags: str) -> list[str]:
             site = build.Site.__new__(build.Site)
             site.pages, site.by_source = [], {}
-            index = site._release_notes(product, dataclasses.replace(repository(root), released=released), entry)
-            return [(page.nav_title, page.unreleased) for page in index.children]
+            checkout = dataclasses.replace(repository(root), released=released, tags=frozenset(tags))
+            index = site._release_notes(product, checkout, entry)
+            return [page.nav_title for page in index.children if page.unreleased]
 
         # The helper names 1.2.3 as the version of the repository.
-        self.assertEqual(marked(released=False), [("1.3.0", True), ("1.2.3", False)])
-        self.assertEqual(marked(released=True), [("1.3.0", False), ("1.2.3", False)])
+        self.assertEqual(marked(False, "v1.2.3"), ["1.3.0", "1.3.0-rc.1"])
+        # A prerelease that has its tag is out, although it is not the last release.
+        self.assertEqual(marked(False, "v1.2.3", "v1.3.0-rc.1"), ["1.3.0"])
+        self.assertEqual(marked(True, "v1.2.3"), [])
 
 
 class ManifestTests(unittest.TestCase):

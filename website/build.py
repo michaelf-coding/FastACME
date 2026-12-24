@@ -58,6 +58,7 @@ class Repository:
     version: str  # the release that the checkout is, or the last one before it
     commit: str
     released: bool  # the checkout is the release that `version` names
+    tags: frozenset[str] = frozenset()  # tags of the checkout, which name its releases and prereleases
 
     def blob_url(self, path: str) -> str:
         kind = "tree" if (self.root / path).is_dir() else "blob"
@@ -138,6 +139,11 @@ def read_release(root: Path, version: str) -> tuple[str, bool]:
     # prereleases, which have a hyphen, are passed over.
     last = git_output(root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*", "HEAD")
     return (last.strip().removeprefix("v") if last else version), False
+
+
+def read_tags(root: Path) -> frozenset[str]:
+    """The tags of a checkout. A copy without Git and a clone without tags have none."""
+    return frozenset((git_output(root, "tag", "--list") or "").split())
 
 
 def version_key(version: str) -> tuple:
@@ -316,6 +322,7 @@ class Site:
                 version=version,
                 commit=read_commit(root),
                 released=released,
+                tags=read_tags(root),
             )
         self.pages: list[Page] = []
         self.by_source: dict[tuple[str, str], Page] = {}
@@ -438,8 +445,11 @@ class Site:
                 product=product["id"],
                 repository=repository,
                 source=f"{entry['source']}/{version}.md",
-                # A branch can hold the notes of the release that is being prepared.
-                unreleased=not repository.released and version_key(version) > version_key(repository.version),
+                # A branch can hold the notes of the release that is being
+                # prepared. A prerelease after the last release has its tag.
+                unreleased=not repository.released
+                and version_key(version) > version_key(repository.version)
+                and f"v{version}" not in repository.tags,
             )
             index.children.append(self._add(page))
         return index
