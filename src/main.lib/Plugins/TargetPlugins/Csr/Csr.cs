@@ -49,19 +49,24 @@ namespace PKISharp.WACS.Plugins.TargetPlugins
  
             // Parse CSR data and extract identifiers
             List<Identifier> alternativeNames;
-            DnsIdentifier commonName;
+            DnsIdentifier? commonName;
             byte[] csrBytes;
             try
             {
                 var pem = PemService.ParsePem<Pkcs10CertificationRequest>(csrString) ?? throw new Exception("Unable to construct Pkcs10CertificationRequest");
                 var info = pem.GetCertificationRequestInfo();
                 csrBytes = pem.GetEncoded();
-                commonName = ParseCn(info);
                 alternativeNames = [.. ParseSan(info)];
-                if (!alternativeNames.Contains(commonName))
+                var subjectName = ParseCn(info);
+                if (subjectName != null && !alternativeNames.Contains(subjectName))
                 {
-                    alternativeNames.Add(commonName);
+                    alternativeNames.Add(subjectName);
                 }
+                if (alternativeNames.Count == 0)
+                {
+                    throw new Exception("The request contains no common name and no alternative names");
+                }
+                commonName = subjectName as DnsIdentifier;
             }
             catch (Exception ex)
             {
@@ -158,23 +163,15 @@ namespace PKISharp.WACS.Plugins.TargetPlugins
         }
 
         /// <summary>
-        /// Get the common name
+        /// Get the common name, which is optional and
+        /// may be a host name or an IP address
         /// </summary>
         /// <param name="info"></param>
         /// <returns></returns>
-        private static DnsIdentifier ParseCn(CertificationRequestInfo info)
+        private static Identifier? ParseCn(CertificationRequestInfo info)
         {
-            var subject = info.Subject;
-            var cnValue = subject.GetValueList(new DerObjectIdentifier("2.5.4.3"));
-            if (cnValue.Count > 0)
-            {
-                var name = cnValue.Cast<string>().ElementAt(0);
-                return new DnsIdentifier(name);
-            } 
-            else
-            {
-                throw new Exception("Unable to parse common name");
-            }
+            var name = info.Subject.GetValueList(new DerObjectIdentifier("2.5.4.3")).Cast<string>().FirstOrDefault();
+            return string.IsNullOrWhiteSpace(name) ? null : Identifier.Parse(name.Trim());
         }
 
         /// <summary>

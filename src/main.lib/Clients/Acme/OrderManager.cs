@@ -90,9 +90,11 @@ namespace PKISharp.WACS.Clients.Acme
                 var orderDetails = await GetFromCache(cacheKey, client, runLevel);
                 if (orderDetails != null)
                 {
+                    // A user-supplied request comes with its own key and is part of the
+                    // cache key, so the cached order can only belong to the same request.
                     var key = new FileInfo(order.KeyPath);
-                    if (key.Exists && FileTrust.Accept(key, settings, log) &&
-                        (orderDetails.Payload.Status == AcmeClient.OrderReady || MatchesRequest(order)))
+                    if (order.Target.UserCsrBytes != null || (key.Exists && FileTrust.Accept(key, settings, log) &&
+                        (orderDetails.Payload.Status == AcmeClient.OrderReady || MatchesRequest(order))))
                     {
                         log.Warning("Using cache. To force a new order within {days} days, run with --{switch}. Beware that you might run into rate limits.", 
                             settings.Cache.ReuseDays, 
