@@ -176,6 +176,25 @@ public sealed class ActionSpoolTests
     }
 
     [TestMethod]
+    public async Task OutcomeIsSavedWhenAReaderHoldsThePreviousOne()
+    {
+        Pin();
+        Assert.AreEqual("renewed", (await ExchangeAsync(Renew(1))).Reason);
+        var reader = new FileStream(Path.Combine(StateFolder, "outcome.json"), FileMode.Open,
+            FileAccess.Read, FileShare.Read | FileShare.Delete);
+        var closed = Task.CompletedTask;
+        var spool = NewSpool();
+        spool.Submit("second", Renew(2, "renewal-2"));
+        await spool.ServeAsync(request =>
+        {
+            closed = Task.Run(async () => { await Task.Delay(200); await reader.DisposeAsync(); });
+            return Handler(request);
+        }, _log);
+        await closed;
+        Assert.AreEqual("renewed", spool.Collect("second", DateTimeOffset.UtcNow)?.Reason);
+    }
+
+    [TestMethod]
     public async Task NewClientStartsAtOneButKeepsHostAttemptLimits()
     {
         Pin();

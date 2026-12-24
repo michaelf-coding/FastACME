@@ -143,3 +143,13 @@ FTPS uses .NET TLS. FastACME 2.8.0 and later omit the GnuTLS libraries and separ
 3. **Test separately.** Exercise a [staging order](#prepare-a-staging-order) and [due renewal](renewals.md#exercise-the-scheduled-path-in-staging) under the intended identity. Check the certificate, plugin cleanup, script arguments and service reloads. A new executable directory alone does not isolate the active settings.
 4. **Pause and back up.** Pause scheduled jobs and wait for active renewals to finish. If paired, follow [upgrade a paired host](collector.md#upgrade-a-paired-host) before replacing files. Keep protected copies of the old binaries, settings, account keys, renewals, cache, provider registrations, scripts and job definitions.
 5. **Switch over and verify.** Install the new files, preserve your active settings and check the production CA and renewal list. Restore the previous reporting mode and resume the scheduled jobs with the new executable. A single job can check multiple renewals. Confirm that no old job still handles the same renewals. Verify the certificate served after renewal. If a check fails, [roll back](renewals.md#switch-over-or-roll-back) with the matching binaries, configuration and bindings.
+
+### Move away from Huawei Cloud DNS
+
+Releases after 2.9.1 do not include the Huawei Cloud plugin. Complete these steps on 2.9.1 before upgrading a host that uses it.
+
+1. Choose another validation method. If the zone stays with Huawei Cloud, delegate the challenge name to acme-dns or another supported provider, or use a DNS script.
+2. Change each affected renewal and each matching global validation setting. Test one renewal in [staging](#prepare-a-staging-order).
+3. Delete the Huawei Cloud plugin libraries. `wacs --update` stops without changing anything while the plugin is installed.
+
+After an upgrade, FastACME skips any renewal that still uses the plugin, logs an error and leaves its file unchanged. A global validation setting that uses the plugin no longer applies, and FastACME cannot save changes to the global settings. To recover, restore the matching 2.9.1 client and plugin, then complete the steps above.
