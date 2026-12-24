@@ -486,7 +486,7 @@ Default: 600
 
 Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
       <string id="Script_PowershellExecutablePath">Script.PowershellExecutablePath</string>
-      <string id="Script_PowershellExecutablePath_Help">Customize this value to use a different version of Powershell to execute .ps1 scripts. E.g. C:\\Program Files\\PowerShell\\6.0.0\\pwsh.exe for Powershell Core 6.
+      <string id="Script_PowershellExecutablePath_Help">Customize this value to use a different version of Powershell to execute .ps1 scripts. E.g. C:\\Program Files\\PowerShell\\6.0.0\\pwsh.exe for Powershell Core 6. Use a full path, or a file name without a folder. powershell.exe is taken from the Windows system folder, any other name is looked up in the PATH.
 
 Default: powershell.exe
 
