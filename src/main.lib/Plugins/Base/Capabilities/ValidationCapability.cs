@@ -35,6 +35,14 @@ namespace PKISharp.WACS.Plugins.Base.Capabilities
             Task.FromResult(State.EnabledState());
     }
 
+    public class DnsPersistValidationCapability(Target target) : ValidationCapability
+    {
+        protected readonly Target Target = target;
+        public override IEnumerable<string> ChallengeTypes => [Constants.DnsPersist01ChallengeType];
+        public override Task<State> ExecutionState() => ConfigurationState();
+        public override Task<State> ConfigurationState() => new DnsValidationCapability(Target).ConfigurationState();
+    }
+
     public class TlsValidationCapability(Target target) : ValidationCapability
     {
         protected readonly Target Target = target;

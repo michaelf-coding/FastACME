@@ -52,7 +52,7 @@ Confirm that the startup address points to the staging CA. Choose **M** for full
 
 ## Issue and renew a certificate
 
-Choose HTTP-01, DNS-01 or TLS-ALPN-01 for validation. For a wildcard such as `*.example.org`, use DNS-01. Test the installation on a non-production name before scheduling renewal.
+Choose HTTP-01, DNS-01 or TLS-ALPN-01 for validation. For a wildcard such as `*.example.org`, use DNS-01. If your CA supports it, [persistent DNS validation](docs/persistent-dns.md) needs only one permanent TXT record and no DNS credentials. Test the installation on a non-production name before scheduling renewal.
 
 <table>
   <tr>
@@ -143,6 +143,7 @@ On Linux with systemd, the reporter hands signed requests to a [separate action 
 
 - [Build on Windows](docs/getting-started.md#build-the-client) or [Linux](docs/getting-started.md#build-on-linux) with Git, the pinned submodules and the [SDK specified in global.json](global.json).
 - [Release verification](docs/release-checks.md) covers downloads, checksums and reproducing the build.
+- [Persistent DNS validation](docs/persistent-dns.md) covers the permanent TXT record for `dns-persist-01`.
 - [DNS-01 operations](DNS-01.md) and [renewals](docs/renewals.md) cover configuration, migration and rollback.
 - [Updates](docs/updates.md) cover the daily check, one-step updates and going back to the previous version.
 - [Group Policy](docs/group-policy.md) manages the settings of all machines in a Windows domain.
