@@ -711,6 +711,54 @@ public sealed class RenewalCacheTests
         }
     }
 
+    /// <summary>
+    /// An order that still needs a request can continue without a local key
+    /// </summary>
+    [TestMethod]
+    [DataRow(AcmeClient.OrderReady, "/order/1")]
+    [DataRow(AcmeClient.OrderProcessing, "/order/2")]
+    [DataRow(AcmeClient.OrderValid, "/order/2")]
+    public async Task ExternalKeyOnlyResumesOrdersWithoutRequest(string status, string expected)
+    {
+        _renewal.CsrPluginOptions = new ExternalKeyOptions();
+        using var server = new OrderHandler(status);
+        using var http = new HttpClient(server);
+        var client = Client(http);
+        var manager = new OrderManager(_log, _settings, _factory);
+        Assert.AreEqual("/order/1", (await manager.GetOrCreate(Order(), client, null, RunLevel.Unattended))?.OrderUrl);
+        Assert.AreEqual(expected, (await manager.GetOrCreate(Order(), client, null, RunLevel.Unattended))?.OrderUrl);
+    }
+
+    /// <summary>
+    /// The store must be able to finish a certificate after an interruption
+    /// </summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task CachedCertificateWithoutKeyIsOnlyUsedForExternalKeys(bool external)
+    {
+        _renewal.CsrPluginOptions = external ? new ExternalKeyOptions() : new EcOptions();
+        var cached = await _cache.StorePfx(Order(), Certificate(Host, -1, 90, includeKey: false));
+        using var server = new OrderHandler(AcmeClient.OrderValid);
+        using var http = new HttpClient(server);
+        var client = Client(http);
+        var input = new Mock.Services.InputService([]);
+        using var scope = IssuerScope();
+        var context = new OrderContext(scope, Order(), RunLevel.Unattended);
+        var validator = new RenewalValidator(null!, _settings, _log, null!, client, null!, new(_log));
+        var fresh = Certificate(Host, -1, 90).WithPrivateKey;
+        var processor = new OrderProcessor(null!, _log, input, _settings, new Issuer(fresh), _cache, validator,
+            new DueDateRuntimeService(_settings, _log, input), new(_log), client);
+        await processor.PrepareOrders([context], []);
+        await processor.ExecuteOrders([context], RunLevel.Unattended);
+        Assert.AreEqual(external ? cached.Thumbprint : fresh.Thumbprint, context.NewCertificate?.Thumbprint);
+    }
+
+    private sealed class ExternalKeyOptions : CsrPluginOptions
+    {
+        public override bool ExternalKey => true;
+    }
+
     [TestMethod]
     [DataRow("order")]
     [DataRow("key")]

@@ -22,13 +22,21 @@ namespace PKISharp.WACS.Configuration.Settings
                 return this;
             }
             var newSettings = Settings.ToList();
-            newSettings.Insert(0, settings);
+            newSettings.Insert(Policy == null ? 0 : 1, settings);
             return new InheritSettings(newSettings)
             {
+                Policy = Policy,
                 BaseUri = uri ?? BaseUri,
                 Valid = Valid
             };
         }
+
+        /// <summary>
+        /// Settings enforced by policy, which stay ahead of all others in the chain
+        /// </summary>
+        public Settings? Policy { get; private init; }
+        public static InheritSettings Create(Settings global, Settings? policy) =>
+            policy == null ? new(global) : new(policy, global) { Policy = policy };
 
         public readonly IEnumerable<Settings> Settings = settings;
         public IUiSettings UI => new InheritUiSettings(Settings.Select(c => c.UI));

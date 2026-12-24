@@ -25,6 +25,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 
         public string? SubscriptionId { get; set; }
         public string? TenantId { get; set; }
+        public string? ClientCertificate { get; set; }
+        public ProtectedString? ClientCertificatePassword { get; set; }
         public string? VaultName { get; set; }
         public string? CertificateName { get; set; }
         /// <summary>

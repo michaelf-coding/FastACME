@@ -90,11 +90,7 @@ namespace PKISharp.WACS.Clients.Acme
                 var orderDetails = await GetFromCache(cacheKey, client, runLevel);
                 if (orderDetails != null)
                 {
-                    // A user-supplied request comes with its own key and is part of the
-                    // cache key, so the cached order can only belong to the same request.
-                    var key = new FileInfo(order.KeyPath);
-                    if (order.Target.UserCsrBytes != null || (key.Exists && FileTrust.Accept(key, settings, log) &&
-                        (orderDetails.Payload.Status == AcmeClient.OrderReady || MatchesRequest(order))))
+                    if (HasUsableKey(order, orderDetails))
                     {
                         log.Warning("Using cache. To force a new order within {days} days, run with --{switch}. Beware that you might run into rate limits.", 
                             settings.Cache.ReuseDays, 
@@ -106,6 +102,25 @@ namespace PKISharp.WACS.Clients.Acme
                 }
             }
             return await CreateOrder(cacheKey, client, orderParameters, order.Target);
+        }
+
+        // The CSR of an external key is not known here, so only orders that
+        // still wait for one can be continued.
+        private bool HasUsableKey(Order order, AcmeOrderDetails orderDetails)
+        {
+            // A user-supplied request comes with its own key and is part of the
+            // cache key, so the cached order can only belong to the same request.
+            if (order.Target.UserCsrBytes != null)
+            {
+                return true;
+            }
+            var ready = orderDetails.Payload.Status == AcmeClient.OrderReady;
+            if (order.Renewal.CsrPluginOptions?.ExternalKey == true)
+            {
+                return ready;
+            }
+            var key = new FileInfo(order.KeyPath!);
+            return key.Exists && FileTrust.Accept(key, settings, log) && (ready || MatchesRequest(order));
         }
 
         // Finalized orders already have a CSR. A key at the expected path

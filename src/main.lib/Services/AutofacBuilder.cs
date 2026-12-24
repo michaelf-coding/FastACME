@@ -84,8 +84,11 @@ namespace PKISharp.WACS.Services
         public ILifetimeScope Order(ILifetimeScope execution, Order order)
         {
             //log.Verbose("Autofac: creating {name} scope with parent {tag}", nameof(Order), execution.Tag);
-            var ret = execution.BeginLifetimeScope($"order-{order.CacheKeyPart ?? "main"}", builder => 
-                builder.RegisterInstance(order.Target));
+            var ret = execution.BeginLifetimeScope($"order-{order.CacheKeyPart ?? "main"}", builder =>
+            {
+                builder.RegisterInstance(order);
+                builder.RegisterInstance(order.Target);
+            });
             ret = PluginBackend<ICsrPlugin, CsrPluginOptions>(ret, order.Renewal.CsrPluginOptions ?? new RsaOptions(), "csr");
             return ret;
         }
