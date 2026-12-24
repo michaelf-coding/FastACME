@@ -30,6 +30,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
@@ -202,28 +203,30 @@ public sealed class MlDsaTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
+    [SupportedOSPlatform("windows")]
     public void WindowsStoreKeepsPrivateKey(bool exportable)
     {
-        if (!OperatingSystem.IsWindows())
+        // Same location as the store plugin, because the lookup of key files is limited to it
+        if (!OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess)
         {
-            Assert.Inconclusive("Requires Windows");
-            return;
+            Assert.Inconclusive("Requires Windows and administrator rights");
         }
         var settings = new MockSettingsService(new Settings
         {
             Store = new() { CertificateStore = new() { PrivateKeyExportable = exportable } }
         });
         var certificate = Certificate(FixtureKey());
-        using var client = new CertificateStoreClient("My", StoreLocation.CurrentUser, _log, settings);
+        using var client = new CertificateStoreClient("My", StoreLocation.LocalMachine, _log, settings);
         if (!MLDsa.IsSupported)
         {
-            Assert.ThrowsExactly<PlatformNotSupportedException>(() => client.InstallCertificate(certificate, X509KeyStorageFlags.UserKeySet));
+            Assert.ThrowsExactly<PlatformNotSupportedException>(() => client.InstallCertificate(certificate, X509KeyStorageFlags.MachineKeySet));
             Assert.IsNull(client.FindByThumbprint(certificate.Thumbprint));
             return;
         }
+        var keyFile = default(FileInfo);
         try
         {
-            client.InstallCertificate(certificate, X509KeyStorageFlags.UserKeySet);
+            client.InstallCertificate(certificate, X509KeyStorageFlags.MachineKeySet);
             using var stored = client.FindByThumbprint(certificate.Thumbprint);
             Assert.IsNotNull(stored);
             Assert.IsTrue(stored.HasPrivateKey);
@@ -233,11 +236,13 @@ public sealed class MlDsaTests
 #pragma warning restore SYSLIB5006
             byte[] data = [1, 2, 3];
             Assert.IsTrue(publicKey!.VerifyData(data, privateKey!.SignData(data)));
-            Assert.IsNotNull(new FindPrivateKey(_log).Find(stored));
+            keyFile = new FindPrivateKey(_log).Find(stored);
+            Assert.IsNotNull(keyFile);
         }
         finally
         {
             client.UninstallCertificate(certificate.Thumbprint);
+            keyFile?.Delete();
         }
     }
 
