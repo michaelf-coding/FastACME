@@ -4,7 +4,7 @@
 
 Reporting is off by default. You can pair a machine, send a report on demand or run a separate reporting service. Renewal jobs keep their own schedule.
 
-This guide covers FastACME 2.9.1 with [FastACME Collector 1.4.0 or later](https://github.com/michaelf-coding/FastACME-Collector/releases). The two projects release independently. For earlier builds, use the guides for your installed versions. Check `wacs --collector help` before pairing.
+This guide covers FastACME 2.10.0-rc.1 with [FastACME Collector 1.4.0 or later](https://github.com/michaelf-coding/FastACME-Collector/releases). The two projects release independently. For earlier builds, use the guides for your installed versions. Check `wacs --collector help` before pairing.
 
 The collector's optional [read-only API](https://github.com/michaelf-coding/FastACME-Collector/blob/main/docs/api.md) uses mutual TLS. Every authorized reader can see all published certificate rows. The API cannot request renewals.
 

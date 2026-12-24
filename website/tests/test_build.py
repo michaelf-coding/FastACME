@@ -79,6 +79,12 @@ class MarkdownTests(unittest.TestCase):
         versions = ["2.9.1", "2.10.0", "2.5.0", "10.0.0"]
         self.assertEqual(sorted(versions, key=build.version_key), ["2.5.0", "2.9.1", "2.10.0", "10.0.0"])
 
+    def test_a_prerelease_sorts_before_its_release(self):
+        versions = ["2.10.0", "2.10.0-rc.10", "2.9.1", "2.10.0-rc.2", "2.10.1"]
+        self.assertEqual(
+            sorted(versions, key=build.version_key), ["2.9.1", "2.10.0-rc.2", "2.10.0-rc.10", "2.10.0", "2.10.1"]
+        )
+
     def test_page_header_lines_are_removed(self):
         text = "\n[FastACME](../README.md) / Renewals\n\nText with [FastACME](../README.md) / later.\n"
         self.assertEqual(build.Site._strip_breadcrumb(text), "\n\nText with [FastACME](../README.md) / later.\n")

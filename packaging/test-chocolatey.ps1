@@ -20,6 +20,20 @@ function Invoke-Checked {
 	if ($LASTEXITCODE -ne 0) { throw "$Command failed with exit code $LASTEXITCODE." }
 }
 
+# Packages are written for stable versions only. A candidate is tested under the version of its release.
+if ($version.Contains("-")) {
+	$stable = $version.Split("-")[0]
+	$renamed = Join-Path $root "out/release-$stable"
+	New-Item $renamed -ItemType Directory -Force | Out-Null
+	Get-ChildItem $release -Filter "*-setup.exe" | ForEach-Object {
+		Copy-Item $_.FullName (Join-Path $renamed $_.Name.Replace("v$version.", "v$stable."))
+	}
+	Get-ChildItem $renamed -Filter "*-setup.exe" | ForEach-Object {
+		"$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+	} | Set-Content (Join-Path $renamed "SHA256SUMS.txt")
+	$version, $release = $stable, $renamed
+}
+
 Invoke-Checked { python (Join-Path $PSScriptRoot "write_packages.py") $version $release $packages ([uri] $release).AbsoluteUri }
 Invoke-Checked { choco pack (Join-Path $packages "chocolatey/fastacme.nuspec") --outputdirectory $packages }
 Invoke-Checked { choco install fastacme --source $packages --yes --no-progress --params "'/Components:dns\route53'" }
