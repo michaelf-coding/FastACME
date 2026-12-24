@@ -113,7 +113,7 @@ public sealed class MlDsaTests
         var renewed = await second.GenerateCsr(Target(), path);
 
         Assert.IsTrue(renewed.Verify());
-        Assert.AreEqual(original.GetPublicKey(), renewed.GetPublicKey());
+        Assert.IsTrue(PemService.PublicKeyEquals(original.GetPublicKey(), renewed.GetPublicKey()));
     }
 
     [TestMethod]
@@ -132,7 +132,7 @@ public sealed class MlDsaTests
         StringAssert.StartsWith(pem, password == null ? "-----BEGIN PRIVATE KEY-----" : "-----BEGIN ENCRYPTED PRIVATE KEY-----");
         using var reader = new PemReader(new StringReader(pem), new Password(password ?? ""));
         var parsed = (MLDsaPrivateKeyParameters)reader.ReadObject();
-        Assert.AreEqual(key.GetPublicKey(), parsed.GetPublicKey());
+        Assert.IsTrue(PemService.PublicKeyEquals(key.GetPublicKey(), parsed.GetPublicKey()));
         Assert.AreEqual(MLDsaPrivateKeyParameters.Format.SeedOnly, parsed.PreferredFormat);
     }
 
@@ -172,8 +172,8 @@ public sealed class MlDsaTests
         Assert.AreEqual("1.3.6.1.5.5.7.6.67", certificate.Leaf.CertificateStructure.SignatureAlgorithm.Algorithm.Id);
         Assert.AreEqual(Host, certificate.SanNames.Single().Value);
         Assert.IsFalse(certificate.Intermediates.Any());
-        Assert.AreEqual(key.GetPublicKey(), ((MLDsaPrivateKeyParameters)certificate.PrivateKey!).GetPublicKey());
-        Assert.AreEqual(key.GetPublicKey(), certificate.Leaf.GetPublicKey());
+        Assert.IsTrue(PemService.PublicKeyEquals(key.GetPublicKey(), ((MLDsaPrivateKeyParameters)certificate.PrivateKey!).GetPublicKey()));
+        Assert.IsTrue(PemService.PublicKeyEquals(key.GetPublicKey(), certificate.Leaf.GetPublicKey()));
         // The optional landmark-relative certificate is left alone
         CollectionAssert.AreEqual(new[] { "/finalize", "/certificate" }, handler.Requests);
 

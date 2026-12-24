@@ -4,7 +4,6 @@ using Org.BouncyCastle.Asn1.Pkcs;
 using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Operators;
-using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Pkcs;
 using PKISharp.WACS.DomainObjects.Identifiers;
 using PKISharp.WACS.Extensions;
@@ -145,13 +144,7 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
                 {
                     try
                     {
-                        _keyPair = PemService.ParsePem<object>(_cacheData) switch
-                        {
-                            AsymmetricCipherKeyPair pair => pair,
-                            // Stored as PKCS#8, which is not read back as a pair
-                            MLDsaPrivateKeyParameters key => new AsymmetricCipherKeyPair(key.GetPublicKey(), key),
-                            _ => throw new InvalidDataException("key")
-                        };
+                        _keyPair = PemService.ParseKeyPair(_cacheData) ?? throw new InvalidDataException("key");
                     }
                     catch
                     {

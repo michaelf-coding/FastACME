@@ -678,20 +678,23 @@ public sealed class RenewalCacheTests
     }
 
     [TestMethod]
-    [DataRow("match")]
-    [DataRow("missing")]
-    [DataRow("different")]
-    public async Task ProcessingOrderOnlyResumesWithTheSubmittedKey(string key)
+    [DataRow("match", false)]
+    [DataRow("missing", false)]
+    [DataRow("different", false)]
+    [DataRow("match", true)]
+    [DataRow("different", true)]
+    public async Task ProcessingOrderOnlyResumesWithTheSubmittedKey(string key, bool mlDsa)
     {
         using var server = new OrderHandler(AcmeClient.OrderProcessing);
         using var http = new HttpClient(server);
         var client = Client(http);
-        var initial = await CreateCachedOrder(client);
+        ICsrPlugin Plugin() => mlDsa ? new MlDsa(_log, _settings, _factory, new()) : new Ec(_log, _settings, _factory, new());
+        var initial = await CreateCachedOrder(client, Plugin());
         if (key == "missing") { File.Delete(initial.KeyPath!); }
         if (key == "different")
         {
             File.Delete(initial.KeyPath!);
-            ICsrPlugin other = new Ec(_log, _settings, _factory, new());
+            var other = Plugin();
             await other.GenerateCsr(initial.Target, initial.KeyPath);
         }
 
@@ -823,13 +826,13 @@ public sealed class RenewalCacheTests
         new ServiceDirectory { NewNonce = "/nonce", NewOrder = "/new" },
         new(new AccountDetails { Kid = "https://example.test/account/1", Payload = new() }, new AccountSigner("ES256")));
 
-    private async Task<Order> CreateCachedOrder(AcmeClient client)
+    private async Task<Order> CreateCachedOrder(AcmeClient client, ICsrPlugin? plugin = null)
     {
         var order = Order();
         var manager = new OrderManager(_log, _settings, _factory);
         var details = await manager.GetOrCreate(order, client, null, RunLevel.Unattended);
         Assert.AreEqual("/order/1", details?.OrderUrl);
-        ICsrPlugin plugin = new Ec(_log, _settings, _factory, new());
+        plugin ??= new Ec(_log, _settings, _factory, new());
         var csr = await plugin.GenerateCsr(order.Target, order.KeyPath);
         await _cache.StoreCsr(order, PemService.GetPem("CERTIFICATE REQUEST", csr.GetDerEncoded()));
         return order;
