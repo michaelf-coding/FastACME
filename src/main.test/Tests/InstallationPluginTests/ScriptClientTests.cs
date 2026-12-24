@@ -232,17 +232,25 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             File.WriteAllText(path, "");
             Assert.AreEqual(path, ScriptClient.FindPowerShell(path));
 
+            var relative = $"custom-shell-{Guid.NewGuid():N}";
             var original = Environment.GetEnvironmentVariable("PATH");
             try
             {
                 Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator, ".", "", folder, original));
                 Assert.AreEqual(path, ScriptClient.FindPowerShell("custom-shell"));
-                Environment.SetEnvironmentVariable("PATH", Path.GetRelativePath(Environment.CurrentDirectory, folder));
+                // Relative to the current folder, which may be on another drive than the temporary folder
+                Directory.CreateDirectory(relative);
+                File.WriteAllText(Path.Combine(relative, name), "");
+                Environment.SetEnvironmentVariable("PATH", relative);
                 Assert.ThrowsExactly<InvalidOperationException>(() => ScriptClient.FindPowerShell("custom-shell"));
             }
             finally
             {
                 Environment.SetEnvironmentVariable("PATH", original);
+                if (Directory.Exists(relative))
+                {
+                    Directory.Delete(relative, true);
+                }
             }
             Assert.ThrowsExactly<InvalidOperationException>(() => ScriptClient.FindPowerShell(Path.Combine("tools", name)));
         }
