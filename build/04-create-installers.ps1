@@ -17,16 +17,26 @@ function Find-InnoSetup {
 	return $compiler
 }
 
-# The name that the program shows for a plugin, or the short name when it has no other
+# The name that the program shows for a plugin, or the short name when it has no other.
+# Returns nothing for plugins that are also built into the client.
 function Get-PluginLabel {
 	param($Name)
 	$code = Get-ChildItem (Join-Path $Root "src/$Name") -Filter *.cs -File | Get-Content -Raw | Out-String
-	$plugin = [regex]::Match($code, '\[IPlugin\.Plugin.*?"[0-9a-f-]{36}",\s*"(?<short>[^"]+)".*?External = true', "Singleline, IgnoreCase")
-	if (-not $plugin.Success) {
+	$plugin = [regex]::Match($code, '\[IPlugin\.Plugin.*?\)\]', "Singleline").Value
+	if (-not $plugin) {
 		throw "No plugin definition found in src/$Name."
 	}
-	$label = [regex]::Match($plugin.Value, '\bName = "(?<name>[^"]+)"')
-	return $label.Success ? $label.Groups["name"].Value : $plugin.Groups["short"].Value
+	if ($plugin -notmatch 'External = true') {
+		return $null
+	}
+	if ($plugin -cnotmatch '\bName = "(?<label>[^"]+)"' -and $plugin -notmatch '"[0-9a-f-]{36}",\s*"(?<label>[^"]+)"') {
+		throw "No name found for the plugin in src/$Name."
+	}
+	$label = $Matches["label"]
+	if ($plugin -match 'Provider = "(?<provider>[^"]+)"' -and $Matches["provider"] -ne $label) {
+		$label += " ($($Matches["provider"]))"
+	}
+	return $label
 }
 
 # One optional component for each plugin archive
@@ -37,7 +47,10 @@ function Write-PluginScript {
 	$components = @("[Components]")
 	$files = @("[Files]")
 	$known = @{}
-	foreach ($plugin in Import-CliXml -Path (Join-Path $Publish "plugins.xml")) {
+	$plugins = Import-CliXml -Path (Join-Path $Publish "plugins.xml")
+	foreach ($plugin in $plugins) {
+		$label = Get-PluginLabel $plugin.Name
+		if (-not $label) { continue }
 		$kind = $groups.Keys | Where-Object { $plugin.Name.StartsWith("plugin.$_.") } | Select-Object -First 1
 		$library = @($plugin.Files | Where-Object { $_ -match '^PKISharp\.WACS\.Plugins\.\w+Plugins\.\w+\.dll$' })
 		if (-not $kind -or $library.Count -ne 1) {
@@ -46,10 +59,10 @@ function Write-PluginScript {
 		$group = $groups[$kind]
 		if (-not $known.ContainsKey($group)) {
 			$known[$group] = $true
-			$components += "Name: ""$group""; Description: ""$($titles[$group])""; Types: custom; Flags: disablenouninstallwarning"
+			$components += "Name: ""$group""; Description: ""$($titles[$group])""; Flags: disablenouninstallwarning"
 		}
 		$component = "$group\$($plugin.Name.Split('.')[-1])"
-		$components += "Name: ""$component""; Description: ""$(Get-PluginLabel $plugin.Name)""; Flags: disablenouninstallwarning"
+		$components += "Name: ""$component""; Description: ""$label""; Flags: disablenouninstallwarning"
 		foreach ($file in $plugin.Files) {
 			$source = Join-Path $Publish "plugins/$($plugin.Name)/$file"
 			$files += "Source: ""$source""; DestDir: ""{app}""; Flags: ignoreversion; Check: PluginWanted('$component', '$($library[0])')"

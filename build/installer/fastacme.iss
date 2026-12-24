@@ -64,7 +64,7 @@ SignedUninstallerDir={#SignedUninstallerDir}
 #endif
 
 [Messages]
-SelectComponentsLabel2=Select the plugins to install. FastACME already includes HTTP, TLS-ALPN, acme-dns and script validation. You can run Setup again later to add plugins.
+SelectComponentsLabel2=Select the plugins to install. FastACME already includes HTTP, FTP, WebDAV, TLS-ALPN, acme-dns and script validation. You can run Setup again later to add plugins.
 FinishedLabel=Setup has installed [name]. Run wacs from an elevated prompt to create your first certificate.
 FinishedLabelNoIcons=Setup has installed [name]. Run wacs from an elevated prompt to create your first certificate.
 
