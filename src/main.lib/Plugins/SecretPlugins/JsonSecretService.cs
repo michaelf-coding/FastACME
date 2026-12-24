@@ -26,6 +26,12 @@ namespace PKISharp.WACS.Plugins.SecretPlugins
         private CredentialEntryCollection? _secrets;
 
         /// <summary>
+        /// The file exists but its content is not available, so saving
+        /// would replace secrets that are not in memory
+        /// </summary>
+        private bool _unreadable;
+
+        /// <summary>
         /// Make references to this provider unique from 
         /// references in other providers
         /// </summary>
@@ -48,6 +54,7 @@ namespace PKISharp.WACS.Plugins.SecretPlugins
                 FileTrust.Require(_file, settings, log);
             }
             CredentialEntryCollection? parsed;
+            _unreadable = false;
             try
             {
                 if (_file.Exists)
@@ -72,9 +79,34 @@ namespace PKISharp.WACS.Plugins.SecretPlugins
             }
             catch (Exception ex)
             {
+                _unreadable = true;
                 log.Error("Unable to read {filename}: {message}", _file.Name, ex.Message);
             }
             return _secrets;
+        }
+
+        /// <summary>
+        /// Find an entry by its key. Keys are not case-sensitive, but files written by earlier
+        /// versions may contain keys that only differ in case, so an exact match goes first.
+        /// </summary>
+        /// <param name="key"></param>
+        /// <returns></returns>
+        private CredentialEntry? Find(string? key) =>
+            _secrets?.Entries?.FirstOrDefault(x => string.Equals(x.Key, key, StringComparison.Ordinal)) ??
+            _secrets?.Entries?.FirstOrDefault(x => string.Equals(x.Key, key, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// Load the file before a change and make sure that
+        /// saving it again keeps the existing secrets
+        /// </summary>
+        /// <returns></returns>
+        private async Task InitForChange()
+        {
+            await Init();
+            if (_unreadable)
+            {
+                throw new InvalidOperationException($"The secrets in {_file?.FullName} were not changed because the file cannot be read. Repair the file or restore it from a backup.");
+            }
         }
 
         /// <summary>
@@ -82,8 +114,11 @@ namespace PKISharp.WACS.Plugins.SecretPlugins
         /// </summary>
         /// <param name="identifier"></param>
         /// <returns></returns>
-        public async Task<string?> GetSecret(string? identifier) => 
-            (await Init())?.Entries?.FirstOrDefault(x => string.Equals(x.Key, identifier, StringComparison.OrdinalIgnoreCase))?.Secret?.Value;
+        public async Task<string?> GetSecret(string? identifier)
+        {
+            await Init();
+            return Find(identifier)?.Secret?.Value;
+        }
 
         /// <summary>
         /// Add or overwrite secret, return the key to store
@@ -92,8 +127,8 @@ namespace PKISharp.WACS.Plugins.SecretPlugins
         /// <param name="secret"></param>
         public async Task PutSecret(string identifier, string secret)
         {
-            var data = await Init();
-            var existing = data?.Entries?.FirstOrDefault(x => x.Key == identifier);
+            await InitForChange();
+            var existing = Find(identifier);
             if (existing != null)
             {
                 existing.Secret = psFactory.Create(secret);
@@ -134,7 +169,8 @@ namespace PKISharp.WACS.Plugins.SecretPlugins
 
         public async Task DeleteSecret(string key)
         {
-            var item = _secrets?.Entries?.Where(x => x.Key == key).FirstOrDefault();
+            await InitForChange();
+            var item = Find(key);
             if (item != null)
             {
                 _ = _secrets?.Entries?.Remove(item);
