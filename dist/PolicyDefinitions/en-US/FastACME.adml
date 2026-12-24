@@ -565,12 +565,12 @@ Default: false
 Enabled sets this to true and Disabled sets it to false on all computers in scope. Not Configured uses the value from settings.json.</string>
       <string id="Validation_Dns_Substitution">Substitution</string>
       <string id="Validation_Dns_Substitution_Enabled">Validation.Dns.Substitution.Enabled</string>
-      <string id="Validation_Dns_Substitution_Enabled_Help">If your goal is to get a certificate for example.com using DNS validation, but the DNS service for that domain does not support automation, there is no plugin available for it and/or your security policy doesn't allow third party tools like simple-acme to access the DNS configuration, then you can set up a CNAME from _acme-challenge.example.com to another (sub)domain under your control that doesn't have these limitations.
+      <string id="Validation_Dns_Substitution_Enabled_Help">If your goal is to get a certificate for example.com using DNS validation, but the DNS service for that domain does not support automation, there is no plugin available for it and/or your security policy doesn't allow third party tools like FastACME to access the DNS configuration, then you can set up a CNAME from _acme-challenge.example.com to another (sub)domain under your control that doesn't have these limitations.
 acme-dns is based on this principle, but the same trick can be applied to any of the DNS plugins. Set this value to false to disable the feature.
 
 Default: true
 
-Note that for the program to understand your DNS setup, the CNAME record will have to visible to it. If you have a complicated DNS setup with an internal-facing "split brain" that is lacking the relevant records, you can let simple-acme use a public DNS server like 1.1.1.1 instead of your system server using the DnsServers setting.
+Note that for the program to understand your DNS setup, the CNAME record will have to visible to it. If you have a complicated DNS setup with an internal-facing "split brain" that is lacking the relevant records, you can let FastACME use a public DNS server like 1.1.1.1 instead of your system server using the DnsServers setting.
 
 Enabled sets this to true and Disabled sets it to false on all computers in scope. Not Configured uses the value from settings.json.</string>
       <string id="Validation_Dns_PropagationDelay">Validation.Dns.PropagationDelay</string>
@@ -692,7 +692,7 @@ Enabled applies this value to all computers in scope, before settings.json and t
 
 Default: false
 
-Note that this setting doesn't apply retroactively, but only to certificates issued from the moment that setting has changed. For tips about migration please refer to this page.
+Note that this setting doesn't apply retroactively, but only to certificates issued from the moment that setting has changed.
 
 Enabled sets this to true and Disabled sets it to false on all computers in scope. Not Configured uses the value from settings.json.</string>
       <string id="Store_CertificateStore_UseNextGenerationCryptoApi">Store.CertificateStore.UseNextGenerationCryptoApi</string>
