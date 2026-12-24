@@ -1,0 +1,13 @@
+{{- if eq .Type "alert" -}}
+{{- $labels := dict "note" "Note" "tip" "Tip" "important" "Important" "warning" "Warning" "caution" "Caution" -}}
+{{- $kind := .AlertType | lower -}}
+{{- if not (index $labels $kind) }}{{ $kind = "note" }}{{ end -}}
+<div class="alert alert-{{ $kind }}">
+  <p class="alert-title">{{ partial "icon.html" $kind }}{{ with .AlertTitle }}{{ . }}{{ else }}{{ index $labels $kind }}{{ end }}</p>
+  {{ .Text }}
+</div>
+{{- else -}}
+<blockquote>
+  {{ .Text }}
+</blockquote>
+{{- end }}

@@ -1,0 +1,23 @@
+{{- /*
+  A code block with a copy button. Data formats are highlighted.
+  Commands are not, because the highlighter marks parts of host names
+  and paths as if they had a meaning.
+*/ -}}
+{{- $language := .Type | lower -}}
+{{- $number := add .Ordinal 1 -}}
+{{- $id := printf "code-%d" $number -}}
+{{- $names := dict "sh" "shell" "bash" "shell" "powershell" "PowerShell" "bat" "command prompt" "json" "JSON" "ini" "INI" -}}
+{{- $name := index $names $language | default "code" -}}
+<div class="code">
+  <span class="copy needs-script">
+    <button type="button" class="copy-button" command="--copy" commandfor="{{ $id }}" aria-label="Copy {{ $name }} block {{ $number }}">{{ partial "icon.html" "copy" }}{{ partial "icon.html" "check" }}</button>
+    <span class="tip" role="status"></span>
+  </span>
+  <div class="code-body" id="{{ $id }}">
+    {{- if in (slice "json" "ini" "yaml" "toml" "xml") $language -}}
+    {{- (transform.HighlightCodeBlock . (dict "lineNos" false)).Wrapped -}}
+    {{- else -}}
+    <pre tabindex="0"><code>{{ .Inner }}</code></pre>
+    {{- end -}}
+  </div>
+</div>

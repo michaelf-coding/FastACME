@@ -1,0 +1,8 @@
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    {{- range .Ancestors.Reverse }}
+    <li><a href="{{ if .IsHome }}/{{ else }}{{ .Params.path }}/{{ end }}">{{ if .IsHome }}Docs{{ else }}{{ .Params.crumb | default .LinkTitle }}{{ end }}</a></li>
+    {{- end }}
+    <li aria-current="page">{{ .Params.crumb | default .LinkTitle }}</li>
+  </ol>
+</nav>

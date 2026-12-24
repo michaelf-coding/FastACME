@@ -1,0 +1,9 @@
+{{- /* Every page of the given navigation items in reading order. */ -}}
+{{- $flat := slice -}}
+{{- range . -}}
+  {{- $flat = $flat | append (dict "title" .title "path" .path) -}}
+  {{- with .children -}}
+    {{- $flat = $flat | append (partial "nav-flat.html" .) -}}
+  {{- end -}}
+{{- end -}}
+{{- return $flat -}}

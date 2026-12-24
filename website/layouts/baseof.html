@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"{{ if site.Params.offline }} data-offline{{ end }}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>try{var c=localStorage.getItem("color-scheme");if(c==="light"||c==="dark")document.querySelector('meta[name="color-scheme"]').content=c}catch(e){}</script>
+{{- $product := partial "product.html" . }}
+{{- $description := .Description | default hugo.Data.site.description }}
+<title>{{ block "title" . }}{{ .Title }}{{ with partial "product.html" . }}{{ if ne $.Title .name }} · {{ .name }}{{ end }}{{ end }} · {{ hugo.Data.site.title }}{{ end }}</title>
+<meta name="description" content="{{ $description }}">
+{{- block "base" . }}{{ end }}
+{{- with site.Params.canonical }}
+{{- $address := printf "%s%s" (strings.TrimSuffix "/" .) ($.Params.path | default "") | printf "%s/" }}
+<link rel="canonical" href="{{ $address }}">
+<meta property="og:url" content="{{ $address }}">
+{{- end }}
+<meta property="og:title" content="{{ .Title }}">
+<meta property="og:description" content="{{ $description }}">
+<meta property="og:type" content="{{ if .IsHome }}website{{ else }}article{{ end }}">
+<meta property="og:site_name" content="{{ hugo.Data.site.title }}">
+<link rel="home" href="/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+{{- $css := resources.Get "css/site.css" | minify | fingerprint }}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}">
+<noscript><style>.needs-script{display:none!important}</style></noscript>
+{{- $js := resources.Get "js/site.js" | minify | fingerprint }}
+<script src="{{ $js.RelPermalink }}" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+{{ partial "header.html" (dict "page" . "product" $product) }}
+{{ block "main" . }}{{ end }}
+{{ partial "footer.html" . }}
+{{ partial "dialogs.html" (dict "page" . "product" $product) }}
+</body>
+</html>

@@ -1,0 +1,21 @@
+{{ define "title" }}Page not found · {{ hugo.Data.site.title }}{{ end }}
+{{ define "base" }}
+<base href="{{ with site.Params.canonical }}{{ strings.TrimSuffix "/" . }}/{{ else }}/{{ end }}">
+{{ end }}
+{{ define "main" }}
+<main id="content" class="home not-found" tabindex="-1">
+  <section class="hero">
+    <h1>Page not found</h1>
+    <p class="lead">This address has no page. The page may have moved, or the link may be wrong.</p>
+    <p class="hero-actions needs-script">
+      <button type="button" class="search-button search-wide" command="show-modal" commandfor="search">{{ partial "icon.html" "search" }}<span class="search-label">Search the documentation</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+    </p>
+    <ul class="not-found-links">
+      <li><a href="/">Documentation home</a></li>
+      {{- range hugo.Data.navigation.products }}
+      <li><a href="{{ .path }}/">{{ .name }}</a></li>
+      {{- end }}
+    </ul>
+  </section>
+</main>
+{{ end }}

@@ -1,0 +1,48 @@
+{{- $page := .page -}}
+{{- $product := .product -}}
+<dialog class="drawer" id="drawer" aria-label="Menu">
+  <div class="drawer-scroller">
+    <div class="drawer-sheet">
+      <div class="drawer-head">
+        <a class="brand" href="/">{{ partial "logo.html" . }}<span class="brand-name">FastACME</span> <span class="brand-docs">Docs</span></a>
+        <button type="button" class="icon-button" id="drawer-close" aria-label="Close menu" autofocus>{{ partial "icon.html" "close" }}</button>
+      </div>
+      <nav class="drawer-nav" aria-label="All pages">
+        {{- range hugo.Data.navigation.products }}
+        {{- if eq .id $product.id }}
+        <p class="drawer-product"><a href="{{ .path }}/">{{ .name }}</a> {{ partial "version.html" . }}</p>
+        {{ partial "nav-tree.html" (dict "product" . "here" $page.Params.path) }}
+        {{- end }}
+        {{- end }}
+        <h2 class="nav-heading">{{ if $product }}Other documentation{{ else }}Documentation{{ end }}</h2>
+        <ul class="nav-list">
+          {{- if not $page.IsHome }}
+          <li><a href="/">Documentation home</a></li>
+          {{- end }}
+          {{- range hugo.Data.navigation.products }}
+          {{- if ne .id $product.id }}
+          <li><a href="{{ .path }}/">{{ .name }}</a></li>
+          {{- end }}
+          {{- end }}
+        </ul>
+      </nav>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="search" id="search" closedby="any" aria-label="Search the documentation">
+  <div class="search-field">
+    {{ partial "icon.html" "search" }}
+    <input type="search" id="search-input" placeholder="Search the documentation" aria-label="Search the documentation" aria-controls="search-results" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" autofocus>
+    <button type="button" class="text-button" command="close" commandfor="search">Close</button>
+  </div>
+  <p class="search-status" id="search-status" role="status"></p>
+  <ol class="search-results" id="search-results"></ol>
+  <p class="search-help" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to close</p>
+</dialog>
+
+<dialog class="lightbox" id="lightbox" closedby="any" aria-label="Screenshot">
+  <button type="button" class="icon-button" command="close" commandfor="lightbox" aria-label="Close screenshot" autofocus>{{ partial "icon.html" "close" }}</button>
+  <img alt="" id="lightbox-image">
+  <p id="lightbox-caption" aria-hidden="true"></p>
+</dialog>
