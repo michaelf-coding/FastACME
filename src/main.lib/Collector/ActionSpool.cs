@@ -438,6 +438,19 @@ internal sealed class ActionSpool(string spool, string pinPath, string stateFold
         var temporary = path + ".new";
         File.Delete(temporary);
         WritePrivate(temporary, content);
-        File.Move(temporary, path, overwrite: true);
+        // Windows cannot replace a file while another process reads it. Each read is short.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temporary, path, overwrite: true);
+                return;
+            }
+            catch (Exception e) when (OperatingSystem.IsWindows() && attempt < 20 &&
+                e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 }
