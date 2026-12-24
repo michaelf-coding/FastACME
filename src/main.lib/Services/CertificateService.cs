@@ -196,7 +196,7 @@ namespace PKISharp.WACS.Services
         /// <param name="friendlyName"></param>
         /// <param name="pk"></param>
         /// <returns></returns>
-        private PfxWrapper ParseData(byte[] bytes, string friendlyName, AsymmetricKeyParameter? pk = null)
+        internal PfxWrapper ParseData(byte[] bytes, string friendlyName, AsymmetricKeyParameter? pk = null)
         {
             var text = Encoding.UTF8.GetString(bytes);
 
@@ -242,12 +242,12 @@ namespace PKISharp.WACS.Services
                 if (bcCertificate != null)
                 {
                     var bcCertificateEntry = new X509CertificateEntry(bcCertificate);
-                    var bcCertAlias = bcCertificateEntry.Certificate.SubjectDN.CommonName(true);
+                    var bcCertAlias = bcCertificateEntry.Certificate.SubjectDN.CommonName(true) ?? "";
                     log.Verbose("Certificate {name} parsed", bcCertAlias);
 
-                    var bcCertificateAlias = pfx.Count == 0 ?
+                    var bcCertificateAlias = UniqueAlias(pfx, pfx.Count == 0 ?
                         friendlyName :
-                        bcCertAlias;
+                        bcCertAlias);
                     pfx.SetCertificateEntry(bcCertificateAlias, bcCertificateEntry);
 
                     // Assume that the first certificate in the reponse is the main one
@@ -277,5 +277,21 @@ namespace PKISharp.WACS.Services
             return pfxWrapper;
         }
 
+        /// <summary>
+        /// Certificates in a chain can share one name, but
+        /// the store holds only a single entry per alias.
+        /// </summary>
+        /// <param name="store"></param>
+        /// <param name="name"></param>
+        /// <returns></returns>
+        private static string UniqueAlias(Pkcs12Store store, string name)
+        {
+            var alias = name;
+            for (var i = 2; store.ContainsAlias(alias); i++)
+            {
+                alias = $"{name} ({i})";
+            }
+            return alias;
+        }
     }
 }

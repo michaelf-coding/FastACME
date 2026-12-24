@@ -10,6 +10,7 @@ using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Plugins.NotificationPlugins;
 using PKISharp.WACS.Plugins.Resolvers;
+using PKISharp.WACS.Plugins.ValidationPlugins.Http;
 using PKISharp.WACS.Services.Encryption;
 using PKISharp.WACS.Services.AutoRenew;
 using PKISharp.WACS.Services.Serialization;
@@ -52,6 +53,8 @@ namespace PKISharp.WACS.UnitTests.Mock
             _ = builder.RegisterType<Real.DueDateStaticService>().SingleInstance();
             _ = builder.RegisterType<Real.DueDateRuntimeService>().SingleInstance();
             _ = builder.RegisterInstance(new Services.MockSettingsService(settings)).As<Real.ISettings>();
+            _ = builder.RegisterType<Real.AdminService>().SingleInstance();
+            _ = builder.RegisterType<HttpListenerFactory>().As<ISelfHosterFactory>().SingleInstance();
             _ = builder.RegisterType<Services.UserRoleService>().As<Real.IUserRoleService>().SingleInstance();
             _ = builder.RegisterType<Services.ProxyService>().As<Real.IProxyService>().SingleInstance();
             _ = builder.RegisterType<Real.PasswordGenerator>().SingleInstance();

@@ -147,6 +147,16 @@ namespace PKISharp.WACS.UnitTests.Tests.TargetPluginTests
         }
 
         [TestMethod]
+        public void ExcludeBindingsWithHost()
+        {
+            var options = Options($"--siteid 1,2 --host test.example.com,four.example.com --excludebindings four.example.com");
+            Assert.IsNotNull(options);
+            Assert.HasCount(2, options.IncludeHosts!);
+            Assert.IsNull(options.ExcludeHosts);
+            Assert.IsTrue(((Mock.Services.LogService)log).WarningMessages.Any(x => x.Contains("--excludebindings")));
+        }
+
+        [TestMethod]
         public void ExcludeBindingsPuny()
         {
             var options = Options($"--siteid 1,2 --excludebindings xn--/-9b3b774gbbb.example.com");

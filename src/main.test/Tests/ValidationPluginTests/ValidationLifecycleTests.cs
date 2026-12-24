@@ -406,6 +406,55 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
                 context.OrderResult.ErrorMessages!);
         }
 
+        [TestMethod]
+        [DataRow("prepare.ps1", true)]
+        [DataRow("PREPARE.PS1", true)]
+        [DataRow("prepare.sh", false)]
+        public async Task PowerShellReceivesAQuotedToken(string script, bool quoted)
+        {
+            using var handler = new Handler(_ => "");
+            var calls = new List<string>();
+            var options = new ScriptOptions { Script = script, ChallengeType = "dns-01" };
+            var plugin = new Script(options, null!, _log, null!, null!, null!, Parameters(handler), _settings)
+            {
+                ExecuteScript = (_, args, _, _) =>
+                {
+                    calls.Add(args);
+                    return Task.FromResult(new ScriptResult { Success = true });
+                }
+            };
+            await plugin.Create("example.test", "_acme-challenge.example.test", "-token");
+            await plugin.Delete("example.test", "_acme-challenge.example.test", "-token");
+            Assert.HasCount(2, calls);
+            Assert.IsTrue(calls.All(args => args.Contains("\"{Token}\"") == quoted));
+        }
+
+        private sealed class FailingCommit : IValidationPlugin
+        {
+            public ParallelOperations Parallelism => ParallelOperations.Answer;
+            public Task<AcmeChallenge?> SelectChallenge(List<AcmeChallenge> supportedChallenges) => Task.FromResult(supportedChallenges.FirstOrDefault());
+            public Task<bool> PrepareChallenge(ValidationContext context) => Task.FromResult(true);
+            public Task Commit() => throw new InvalidOperationException("Test commit failure");
+            public Task CleanUp() => Task.CompletedTask;
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task FailedCommitOnlyFailsOrdersThatStillNeedValidation(bool valid)
+        {
+            using var http = new HttpClient();
+            var account = new Clients.Acme.Account(new AccountDetails { Kid = "https://ca.example.test/account", Payload = new() }, new AccountSigner("ES256"));
+            var client = new AcmeClient(http, _log, _log, _settings, new ServiceDirectory(), account);
+            var plugin = new FailingCommit();
+            using var scope = Scope(plugin, client: client);
+            var context = Context(scope, "first", valid: valid);
+            var validator = new RenewalValidator(null!, _settings, _log, null!, client, null!, new ExceptionHandler(_log));
+            await validator.RunBatch(ParallelOperations.None, [context], plugin, RunLevel.ForceValidation);
+            Assert.AreEqual(!valid, context.OrderResult.Success == false);
+            Assert.Contains("Validation plugin commit stage failed", context.OrderResult.ErrorMessages!);
+        }
+
         private sealed class UploadClient(LogService log) : Clients.FtpClient(null, null, null!, log, null!)
         {
             public FtpStatus Status;

@@ -350,7 +350,7 @@ namespace PKISharp.WACS
             // Choose under which account the renewals should run
             if (steps.HasFlag(Steps.Account))
             {
-                tempRenewal.Account = await SetupAccount(runLevel);
+                tempRenewal.Account = await SetupAccount(tempRenewal, runLevel);
             }
 
             // Setup certificate profile
@@ -358,7 +358,7 @@ namespace PKISharp.WACS
             {
                 try
                 {
-                    var (selected, profile) = await SetupCertificateProfile(runLevel);
+                    var (selected, profile) = await SetupCertificateProfile(tempRenewal, runLevel);
                     if (selected && profile != tempRenewal.Settings?.Acme?.CertificateProfile)
                     {
                         tempRenewal.Settings ??= new Settings();
@@ -379,17 +379,20 @@ namespace PKISharp.WACS
         /// <summary>
         /// Choose certificate profile
         /// </summary>
+        /// <param name="renewal"></param>
         /// <param name="runLevel"></param>
         /// <returns></returns>
         /// <exception cref="Exception"></exception>
-        private async Task<(bool Selected, string? Profile)> SetupCertificateProfile(RunLevel runLevel)
+        private async Task<(bool Selected, string? Profile)> SetupCertificateProfile(Renewal renewal, RunLevel runLevel)
         {
             var meta = await acmeClientManager.GetMetaData();
             if (meta?.Profiles != null && runLevel.HasFlag(RunLevel.Advanced | RunLevel.Interactive))
             {
                 var clone = meta.Profiles.ToList();
                 clone.Insert(0, new KeyValuePair<string, string>("", "Unspecified (fallback to default in setting)"));
-                var defaultProfile = mainArgs.Profile ?? settings.Acme.CertificateProfile ?? "";
+                // An existing renewal keeps its own choice, which can be to follow the setting
+                var currentProfile = renewal.New ? settings.Acme.CertificateProfile : renewal.Settings?.Acme?.CertificateProfile;
+                var defaultProfile = mainArgs.Profile ?? currentProfile ?? "";
                 var chosen = await input.ChooseRequired(
                     "Certificate profile to use",
                     clone,
@@ -510,7 +513,13 @@ namespace PKISharp.WACS
             return await SetupPlugins(Steps.Installation, runLevel, factories => resolver.GetInstallationPlugin(source, stores, factories), typeof(Plugins.InstallationPlugins.Null));
         }
 
-        private async Task<string?> SetupAccount(RunLevel runLevel)
+        /// <summary>
+        /// Choose the account to order the certificate with
+        /// </summary>
+        /// <param name="renewal"></param>
+        /// <param name="runLevel"></param>
+        /// <returns></returns>
+        private async Task<string?> SetupAccount(Renewal renewal, RunLevel runLevel)
         {
             // Unattended only listens to the command line
             if (runLevel.HasFlag(RunLevel.Unattended))
@@ -525,11 +534,14 @@ namespace PKISharp.WACS
 
             // So we are interactive...
             var accounts = accountManager.ListAccounts().ToList();
-            if (accountArgs.Account != null && !accounts.Contains(accountArgs.Account))
+
+            // An existing renewal keeps its own account unless another one is chosen
+            var current = accountArgs.Account ?? (renewal.New ? null : renewal.Account ?? "");
+            if (current != null && !accounts.Contains(current, StringComparer.OrdinalIgnoreCase))
             {
-                accounts.Add(accountArgs.Account);
+                accounts.Add(current);
             }
-            var selected = accountArgs.Account ?? accounts.FirstOrDefault();
+            var selected = current ?? accounts.FirstOrDefault();
             if (runLevel.HasFlag(RunLevel.Advanced))
             {
                 if (accounts.Count > 1)

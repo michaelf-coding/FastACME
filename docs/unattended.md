@@ -34,7 +34,7 @@ The defaults can be changed in `settings.json`, for example with `Validation.Def
 
 To test a command, add `--test` for the test CA and `--notaskscheduler` to leave scheduling alone. In test mode the client waits for a key at the end unless you also pass `--closeonfinish`.
 
-The renewal manager can print the command line of an existing renewal: choose **A** at the main menu and then **L**. Review the result before you use it. It masks secrets and names the program `wacs.exe` on every system.
+The renewal manager can print the command line of an existing renewal: choose **A** at the main menu and then **L**. Review the result before you use it. It masks secrets.
 
 ## Account and terms of service
 

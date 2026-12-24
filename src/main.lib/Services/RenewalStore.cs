@@ -204,7 +204,8 @@ namespace PKISharp.WACS.Services
         /// Cancel specific renewal
         /// </summary>
         /// <param name="renewal"></param>
-        public async Task Cancel(Renewal renewal)
+        /// <returns>False when the renewal does not exist (anymore)</returns>
+        public async Task<bool> Cancel(Renewal renewal)
         {
             var renewals = await List();
             if (UnavailableIds.Contains(renewal.Id))
@@ -215,11 +216,12 @@ namespace PKISharp.WACS.Services
             if (found == null)
             {
                 _log.Warning("Renewal {renewal} not found", renewal.Id);
-                return;
+                return false;
             }
             found.Deleted = true;
             await _backend.Write(renewals);
             _log.Warning("Renewal {renewal} cancelled", renewal);
+            return true;
         }
 
         /// <summary>

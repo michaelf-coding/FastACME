@@ -407,7 +407,7 @@
    description: "Specify the common name of the certificate that should be requested for the source. By default this will be the first binding that is enumerated."
   -
    name: excludebindings
-   description: "Exclude host names from the certificate. This may be a comma-separated list."
+   description: "Exclude host names from the certificate. This may be a comma-separated list. Has no effect in combination with <code>‑‑host</code>."
   -
    name: host-type
    description: "Specify which types of bindings to consider. May be set to <code>http</code>, <code>ftp</code> or both (comma separated)"
