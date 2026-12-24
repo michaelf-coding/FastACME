@@ -1,0 +1,48 @@
+{{- /* A page of documentation with its navigation. */ -}}
+{{- $product := partial "product.html" . -}}
+{{- $toc := partial "toc-items.html" .Fragments.Headings -}}
+{{- $hasToc := ge (len $toc) 2 -}}
+<div class="layout{{ if not $hasToc }} no-toc{{ end }}">
+  <nav class="sidebar" aria-label="{{ $product.name }}">
+    <p class="sidebar-product"><a href="{{ $product.path }}/">{{ $product.name }}</a> {{ partial "version.html" $product }}</p>
+    {{ partial "nav-tree.html" (dict "product" $product "here" .Params.path) }}
+  </nav>
+  <main id="content" class="content" tabindex="-1">
+    {{- if not $product.released }}
+    <p class="branch-note">These pages follow the <code>{{ $product.branch }}</code> branch, which is ahead of {{ $product.name }} {{ $product.version }}. {{ with $product.release_notes }}The <a href="{{ . }}">release notes</a> list what version {{ $product.version }} contains.{{ end }}</p>
+    {{- end }}
+    {{ partial "breadcrumbs.html" . }}
+    <article class="prose">
+      <h1>{{ .Title }}</h1>
+      {{- if $hasToc }}
+      <details class="toc-inline">
+        <summary>On this page</summary>
+        {{ partial "toc.html" (dict "items" $toc) }}
+      </details>
+      {{- end }}
+      {{- /* An option name stays on one line: a browser would break it after its hyphens. */ -}}
+      {{ .Content | replaceRE `<code>(--[a-z0-9][a-z0-9-]*)</code>` `<code class="option">$1</code>` | safeHTML }}
+      {{- if and .IsSection (not .Content) }}
+      <ul class="page-list">
+        {{- range .Pages.ByWeight }}
+        <li><a href="{{ .Params.path }}/">{{ .LinkTitle }}</a>{{ with .Description }}<span>{{ . }}</span>{{ end }}</li>
+        {{- end }}
+      </ul>
+      {{- end }}
+    </article>
+    <footer class="page-footer">
+      {{- with .Params.edit }}
+      <p class="page-source"><a href="{{ . }}">{{ partial "icon.html" "edit" }}Edit this page on GitHub</a></p>
+      {{- end }}
+      {{ partial "pager.html" (dict "page" . "product" $product) }}
+    </footer>
+  </main>
+  {{- if $hasToc }}
+  <aside class="toc" aria-label="On this page">
+    <h2 class="nav-heading" id="toc-title">On this page</h2>
+    <nav aria-labelledby="toc-title" class="toc-spy">
+      {{ partial "toc.html" (dict "items" $toc) }}
+    </nav>
+  </aside>
+  {{- end }}
+</div>

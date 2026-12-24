@@ -124,7 +124,7 @@ Build plugins from the same commit as the client. Review the [provider requireme
 3. Review the validation method, certificate store and installation steps. For a first test use isolated storage and avoid live service bindings.
 4. If you continue, inspect the validation result, confirm the expected certificate names and check cleanup. Staging certificates are for testing. Keep them out of production trust stores.
 
-Continue with [renewals](renewals.md) or [diagnose startup errors](troubleshooting.md).
+Continue with [your first certificate](first-certificate.md) and [renewals](renewals.md), or [diagnose startup errors](troubleshooting.md).
 
 ## Upgrade an existing installation
 

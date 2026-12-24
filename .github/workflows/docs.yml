@@ -1,0 +1,57 @@
+name: Documentation site
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    name: Build the site
+    runs-on: ubuntu-latest
+    env:
+      HUGO_VERSION: 0.172.1
+      # From hugo_0.172.1_checksums.txt of the Hugo release.
+      HUGO_SHA256: 13d36715c8ec7a9996fa7a7e37cc16e21d7199f044aabb4a8a3cc139d860f37f
+
+    steps:
+    # The build expects the two repositories next to each other. The
+    # history is needed to tell a release from a branch by its tag.
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        path: FastACME
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Checkout FastACME-Collector
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        repository: michaelf-coding/FastACME-Collector
+        path: FastACME-Collector
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Install Hugo
+      run: |
+        archive="hugo_${HUGO_VERSION}_linux-amd64.tar.gz"
+        curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
+          "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/$archive"
+        echo "${HUGO_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check
+        mkdir "$RUNNER_TEMP/hugo"
+        tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/hugo" hugo
+        echo "$RUNNER_TEMP/hugo" >> "$GITHUB_PATH"
+    - name: Test the build scripts
+      run: python3 -m unittest discover -s FastACME/website/tests
+    - name: Build the site and check its links
+      run: python3 FastACME/website/build.py --output "$RUNNER_TEMP/site"
+    - name: Keep the site
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: documentation-site
+        path: ${{ runner.temp }}/site
+        retention-days: 14
+        if-no-files-found: error

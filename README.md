@@ -143,6 +143,7 @@ On Linux with systemd, the reporter hands signed requests to a [separate action 
 
 - [Build on Windows](docs/getting-started.md#build-the-client) or [Linux](docs/getting-started.md#build-on-linux) with Git, the pinned submodules and the [SDK specified in global.json](global.json).
 - [Release verification](docs/release-checks.md) covers downloads, checksums and reproducing the build.
+- [Your first certificate](docs/first-certificate.md) follows one order from the menu to the scheduled renewal. [Unattended use](docs/unattended.md) covers the same order from the command line.
 - [Persistent DNS validation](docs/persistent-dns.md) covers the permanent TXT record for `dns-persist-01`.
 - [DNS-01 operations](DNS-01.md) and [renewals](docs/renewals.md) cover configuration, migration and rollback.
 - [Merkle Tree Certificates and ML-DSA keys](docs/merkle-tree-certificates.md) covers post-quantum certificates in staging and their limits.

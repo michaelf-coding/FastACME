@@ -1,0 +1,17 @@
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p>
+      {{- range $i, $product := hugo.Data.navigation.products }}
+      {{- $repository := index hugo.Data.site.repositories .repository }}
+      {{- if $i }} · {{ end -}}
+      {{ .name }} {{ if .released }}{{ .version }}{{ else }}{{ .branch }} after {{ .version }}{{ end }}{{ with $repository.commit }} <span class="commit">(<a href="{{ $repository.github }}/commit/{{ . }}">{{ . }}</a>)</span>{{ end }}
+      {{- end -}}
+    </p>
+    <p>
+      {{- range $i, $product := hugo.Data.navigation.products }}
+      {{- if $i }} · {{ end -}}
+      <a href="{{ .github }}">{{ .name }} on GitHub</a>
+      {{- end }} · <a href="/fastacme/attribution/">Credits and license</a>
+    </p>
+  </div>
+</footer>

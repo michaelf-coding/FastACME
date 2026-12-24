@@ -1,0 +1,16 @@
+{{- /* Links to the previous and the next page of the product. */ -}}
+{{- $here := .page.Params.path -}}
+{{- $flat := slice -}}
+{{- range .product.groups }}{{ $flat = $flat | append (partial "nav-flat.html" .items) }}{{ end -}}
+{{- $index := -1 -}}
+{{- range $i, $entry := $flat }}{{ if eq $entry.path $here }}{{ $index = $i }}{{ end }}{{ end -}}
+{{- if ge $index 0 }}
+<nav class="pager" aria-label="Previous and next page">
+  {{- if gt $index 0 }}{{ with index $flat (sub $index 1) }}
+  <a class="pager-previous" href="{{ .path }}/" rel="prev"><span class="pager-label">{{ partial "icon.html" "arrow-left" }}Previous</span><span class="pager-title">{{ .title }}</span></a>
+  {{- end }}{{ end }}
+  {{- if lt (add $index 1) (len $flat) }}{{ with index $flat (add $index 1) }}
+  <a class="pager-next" href="{{ .path }}/" rel="next"><span class="pager-label">Next{{ partial "icon.html" "arrow-right" }}</span><span class="pager-title">{{ .title }}</span></a>
+  {{- end }}{{ end }}
+</nav>
+{{- end }}

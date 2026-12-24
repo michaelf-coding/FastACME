@@ -1,0 +1,10 @@
+{{- /* The pages of one product. Children show for the branch that holds the current page. */ -}}
+{{- $here := .here -}}
+{{- range .product.groups }}
+{{- with .title }}
+<h2 class="nav-heading">{{ . }}</h2>
+{{- end }}
+<ul class="nav-list">
+  {{- range .items }}{{ partial "nav-item.html" (dict "item" . "here" $here) }}{{ end }}
+</ul>
+{{- end }}

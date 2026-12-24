@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿// Modified by the FastACME project from simple-acme.
+
+using System.Collections.Generic;
 
 namespace PKISharp.WACS.Configuration.Settings.Types.Store
 {
@@ -51,8 +53,7 @@ namespace PKISharp.WACS.Configuration.Settings.Types.Store
             Description = "If set to <code>true</code>, private keys stored in the Windows Certificate Store " +
             "will be marked as exportable, allowing you to transfer them to other computers.",
             Warning = "Note that this setting doesn't apply retroactively, but only to certificates issued " +
-            "from the moment that setting has changed. For tips about migration please refer to " +
-            "<a href=\"/manual/migration\">this page</a>.")]
+            "from the moment that setting has changed.")]
         public bool? PrivateKeyExportable { get; set; }
 
         [SettingsValue(

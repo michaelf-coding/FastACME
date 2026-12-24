@@ -1,0 +1,6 @@
+{{- /* The list of sections of a page. Call with "items" and a "label" prefix for ids. */ -}}
+<ul class="toc-list">
+  {{- range .items }}
+  <li class="toc-level-{{ .level }}"><a href="#{{ .id }}">{{ .title }}</a></li>
+  {{- end }}
+</ul>

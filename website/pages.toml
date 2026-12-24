@@ -1,0 +1,140 @@
+# Pages of the documentation site.
+#
+# Every page is built from Markdown that lives next to the code it
+# describes, in this repository or in FastACME-Collector. A page entry
+# names the source file and the address of the page below its product.
+#
+#   slug      address below the product, for example "renewals"
+#   source    Markdown file, relative to the root of the product's repository
+#   title     short name for the navigation; the page keeps its own heading
+#   readme    true for a README, whose badge and link header is left out
+#   generate  a page that build.py writes from other data:
+#             "reference"      index of the reference pages
+#             "command-line"   options from website/reference/arguments.yml
+#             "plugins"        one page for each plugin in website/reference
+#             "settings"       settings.json from website/reference/settings.yml
+#             "release-notes"  one page for each file in the source folder
+
+[site]
+title = "FastACME documentation"
+description = "Guides and reference for FastACME, the ACME client for Windows and Linux, and for FastACME Collector, its self-hosted certificate dashboard."
+
+# Images that the home page shows. The images of the other pages are
+# found in their Markdown.
+[[site.images]]
+repository = "fastacme"
+paths = ["docs/screenshots/main-menu.png"]
+
+[[site.images]]
+repository = "collector"
+paths = ["docs/dashboard.png", "docs/dashboard-dark.png"]
+
+[repositories.fastacme]
+github = "michaelf-coding/FastACME"
+branch = "main"
+version_file = "src/main/wacs.csproj"
+# The screenshots of the client are terminal windows with their own frame.
+image_style = "window"
+# Markdown files in the root or in docs that are not documentation. The
+# build stops for any other document that has no page.
+skip = ["PULL_REQUEST_TEMPLATE.md"]
+
+[repositories.collector]
+github = "michaelf-coding/FastACME-Collector"
+branch = "main"
+version_file = "src/Directory.Build.props"
+# The screenshots of the dashboard are pages, which get a border.
+image_style = "page"
+
+# FastACME, the client
+
+[[product]]
+id = "fastacme"
+name = "FastACME"
+repository = "fastacme"
+summary = "Command-line client that issues and renews TLS certificates on Windows and Linux."
+landing = { source = "README.md", readme = true, title = "Overview" }
+
+[[product.group]]
+title = "Get started"
+pages = [
+    { slug = "getting-started", source = "docs/getting-started.md", title = "Install and first run" },
+    { slug = "first-certificate", source = "docs/first-certificate.md", title = "Your first certificate" },
+    { slug = "verify", source = "docs/release-checks.md", title = "Verify a download" },
+]
+
+[[product.group]]
+title = "Guides"
+pages = [
+    { slug = "dns-01", source = "DNS-01.md", title = "DNS-01 validation" },
+    { slug = "persistent-dns", source = "docs/persistent-dns.md", title = "Persistent DNS validation" },
+    { slug = "renewals", source = "docs/renewals.md", title = "Renewals and scheduling" },
+    { slug = "unattended", source = "docs/unattended.md", title = "Unattended use" },
+    { slug = "notifications", source = "docs/notifications.md", title = "Notifications" },
+    { slug = "azure-key-vault", source = "docs/azure-key-vault.md", title = "Azure Key Vault" },
+    { slug = "merkle-tree-certificates", source = "docs/merkle-tree-certificates.md", title = "Merkle Tree Certificates" },
+    { slug = "group-policy", source = "docs/group-policy.md", title = "Group Policy" },
+    { slug = "updates", source = "docs/updates.md", title = "Updates" },
+    { slug = "collector", source = "docs/collector.md", title = "Report to a collector" },
+    { slug = "troubleshooting", source = "docs/troubleshooting.md", title = "Troubleshooting" },
+]
+
+[[product.group]]
+title = "Reference"
+pages = [
+    { slug = "reference", generate = "reference", title = "Reference" },
+    { slug = "reference/command-line", generate = "command-line", title = "Command line" },
+    { slug = "reference/plugins", generate = "plugins", title = "Plugins" },
+    { slug = "reference/settings", generate = "settings", title = "settings.json" },
+]
+
+[[product.group]]
+title = "Project"
+pages = [
+    { slug = "release-notes", generate = "release-notes", source = "docs/release-notes", title = "Release notes" },
+    { slug = "contributing", source = "CONTRIBUTING.md", title = "Contributing" },
+    { slug = "code-of-conduct", source = "CODE_OF_CONDUCT.md", title = "Code of conduct" },
+    { slug = "security", source = "SECURITY.md", title = "Security policy" },
+    { slug = "attribution", source = "ATTRIBUTION.md", title = "Credits" },
+]
+
+# FastACME Collector, the dashboard
+
+[[product]]
+id = "collector"
+name = "FastACME Collector"
+short_name = "Collector"
+repository = "collector"
+summary = "Self-hosted dashboard that shows which certificates expire next and when each host last reported."
+landing = { source = "README.md", readme = true, title = "Overview and quick start" }
+
+[[product.group]]
+title = "Set up"
+pages = [
+    { slug = "deployment", source = "docs/deployment.md", title = "Deploy and upgrade" },
+    { slug = "sign-in", source = "docs/sign-in.md", title = "Sign in and users" },
+    { slug = "certificates", source = "docs/certificates.md", title = "Dashboard access and TLS" },
+]
+
+[[product.group]]
+title = "Use"
+pages = [
+    { slug = "alerts", source = "docs/alerts.md", title = "Email alerts" },
+    { slug = "management", source = "docs/management.md", title = "Manage hosts" },
+    { slug = "dashboard-actions", source = "docs/dashboard-actions.md", title = "Dashboard actions" },
+]
+
+[[product.group]]
+title = "Reference"
+pages = [
+    { slug = "api", source = "docs/api.md", title = "Read-only API" },
+    { slug = "protocol", source = "docs/protocol.md", title = "Reporting protocol" },
+    { slug = "update-manifest", source = "docs/update-manifest.md", title = "Update manifest" },
+]
+
+[[product.group]]
+title = "Project"
+pages = [
+    { slug = "release-notes", generate = "release-notes", source = "docs/release-notes", title = "Release notes" },
+    { slug = "security", source = "SECURITY.md", title = "Security policy" },
+]

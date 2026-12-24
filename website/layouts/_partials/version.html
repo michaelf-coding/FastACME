@@ -1,0 +1,6 @@
+{{- /* The version that the pages of a product describe. */ -}}
+{{- if .released -}}
+<span class="version" title="These pages describe version {{ .version }}">{{ .version }}</span>
+{{- else -}}
+<span class="version" title="These pages follow the {{ .branch }} branch, which is ahead of version {{ .version }}">{{ .branch }}</span>
+{{- end -}}
