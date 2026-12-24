@@ -90,7 +90,8 @@ namespace PKISharp.WACS.Clients.Acme
                 var orderDetails = await GetFromCache(cacheKey, client, runLevel);
                 if (orderDetails != null)
                 {
-                    if (File.Exists(order.KeyPath) &&
+                    var key = new FileInfo(order.KeyPath);
+                    if (key.Exists && FileTrust.Accept(key, settings, log) &&
                         (orderDetails.Payload.Status == AcmeClient.OrderReady || MatchesRequest(order)))
                     {
                         log.Warning("Using cache. To force a new order within {days} days, run with --{switch}. Beware that you might run into rate limits.", 
@@ -98,7 +99,7 @@ namespace PKISharp.WACS.Clients.Acme
                             nameof(MainArguments.NoCache).ToLowerInvariant());
                         return orderDetails;
                     }
-                    log.Debug("Discarding cached order without a matching private key.");
+                    log.Debug("Discarding cached order without a usable private key.");
                     DeleteFromCache(cacheKey);
                 }
             }
@@ -114,8 +115,9 @@ namespace PKISharp.WACS.Clients.Acme
                 var key = psFactory.Parse(File.ReadAllText(order.KeyPath!));
                 if (key.Error || key.Value == null) { return false; }
                 var pair = PemService.ParsePem<AsymmetricCipherKeyPair>(key.Value);
-                var csr = PemService.ParsePem<Pkcs10CertificationRequest>(
-                    File.ReadAllText(CacheService.CsrPath(settings, order)));
+                var request = new FileInfo(CacheService.CsrPath(settings, order));
+                if (request.Exists && !FileTrust.Accept(request, settings, log)) { return false; }
+                var csr = PemService.ParsePem<Pkcs10CertificationRequest>(File.ReadAllText(request.FullName));
                 return pair != null && csr != null && pair.Public.Equals(csr.GetPublicKey());
             }
             catch (Exception ex)
@@ -364,6 +366,12 @@ namespace PKISharp.WACS.Clients.Acme
             {
                 return null;
             }
+            if (!FileTrust.Accept(fi, settings, log))
+            {
+                // Remove the files, so that the new order is not saved over them
+                DeleteFromCache(cacheKey);
+                return null;
+            }
             try
             {
                 var content = File.ReadAllText(fi.FullName);
@@ -448,6 +456,10 @@ namespace PKISharp.WACS.Clients.Acme
             }
             foreach (var f in _orderPath.EnumerateFiles($"*.{_orderKeyExtension}"))
             {
+                if (!FileTrust.Accept(f, settings, log))
+                {
+                    continue;
+                }
                 var x = psFactory.Parse(File.ReadAllText(f.FullName));
                 log.Information("Rewriting {x}", f.Name);
                 await f.SafeWrite(x.DiskValue(settings.Security.EncryptConfig), ownerOnly: true);

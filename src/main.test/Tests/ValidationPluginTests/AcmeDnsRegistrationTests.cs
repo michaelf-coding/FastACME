@@ -5,6 +5,7 @@ using PKISharp.WACS.Configuration.Settings.Types;
 using PKISharp.WACS.Plugins.ValidationPlugins.Dns;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Encryption;
+using PKISharp.WACS.UnitTests.Tests.RenewalTests;
 using System;
 using System.IO;
 using System.Linq;
@@ -48,7 +49,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             Assert.IsFalse(await context.Client(Server).EnsureRegistration("example.com", true));
             Assert.IsNull(context.Handler.RequestUri);
             Assert.IsFalse(File.Exists(file));
-            var store = new AcmeRegistrationProtection(context.Settings, context.Protection);
+            var store = new AcmeRegistrationProtection(context.Settings, context.Protection, context.Log);
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => store.Encrypt());
             Assert.AreEqual(AcmeDnsTestContext.Registration, await File.ReadAllTextAsync(file + suffix));
             Assert.Contains(file + suffix, string.Join(" ", context.Log.Errors));
@@ -58,6 +59,33 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             Assert.IsFalse(await context.Client(Server).EnsureRegistration("example.com", true));
             Assert.IsNull(context.Handler.RequestUri);
             Assert.AreEqual(AcmeDnsTestContext.Registration, await File.ReadAllTextAsync(file + suffix));
+        }
+
+        [TestMethod]
+        [DataRow("", false)]
+        [DataRow("", true)]
+        [DataRow(".new", false)]
+        public async Task RegistrationThatFailsTheOwnershipCheckIsNotUsed(string suffix, bool folder)
+        {
+            using var context = new AcmeDnsTestContext();
+            var file = await context.WriteRegistration(Server);
+            Assert.IsTrue(await context.Client(Server).Update("example.com", "token"));
+            var stored = await File.ReadAllTextAsync(file);
+            if (suffix != "")
+            {
+                File.Move(file, file + suffix);
+                File.SetLastWriteTimeUtc(file + suffix, DateTime.UtcNow.AddHours(-1));
+            }
+            RenewalPersistenceTests.AllowWriteByOthers(folder ? Path.GetDirectoryName(file)! : file + suffix);
+            context.Handler.RequestUri = null;
+
+            Assert.IsFalse(await context.Client(Server).Update("example.com", "token"));
+            Assert.IsFalse(await context.Client(Server).EnsureRegistration("example.com", true));
+            Assert.IsNull(context.Handler.RequestUri);
+            Assert.Contains(file + suffix, string.Join(" ", context.Log.Errors));
+            var store = new AcmeRegistrationProtection(context.Settings, context.Protection, context.Log);
+            await Assert.ThrowsExactlyAsync<FileTrustException>(store.Encrypt);
+            Assert.AreEqual(stored, await File.ReadAllTextAsync(file + suffix));
         }
 
         [TestMethod]
@@ -89,7 +117,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             File.Move(file, file + ".new");
             File.SetLastWriteTimeUtc(file + ".new", DateTime.UtcNow.AddHours(-1));
 
-            var store = new AcmeRegistrationProtection(context.Settings, context.Protection);
+            var store = new AcmeRegistrationProtection(context.Settings, context.Protection, context.Log);
             await store.Encrypt();
             Assert.IsFalse(File.Exists(file + ".new"));
             Assert.AreEqual(AcmeDnsTestContext.Registration, context.Protection.Parse(await ReadProtectedValue(file)).Value);
@@ -157,7 +185,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             context.Input.ContinueSetup = false;
             Assert.IsFalse(await context.Client(Server).EnsureRegistration("example.com", true));
             Assert.Contains("subdomain.acme-dns.example.", context.Input.ShownValues);
-            var file = new AcmeRegistrationProtection(context.Settings, context.Protection).FileForDomain(Server, "example.com");
+            var file = new AcmeRegistrationProtection(context.Settings, context.Protection, context.Log).FileForDomain(Server, "example.com");
             Assert.StartsWith("enc-", await ReadProtectedValue(file));
             AssertPrivate(file);
             Assert.IsTrue(await context.Client(Server).Update("example.com", "token"));
@@ -170,10 +198,10 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             using var context = new AcmeDnsTestContext();
             var shared = await context.WriteRegistration(Server, shared: true);
             var legacy = await context.WriteRegistration(Server);
-            var store = new AcmeRegistrationProtection(context.Settings, context.Protection);
+            var store = new AcmeRegistrationProtection(context.Settings, context.Protection, context.Log);
             await store.Encrypt();
             var portable = context.Settings.MergeTyped(new Settings { Security = new SecuritySettings { EncryptConfig = false } }, null);
-            var migration = new AcmeRegistrationProtection(portable, context.Protection);
+            var migration = new AcmeRegistrationProtection(portable, context.Protection, context.Log);
             await migration.Read(legacy);
             Assert.StartsWith("enc-", await ReadProtectedValue(legacy));
             await migration.Encrypt();
@@ -212,7 +240,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             using var context = new AcmeDnsTestContext(protector: new BrokenProtector());
             var file = await context.WriteRegistration(Server);
             Assert.IsFalse(await context.Client(Server).Update("example.com", "token"));
-            var store = new AcmeRegistrationProtection(context.Settings, context.Protection);
+            var store = new AcmeRegistrationProtection(context.Settings, context.Protection, context.Log);
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => store.Encrypt());
             Assert.AreEqual(AcmeDnsTestContext.Registration, await File.ReadAllTextAsync(file));
             Assert.IsFalse(File.Exists(file + ".new"));

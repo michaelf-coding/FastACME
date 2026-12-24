@@ -1,5 +1,7 @@
 ﻿// Modified by the FastACME project from simple-acme.
 using ACMESharp.Protocol;
+using PKISharp.WACS.Configuration.Settings;
+using PKISharp.WACS.Configuration.Settings.Types;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
@@ -69,6 +71,7 @@ namespace PKISharp.WACS.Clients.Acme
         {
             var signerPath = GetPath(SignerFileName, name);
             var detailsPath = GetPath(RegistrationFileName, name);
+            CheckFiles(new FileInfo(signerPath), new FileInfo(detailsPath));
             var signer = LoadSigner(signerPath);
             var details = LoadDetails(detailsPath);
             if (details == default)
@@ -80,6 +83,25 @@ namespace PKISharp.WACS.Clients.Acme
                 return null;
             }
             return new Account(details, signer);
+        }
+
+        /// <summary>
+        /// Test the ownership and permissions of the account files. A failure stops
+        /// the caller, because a missing account would be replaced by a new one.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">A file fails the check</exception>
+        private void CheckFiles(FileInfo signer, FileInfo details)
+        {
+            if (signer.Exists)
+            {
+                FileTrust.Require(signer, settings, log);
+            }
+            if (details.Exists)
+            {
+                // Earlier versions created this file with the default permissions
+                // of the account, so these are restricted like the settings file.
+                new FolderHelpers(log).EnsureTrustedFile(details, "account", settings.Security.FolderTrust == FolderTrustMode.Warn);
+            }
         }
 
         /// <summary>
@@ -185,7 +207,7 @@ namespace PKISharp.WACS.Clients.Acme
             if (details != default)
             {
                 log.Debug("Saving account to {AccountPath}", path);
-                await FileInfoExtensions.SafeWrite(path, JsonSerializer.Serialize(details, AcmeClientJson.Insensitive.AccountDetails));
+                await FileInfoExtensions.SafeWrite(path, JsonSerializer.Serialize(details, AcmeClientJson.Insensitive.AccountDetails), ownerOnly: true);
             }
         }
 
@@ -223,9 +245,9 @@ namespace PKISharp.WACS.Clients.Acme
                 }
                 log.Information("Signer re-saved");
             }
-            catch
+            catch (Exception ex)
             {
-                log.Error("Cannot re-save account (created on a different machine?)");
+                log.Error(ex, "Cannot re-save account (created on a different machine?)");
             }
         }
 

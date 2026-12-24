@@ -74,9 +74,14 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
         /// <param name="cachePath"></param>
         private void LoadFromCache(string cachePath)
         {
+            var fi = new FileInfo(cachePath);
+            if (fi.Exists)
+            {
+                // Do not replace a key that is meant to be reused
+                FileTrust.Require(fi, _settings, _log);
+            }
             try
             {
-                var fi = new FileInfo(cachePath);
                 if (fi.Exists)
                 {
                     var rawData = _psFactory.Parse(File.ReadAllText(cachePath));
