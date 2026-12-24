@@ -22,7 +22,7 @@ Each client archive contains a self-contained executable with .NET 10.0.16, `set
 
 ## Verify a download
 
-Download the client, any required plugins and `SHA256SUMS.txt` from the same release into a new directory. The archives are not code-signed. For 2.10.0-rc.1, verify the build attestation of **each file** with [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), then check the archive digests against the verified list. Stop before extraction if any check fails.
+Download the client, any required plugins and `SHA256SUMS.txt` from the same release into a new directory. The archives and installers are not code signed. For 2.10.0-rc.1, verify the build attestation of **each file** with [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), then check the archive digests against the verified list. Stop before extraction if any check fails.
 
 **Linux x64**
 
