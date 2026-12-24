@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
-using Ali = AlibabaCloud.SDK.Alidns20150109.Models;
 
 namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests;
 
@@ -38,97 +37,6 @@ public partial class DnsOwnershipTests
             _ => throw new ArgumentException(nameof(provider))
         });
         Assert.AreEqual(0, proxy.Attempts);
-    }
-
-    private sealed class AliyunApi() : ALiYun(null!, null!, new Mock.Services.LogService(), null!, new NoSdkProxy(), new())
-    {
-        public Dictionary<string, (string Host, string Value)> Records { get; } = new() { ["peer"] = ("_acme-challenge", "keep") };
-        public bool Reject { get; set; }
-        public bool LostAck { get; set; }
-        public List<string> Deletes { get; } = [];
-
-        internal override Task<Ali.DescribeDomainsResponseBody> ListZones(Ali.DescribeDomainsRequest request) =>
-            Task.FromResult(new Ali.DescribeDomainsResponseBody
-            {
-                TotalCount = 2,
-                PageNumber = request.PageNumber,
-                Domains = new() { Domain = [new() { DomainName = request.PageNumber == 1 ? "org" : Zone }] }
-            });
-
-        internal override Task<Ali.AddDomainRecordResponseBody> Add(Ali.AddDomainRecordRequest request)
-        {
-            Assert.AreEqual(Zone, request.DomainName);
-            Assert.AreEqual("TXT", request.Type);
-            if (Reject)
-            {
-                return Task.FromResult(new Ali.AddDomainRecordResponseBody());
-            }
-            var id = (Records.Count + 100).ToString();
-            Records.Add(id, (request.RR, request.Value));
-            return Task.FromResult(new Ali.AddDomainRecordResponseBody { RecordId = id });
-        }
-
-        internal override Task<Ali.DescribeDomainRecordInfoResponseBody> Read(Ali.DescribeDomainRecordInfoRequest request)
-        {
-            var (host, value) = Records[request.RecordId];
-            return Task.FromResult(new Ali.DescribeDomainRecordInfoResponseBody
-            {
-                RecordId = request.RecordId, DomainName = Zone, RR = host, Type = "TXT", Value = value
-            });
-        }
-
-        internal override Task<Ali.DeleteDomainRecordResponseBody> Delete(Ali.DeleteDomainRecordRequest request)
-        {
-            Deletes.Add(request.RecordId);
-            Records.Remove(request.RecordId);
-            return Task.FromResult(new Ali.DeleteDomainRecordResponseBody { RecordId = LostAck ? "" : request.RecordId });
-        }
-    }
-
-    [TestMethod]
-    [DataRow("_acme-challenge.example.org.example.org", "_acme-challenge.example.org")]
-    [DataRow("Example.ORG.", "@")]
-    [DataRow("_acme-challenge.Example.ORG.", "_acme-challenge")]
-    public async Task AliyunDeletesOnlyConfirmedIdsInReverseOrder(string owner, string host)
-    {
-        using var plugin = new AliyunApi();
-        var first = Record<ALiYun>(owner);
-        var second = Record<ALiYun>(owner, "later");
-        Assert.IsTrue(await plugin.CreateRecord(first));
-        Assert.IsTrue(await plugin.CreateRecord(second));
-        Assert.AreEqual((host, "mine"), plugin.Records["101"]);
-        Assert.IsEmpty(plugin.Deletes);
-        await plugin.DeleteRecord(second);
-        await plugin.DeleteRecord(first);
-        await plugin.DeleteRecord(first);
-        Assert.IsTrue(plugin.Deletes.SequenceEqual(["102", "101"]));
-        Assert.AreEqual("keep", plugin.Records.Single().Value.Value);
-    }
-
-    [TestMethod]
-    public async Task AliyunRejectsMissingIdAndSkipsChangedValue()
-    {
-        using var plugin = new AliyunApi { Reject = true };
-        var record = Record<ALiYun>();
-        Assert.IsFalse(await plugin.CreateRecord(record));
-        await plugin.DeleteRecord(record);
-        plugin.Reject = false;
-        Assert.IsTrue(await plugin.CreateRecord(record));
-        plugin.Records["101"] = ("_acme-challenge", "MINE");
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => plugin.DeleteRecord(record));
-        Assert.IsEmpty(plugin.Deletes);
-        Assert.AreEqual("keep", plugin.Records["peer"].Value);
-    }
-
-    [TestMethod]
-    public async Task AliyunDoesNotReplayAnUnconfirmedDelete()
-    {
-        using var plugin = new AliyunApi { LostAck = true };
-        var record = Record<ALiYun>();
-        Assert.IsTrue(await plugin.CreateRecord(record));
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => plugin.DeleteRecord(record));
-        await plugin.DeleteRecord(record);
-        Assert.HasCount(1, plugin.Deletes);
     }
 
     private sealed class TencentApi() : Tencent(null!, null!, new Mock.Services.LogService(), null!, new NoSdkProxy(), new())

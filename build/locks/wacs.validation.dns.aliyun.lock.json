@@ -2,88 +2,6 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "AlibabaCloud.SDK.Alidns20150109": {
-        "type": "Direct",
-        "requested": "[4.6.0, )",
-        "resolved": "4.6.0",
-        "contentHash": "Kh4PxRUnRXlwKNwmZjTImbtEf8U+nJtYHphqyYjHNpocQHCyYxa3qHdowKY46d3SnQzaeKILhi4pmqkIyHBtXg==",
-        "dependencies": {
-          "AlibabaCloud.EndpointUtil": "0.1.2",
-          "AlibabaCloud.OpenApiClient": "0.1.16",
-          "AlibabaCloud.OpenApiUtil": "1.1.4",
-          "AlibabaCloud.TeaUtil": "0.1.20",
-          "Tea": "1.1.3"
-        }
-      },
-      "Newtonsoft.Json": {
-        "type": "Direct",
-        "requested": "[13.0.4, )",
-        "resolved": "13.0.4",
-        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
-      },
-      "AlibabaCloud.EndpointUtil": {
-        "type": "Transitive",
-        "resolved": "0.1.2",
-        "contentHash": "66FQo9/jqfT4sGHFjiqcUQebwPcUzaABSvv9yDWLWHqQMaH/KLHD+VlecGERBPiLKoCwCA8D18H1+RFkRyLpOA=="
-      },
-      "AlibabaCloud.GatewaySpi": {
-        "type": "Transitive",
-        "resolved": "0.0.3",
-        "contentHash": "vvmA5BrM8rpOZoXwFl/ZWHYLFnZ8EwPp+07z3Eeg9okLv58QJ8+KGWVovTr8tJpuDgPFG1SVdHXRi04A62ehdA==",
-        "dependencies": {
-          "Aliyun.Credentials": "1.4.0",
-          "Tea": "1.0.13"
-        }
-      },
-      "AlibabaCloud.OpenApiClient": {
-        "type": "Transitive",
-        "resolved": "0.1.16",
-        "contentHash": "zg+UV5+TNv0RFfqG7BF1kYxF5ajmEN+F97O5C4b4ytAKQGZq15riLJLRopZe8r/XUPJsgGaC1JOfZphYet3unA==",
-        "dependencies": {
-          "AlibabaCloud.GatewaySpi": "0.0.3",
-          "AlibabaCloud.OpenApiUtil": "1.1.2",
-          "AlibabaCloud.TeaUtil": "0.1.20",
-          "AlibabaCloud.TeaXML": "0.0.5",
-          "Aliyun.Credentials": "1.5.2",
-          "Tea": "1.1.3"
-        }
-      },
-      "AlibabaCloud.OpenApiUtil": {
-        "type": "Transitive",
-        "resolved": "1.1.4",
-        "contentHash": "Z5bjwOHgN6n5A222TQOIOm6pTgdm+Gwp23FQ9ZlRqpp4LU9NqsPecJ06hPIGsJl0ACv3lRNBUhpWDqMP5Tx6tg==",
-        "dependencies": {
-          "Newtonsoft.Json": "13.0.3",
-          "Tea": "1.0.11"
-        }
-      },
-      "AlibabaCloud.TeaUtil": {
-        "type": "Transitive",
-        "resolved": "0.1.20",
-        "contentHash": "LlX4ZC9s15IEeQJbDNQLtfZulDP+0h3vAsR+gz0sp9GV4jspANH3f+AnVsQLKxxt7mJk623lbOYM6PE53CbBPw==",
-        "dependencies": {
-          "Newtonsoft.Json": "13.0.3",
-          "Tea": "1.0.11"
-        }
-      },
-      "AlibabaCloud.TeaXML": {
-        "type": "Transitive",
-        "resolved": "0.0.5",
-        "contentHash": "mHxE6H3eq4jaeqn3hryIYTI0k8quvPZfZdEE+PdU8rw+NGRvev68D8Aei6xjwW/pArZaTG6yPawYu5c0EaZkfw==",
-        "dependencies": {
-          "Newtonsoft.Json": "9.0.1",
-          "Tea": "1.0.11"
-        }
-      },
-      "Aliyun.Credentials": {
-        "type": "Transitive",
-        "resolved": "1.5.2",
-        "contentHash": "5A5W5IbQvmUV0EcfAP9FFDQoB5R9JfeH7FhDPEBlPZl6ZJON40NHkYwQY/l+P+AMR7B9Nt8mxGoL3rGETrNLFg==",
-        "dependencies": {
-          "Newtonsoft.Json": "13.0.1",
-          "Tea": "1.0.1"
-        }
-      },
       "Autofac": {
         "type": "Transitive",
         "resolved": "9.3.5",
@@ -378,14 +296,6 @@
         "contentHash": "glpAb3VrwfdAofp6PIyAzL0ZeTV7XUJ8muu0oZoTeyU5jtk2sMJ6QAMRRuFbovcaj+SBJiEUGklxIWOqQoxshA==",
         "dependencies": {
           "System.Diagnostics.EventLog": "6.0.0"
-        }
-      },
-      "Tea": {
-        "type": "Transitive",
-        "resolved": "1.1.3",
-        "contentHash": "vwpYRSIcbNeRDrrRp6eG1rB2rAE5vOZyrQAjMPCxDTisptsIq4ApdmFc9jvthCIgOeBwTyOe4Y/TYTD88Zq+Yw==",
-        "dependencies": {
-          "Newtonsoft.Json": "13.0.3"
         }
       },
       "ACMESharpCore": {

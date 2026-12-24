@@ -1,11 +1,11 @@
-﻿using DigitalOcean.API;
-using DigitalOcean.API.Models.Requests;
+﻿// Modified by the FastACME project from simple-acme.
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using System;
-using System.Linq;
+using System.Collections.Concurrent;
+using System.IO;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -20,57 +20,32 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
     internal class DigitalOcean(
         DigitalOceanOptions options, LookupClientProvider dnsClient,
         SecretServiceManager ssm, ILogService log, IProxyService proxy,
-        ISettings settings) : DnsValidation<DigitalOcean, IDigitalOceanClient>(dnsClient, log, settings, proxy)
+        ISettings settings) : DnsValidation<DigitalOcean, DigitalOceanClient>(dnsClient, log, settings, proxy)
     {
-        private long? _recordId;
-        private string? _zone;
+        private sealed record CreatedRecord(string Zone, string Name, long Id);
+        private readonly ConcurrentDictionary<DnsValidationRecord, CreatedRecord> _created = new();
 
-        protected override async Task<IDigitalOceanClient> CreateClient(HttpClient client)
-        {
-            return new DigitalOceanClient(await ssm.EvaluateSecret(options.ApiToken));
-        }
-
-        public override async Task DeleteRecord(DnsValidationRecord record)
-        {
-            try
-            {
-                if (_recordId == null)
-                {
-                    _log.Warning("Not deleting DNS records on DigitalOcean because of missing record id.");
-                    return;
-                }
-
-                var client = await GetClient();
-                await client.DomainRecords.Delete(_zone, _recordId.Value);
-                _log.Information("Successfully deleted DNS record on DigitalOcean.");
-            }
-            catch (Exception ex)
-            {
-                _log.Error(ex, "Failed to delete DNS record on DigitalOcean.");
-            }
-        }
+        protected override async Task<DigitalOceanClient> CreateClient(HttpClient client) =>
+            new(client, await ssm.EvaluateSecret(options.ApiToken) ?? "");
 
         public override async Task<bool> CreateRecord(DnsValidationRecord record)
         {
             try
             {
                 var client = await GetClient();
-                var zones = await client.Domains.GetAll();
-                var zone = FindBestMatch(zones.Select(x => x.Name).ToDictionary(x => x), record.Authority.Domain);
+                var zone = FindBestMatch(await client.GetDomains(), record.Authority.Domain);
                 if (zone == null)
                 {
-                    _log.Error($"Unable to find a zone on DigitalOcean for '{record.Authority.Domain}'.");
+                    _log.Error("Unable to find a zone on DigitalOcean for {domain}.", record.Authority.Domain);
                     return false;
                 }
-                var createdRecord = await client.DomainRecords.Create(zone, new DomainRecord
+                var name = RelativeRecordName(zone, record.Authority.Domain);
+                var created = await client.CreateTxtRecord(zone, name, record.Value);
+                if (created is not { Id: > 0 })
                 {
-                    Type = "TXT",
-                    Name = RelativeRecordName(zone, record.Authority.Domain),
-                    Data = record.Value,
-                    Ttl = 300
-                });
-                _recordId = createdRecord.Id;
-                _zone = zone;
+                    throw new InvalidDataException("DigitalOcean did not confirm the new TXT record.");
+                }
+                _created[record] = new(zone, name, created.Id);
                 return true;
             }
             catch (Exception ex)
@@ -78,6 +53,22 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 _log.Error(ex, "Failed to create DNS record on DigitalOcean.");
                 return false;
             }
+        }
+
+        public override async Task DeleteRecord(DnsValidationRecord record)
+        {
+            if (!_created.TryRemove(record, out var created))
+            {
+                return;
+            }
+            var client = await GetClient();
+            var current = await client.GetRecord(created.Zone, created.Id);
+            if (current?.Id != created.Id || current.Type != "TXT" || current.Data != record.Value ||
+                !string.Equals(current.Name, created.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("The confirmed DigitalOcean TXT record is missing or changed.");
+            }
+            await client.DeleteRecord(created.Zone, created.Id);
         }
     }
 }

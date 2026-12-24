@@ -2,28 +2,6 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "DigitalOcean.API": {
-        "type": "Direct",
-        "requested": "[5.2.0, )",
-        "resolved": "5.2.0",
-        "contentHash": "rQPC7tepHJjMLTHVplzSpnc2IPVnQIv7mUHsX2c5LEhwzbc8Eu1/hJ0ePh64WLfBZZhXUeTSeWL3ncWlgEMTxA==",
-        "dependencies": {
-          "Newtonsoft.Json": "12.0.3",
-          "RestSharp": "106.10.1"
-        }
-      },
-      "Newtonsoft.Json": {
-        "type": "Direct",
-        "requested": "[13.0.4, )",
-        "resolved": "13.0.4",
-        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
-      },
-      "RestSharp": {
-        "type": "Direct",
-        "requested": "[106.15.0, )",
-        "resolved": "106.15.0",
-        "contentHash": "HM7ohR6AscxedNenrrl93DSZG6hvdnA7O+NHyCl/6ZKTfn8psQ9rRmUpcb9eWr+140vmfxoVemql0bUoeGEW3A=="
-      },
       "Autofac": {
         "type": "Transitive",
         "resolved": "9.3.5",
