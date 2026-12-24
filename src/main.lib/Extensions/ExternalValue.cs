@@ -69,6 +69,42 @@ namespace PKISharp.WACS.Extensions
         public static string? ToHostArgument(string? value) =>
             value == null ? null : HostArgumentRegex().Replace(value, "").TrimStart('-');
 
+        /// <summary>
+        /// Prepare text from a remote server, such as the body of an unexpected
+        /// response, to be logged on a single line. Long text is cut.
+        /// </summary>
+        /// <param name="value"></param>
+        /// <param name="maximum">Number of characters to keep</param>
+        /// <returns></returns>
+        [return: NotNullIfNotNull(nameof(value))]
+        public static string? ToLogText(string? value, int maximum = 500)
+        {
+            if (value == null)
+            {
+                return null;
+            }
+            var text = value.Length > maximum ? value[..maximum] : value;
+            text = ToPrintable(WhitespaceRegex().Replace(text, " ").Trim());
+            return value.Length > maximum ? $"{text}... ({value.Length} characters)" : text;
+        }
+
+        /// <summary>
+        /// Remove terminal sequences and replace the characters that a terminal or
+        /// log viewer interprets instead of displaying them: control characters other
+        /// than line breaks and tabs, and marks that change the direction of text.
+        /// </summary>
+        /// <param name="value"></param>
+        /// <returns>The same instance when there is nothing to replace</returns>
+        [return: NotNullIfNotNull(nameof(value))]
+        internal static string? ToPrintable(string? value) =>
+            value == null ? null : HiddenRegex().Replace(value, match => match.Length > 1 ? "" : "\uFFFD");
+
+        [GeneratedRegex(@"\x1B\[[0-?]*[ -/]*[@-~]|\r(?!\n)|[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069-[\r\n\t]]")]
+        private static partial Regex HiddenRegex();
+
+        [GeneratedRegex(@"\s+")]
+        private static partial Regex WhitespaceRegex();
+
         [GeneratedRegex(@"^[A-Za-z0-9_-]+\z")]
         private static partial Regex AcmeTokenRegex();
 

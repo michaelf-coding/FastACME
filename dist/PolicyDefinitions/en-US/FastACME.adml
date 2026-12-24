@@ -512,11 +512,17 @@ Without a value: equivalent to "http-01"
 
 Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
       <string id="Validation_AllowInsecureTransport">Validation.AllowInsecureTransport</string>
-      <string id="Validation_AllowInsecureTransport_Help">Allow the FTP, REST and WebDav validation plugins to connect without TLS, or to an FTPS server whose certificate does not pass validation. A warning is logged on every run that uses this. The preferred alternative for an FTPS server with a self-signed certificate is the ‑‑ftp-thumbprint option.
+      <string id="Validation_AllowInsecureTransport_Help">Allow the FTP, REST and WebDav validation plugins to connect without TLS, or to an FTPS server whose certificate does not pass validation, and the Czechia, Level27 and Webnames plugins to use a base address that starts with http://. A warning is logged on every run that uses this. The preferred alternative for an FTPS server with a self-signed certificate is the ‑‑ftp-thumbprint option.
 
 Default: false
 
 Credentials and validation files are sent without encryption or server verification while this is enabled.
+
+Enabled sets this to true and Disabled sets it to false on all computers in scope. Not Configured uses the value from settings.json.</string>
+      <string id="Validation_RequirePinnedHostKey">Validation.RequirePinnedHostKey</string>
+      <string id="Validation_RequirePinnedHostKey_Help">Only connect to an SFTP server when the SHA-256 fingerprint of its host key was provided with ‑‑sftp-hostkey or confirmed interactively. When false, the key that the server presents while a renewal is created without that option is stored and required from then on.
+
+Default: false
 
 Enabled sets this to true and Disabled sets it to false on all computers in scope. Not Configured uses the value from settings.json.</string>
       <string id="Validation_Dns">Dns</string>

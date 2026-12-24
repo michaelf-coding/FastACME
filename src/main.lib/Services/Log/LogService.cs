@@ -1,6 +1,7 @@
 ﻿using ACMESharp;
 using Microsoft.Extensions.Configuration;
 using PKISharp.WACS.Configuration.Settings.Types;
+using PKISharp.WACS.Extensions;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -64,6 +65,7 @@ namespace PKISharp.WACS.Services
                 _screenLogger = new LoggerConfiguration()
                     .MinimumLevel.ControlledBy(_levelSwitch)
                     .Enrich.FromLogContext()
+                    .Enrich.With<PrintableEnricher>()
                     .Filter.ByIncludingOnly(x => { Dirty = true; return true; })
                     .WriteTo.Console(
                         outputTemplate: " {Message:l}{NewLine}", 
@@ -72,6 +74,7 @@ namespace PKISharp.WACS.Services
                 _debugScreenLogger = new LoggerConfiguration()
                     .MinimumLevel.ControlledBy(_levelSwitch)
                     .Enrich.FromLogContext()
+                    .Enrich.With<PrintableEnricher>()
                     .Filter.ByIncludingOnly(x => { Dirty = true; return true; })
                     .WriteTo.Console(
                         outputTemplate: " [{Level:u4}] {Message:l}{NewLine}{Exception}", 
@@ -90,6 +93,7 @@ namespace PKISharp.WACS.Services
             _notificationLogger = new LoggerConfiguration()
                 .MinimumLevel.ControlledBy(_levelSwitch)
                 .Enrich.FromLogContext()
+                .Enrich.With<PrintableEnricher>()
                 .WriteTo.Memory(_lines)
                 .CreateLogger();
 
@@ -127,8 +131,10 @@ namespace PKISharp.WACS.Services
         /// Set up the disk logger
         /// </summary>
         /// <param name="logPath"></param>
+        /// <returns>The logger, which keeps its file open until it is disposed, 
+        /// or null if it could not be created</returns>
         [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "Primitive type (string) used")]
-        private void CreateDiskLogger(string logPath)
+        internal Logger? CreateDiskLogger(string logPath)
         {
             try
             {
@@ -165,6 +171,7 @@ namespace PKISharp.WACS.Services
                      .MinimumLevel.Verbose()
                      .Enrich.FromLogContext()
                      .Enrich.WithProperty("ProcessId", Environment.ProcessId)
+                     .Enrich.With<PrintableEnricher>()
                      .WriteTo.File(
                          defaultPath,
                          rollingInterval: defaultRollingInterval,
@@ -172,10 +179,12 @@ namespace PKISharp.WACS.Services
                          outputTemplate: " {Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u4}] {Message:l}{NewLine} {Exception}")
                      .ReadFrom.Configuration(fileConfig, new ConfigurationReaderOptions(typeof(LogService).Assembly) { SectionName = "disk" })
                      .CreateLogger();
+                return _diskLogger;
             }
             catch (Exception ex)
             {
                 Warning(ex, "Error creating disk logger");
+                return null;
             }
         }
 
@@ -195,6 +204,7 @@ namespace PKISharp.WACS.Services
                 _eventLogger = new LoggerConfiguration()
                     .MinimumLevel.ControlledBy(_levelSwitch)
                     .Enrich.FromLogContext()
+                    .Enrich.With<PrintableEnricher>()
                     .WriteTo.EventLog(source, manageEventSource: true)
                     .ReadFrom.Configuration(_eventConfig, new ConfigurationReaderOptions(typeof(LogService).Assembly) { SectionName = "event" })
                     .CreateLogger();
@@ -263,6 +273,9 @@ namespace PKISharp.WACS.Services
         /// <param name="entry"></param>
         private void Write(LogEntry entry)
         {
+            // The enricher of the loggers takes care of the items
+            entry.message = ExternalValue.ToPrintable(entry.message);
+            entry.ex = PrintableException.Create(entry.ex);
             if (entry.type.HasFlag(LogType.Screen))
             {
                 if (_screenLogger != null && _levelSwitch.MinimumLevel >= LogEventLevel.Information)

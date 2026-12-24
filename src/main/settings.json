@@ -104,6 +104,7 @@
     "DefaultValidation": null,
     "DefaultValidationMode": null,
     "AllowInsecureTransport": false,
+    "RequirePinnedHostKey": false,
     "Parallelism": {
       "Enabled": true,
       "BatchSize": 20

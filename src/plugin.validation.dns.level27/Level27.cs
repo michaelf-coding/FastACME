@@ -28,7 +28,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins
         protected override async Task<Level27Client> CreateClient(HttpClient httpClient)
         {
             var apiKey = await ssm.EvaluateSecret(options.ApiKey) ?? "";
-            return new Level27Client(httpClient, apiKey, options.ApiBaseUrl);
+            var baseUrl = ProviderAddress.Require(options.ApiBaseUrl, "apibaseurl", _settings, _log);
+            return new Level27Client(httpClient, apiKey, baseUrl);
         }
 
         /// <summary>

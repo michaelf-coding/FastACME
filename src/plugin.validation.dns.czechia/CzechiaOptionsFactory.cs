@@ -7,10 +7,12 @@ using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
-    internal sealed class CzechiaOptionsFactory(ArgumentsInputService arguments)
+    internal sealed class CzechiaOptionsFactory(ArgumentsInputService arguments, ISettings settings)
         : PluginOptionsFactory<CzechiaOptions>
     {
-        private ArgumentResult<string?> ApiBaseUri => arguments.GetString<CzechiaArguments>(a => a.ApiBaseUri);
+        private ArgumentResult<string?> ApiBaseUri => arguments
+            .GetString<CzechiaArguments>(a => a.ApiBaseUri)
+            .ProviderAddressOnly(settings);
 
         private ArgumentResult<ProtectedString?> ApiToken => arguments
             .GetProtectedString<CzechiaArguments>(a => a.ApiToken)

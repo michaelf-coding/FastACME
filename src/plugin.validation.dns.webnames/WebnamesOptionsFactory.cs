@@ -13,7 +13,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns;
 /// This class is responsible for creating an options object, 
 /// either interactively or from the command line
 /// </summary>
-internal class WebnamesOptionsFactory(ArgumentsInputService arguments) : PluginOptionsFactory<WebnamesOptions>
+internal class WebnamesOptionsFactory(ArgumentsInputService arguments, ISettings settings) : PluginOptionsFactory<WebnamesOptions>
 {
     /// <summary>
     /// Getter for the APIUsername argument, which is required.
@@ -35,7 +35,8 @@ internal class WebnamesOptionsFactory(ArgumentsInputService arguments) : PluginO
     /// Getter for the APIOverrideBaseURL argument, which is optional.
     /// </summary>
     private ArgumentResult<string?> APIOverrideBaseURL => arguments.
-        GetString<WebnamesArguments>(a => a.APIOverrideBaseURL);
+        GetString<WebnamesArguments>(a => a.APIOverrideBaseURL).
+        ProviderAddressOnly(settings);
 
     /// <summary>
     /// Getter for the TTL argument, which is optional. When omitted,
