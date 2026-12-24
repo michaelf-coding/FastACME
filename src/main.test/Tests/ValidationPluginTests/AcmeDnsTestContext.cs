@@ -141,7 +141,7 @@ namespace PKISharp.WACS.UnitTests.Tests.ValidationPluginTests
             public int RequestCount { get; private set; }
             public AuthenticationHeaderValue? Authorization { get; private set; }
             public HttpMethod? Method { get; private set; }
-            public Uri? RequestUri { get; private set; }
+            public Uri? RequestUri { get; set; }
             public string? ApiUser { get; private set; }
             public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
             public Exception? Failure { get; set; }
