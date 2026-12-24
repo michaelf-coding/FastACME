@@ -1,5 +1,7 @@
 """Tests for the parts of build.py that work without Hugo."""
 
+import dataclasses
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -254,7 +256,48 @@ class VersionTests(unittest.TestCase):
 
     def test_a_folder_without_git_counts_as_the_release(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.assertTrue(build.read_released(root, "1.0.0"))
+        self.assertEqual(build.read_release(root, "1.0.0"), ("1.0.0", True))
+
+    def test_tags_tell_a_release_from_a_branch(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+        def git(*arguments: str) -> None:
+            identity = ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false"]
+            subprocess.run(["git", "-C", str(root), *identity, *arguments], check=True, capture_output=True)
+
+        git("init", "--quiet")
+        git("commit", "--quiet", "--allow-empty", "--message", "First")
+        # A clone without tags cannot know the last release.
+        self.assertEqual(build.read_release(root, "1.0.0"), ("1.0.0", False))
+        git("tag", "v1.0.0")
+        self.assertEqual(build.read_release(root, "1.0.0"), ("1.0.0", True))
+        git("commit", "--quiet", "--allow-empty", "--message", "Second")
+        self.assertEqual(build.read_release(root, "1.0.0"), ("1.0.0", False))
+        # The next release is prepared: its version has no tag yet, and a
+        # prerelease does not count as the last release.
+        git("tag", "v1.1.0-rc.1")
+        self.assertEqual(build.read_release(root, "1.1.0"), ("1.0.0", False))
+        git("tag", "v1.1.0")
+        self.assertEqual(build.read_release(root, "1.1.0"), ("1.1.0", True))
+
+    def test_notes_after_the_last_release_are_marked(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        folder = root / "docs" / "release-notes"
+        folder.mkdir(parents=True)
+        for version in ("1.2.3", "1.3.0"):
+            (folder / f"{version}.md").write_text("x", encoding="utf-8")
+        product = {"id": "client", "name": "Client"}
+        entry = {"slug": "release-notes", "source": "docs/release-notes", "title": "Release notes"}
+
+        def marked(released: bool) -> list[tuple[str, bool]]:
+            site = build.Site.__new__(build.Site)
+            site.pages, site.by_source = [], {}
+            index = site._release_notes(product, dataclasses.replace(repository(root), released=released), entry)
+            return [(page.nav_title, page.unreleased) for page in index.children]
+
+        # The helper names 1.2.3 as the version of the repository.
+        self.assertEqual(marked(released=False), [("1.3.0", True), ("1.2.3", False)])
+        self.assertEqual(marked(released=True), [("1.3.0", False), ("1.2.3", False)])
 
 
 class ManifestTests(unittest.TestCase):

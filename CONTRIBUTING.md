@@ -18,7 +18,7 @@ Use [FastACME issues](https://github.com/michaelf-coding/FastACME/issues/new/cho
 
 ## Documentation
 
-The [documentation site](website/README.md) is built from the Markdown files of this repository and of FastACME-Collector. Write documentation in those files, link to other documents with relative links and add a new document to `website/pages.toml`. The `Documentation site` workflow builds the site for every pull request and stops on a broken link.
+The [documentation site](website/README.md) is built from the Markdown files of this repository and of FastACME-Collector. Write documentation in those files, link to other documents with relative links and add a new document to `website/pages.toml`. The `Documentation site` workflow builds the site for every pull request and stops on a broken link. For `main` it also [publishes the site](website/README.md#github-pages).
 
 The reference pages of the site are written from `website/reference`, which holds the descriptions that the client gives of its options, plugins and settings. A change to one of them needs an [update of those files](website/README.md#update-the-reference). The `Reference data` workflow compares them with the client on Windows. When they are out of date, it fails and keeps the current files as an artifact.
 
