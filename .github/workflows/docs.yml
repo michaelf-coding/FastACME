@@ -1,19 +1,51 @@
 name: Documentation site
 
+# Builds the site and checks its links. A run for the main branch also
+# publishes the site to GitHub Pages, when Pages is turned on for the
+# repository with GitHub Actions as its source. A run for a pull request
+# never publishes.
+
 on:
   pull_request:
     branches: [ main ]
   push:
     branches: [ main ]
+  # A release puts its tag on a commit that is already on main. When it is
+  # published, the site is built again, so that it names the new release.
+  release:
+    types: [ published ]
+  # Picks up changes to the documents of FastACME-Collector.
+  schedule:
+    - cron: '23 4 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # The run for a release belongs to its tag, and only a run for main
+  # publishes the site.
+  restart:
+    name: Start a run for main
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+    - name: Start this workflow for main
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+
   site:
     name: Build the site
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      address: ${{ steps.pages.outputs.address }}
     env:
       HUGO_VERSION: 0.172.1
       # From hugo_0.172.1_checksums.txt of the Hugo release.
@@ -46,8 +78,29 @@ jobs:
         echo "$RUNNER_TEMP/hugo" >> "$GITHUB_PATH"
     - name: Test the build scripts
       run: python3 -m unittest discover -s FastACME/website/tests
+    # The address is empty when the site is not going to be published.
+    - name: Find the address of the published site
+      id: pages
+      if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        if answer=$(gh api "repos/$GITHUB_REPOSITORY/pages" 2>&1); then
+          if [ "$(jq -r '.build_type' <<<"$answer")" = workflow ]; then
+            echo "address=$(jq -r '.html_url' <<<"$answer")" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::GitHub Pages of this repository does not use GitHub Actions as its source, so the site is not published."
+          fi
+        elif grep -q 'HTTP 404' <<<"$answer"; then
+          echo "::notice::GitHub Pages is not turned on for this repository, so the site is not published."
+        else
+          echo "$answer"
+          exit 1
+        fi
     - name: Build the site and check its links
-      run: python3 FastACME/website/build.py --output "$RUNNER_TEMP/site"
+      env:
+        ADDRESS: ${{ steps.pages.outputs.address }}
+      run: python3 FastACME/website/build.py --output "$RUNNER_TEMP/site" ${ADDRESS:+--address "$ADDRESS"}
     - name: Keep the site
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
@@ -55,3 +108,28 @@ jobs:
         path: ${{ runner.temp }}/site
         retention-days: 14
         if-no-files-found: error
+    - name: Hand the site to GitHub Pages
+      if: steps.pages.outputs.address != ''
+      uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      with:
+        path: ${{ runner.temp }}/site
+
+  publish:
+    name: Publish the site
+    needs: site
+    if: needs.site.outputs.address != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # A newer run waits for a deployment that has started.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+    - name: Publish to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
