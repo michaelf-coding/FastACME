@@ -74,7 +74,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         protected override async Task<ArmClient> CreateClient(HttpClient client)
         {
             return new ArmClient(
-                await _helpers.GetTokenCredential(),
+                await _helpers.GetTokenCredential(client),
                 options.SubscriptionId,
                 _helpers.ArmOptions(client));
         }

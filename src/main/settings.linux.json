@@ -74,6 +74,14 @@
       "Parameters": null,
       "NotifyOnSuccess": false,
       "NotifyOnUpdate": false
+    },
+    "Webhook": {
+      "Url": null,
+      "Headers": [],
+      "Body": null,
+      "AllowInsecureUrl": false,
+      "NotifyOnSuccess": false,
+      "NotifyOnUpdate": false
     }
   },
   "Security": {
@@ -175,6 +183,16 @@
     "Script": {
       "Get": null,
       "GetArguments": null
+    },
+    "KeyVault": {
+      "VaultName": null,
+      "AzureEnvironment": null,
+      "UseManagedIdentity": false,
+      "TenantId": null,
+      "ClientId": null,
+      "ClientSecret": null,
+      "Certificate": null,
+      "CertificatePassword": null
     }
   }
 }

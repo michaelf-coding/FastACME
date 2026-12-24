@@ -62,7 +62,7 @@ namespace PKISharp.WACS.Services
                 var csr = await csrPlugin.GenerateCsr(order.Target, order.KeyPath);
                 var keySet = await csrPlugin.GetKeys();
                 order.Target.CsrBytes = csr.GetDerEncoded();
-                order.Target.PrivateKey = keySet.Private;
+                order.Target.PrivateKey = keySet?.Private;
             }
 
             if (order.Target.CsrBytes == null)

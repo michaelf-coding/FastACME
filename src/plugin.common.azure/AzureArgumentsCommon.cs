@@ -21,5 +21,12 @@ namespace PKISharp.WACS.Plugins.Azure.Common
 
         [CommandLine(Description = "Client secret. Found/created under Entra ID > App registrations.", Secret = true)]
         public string? AzureSecret { get; set; }
+
+        [CommandLine(Description = "Certificate to sign in with instead of a client secret. " +
+                "Path to a .pfx or .pem file with the private key, or on Windows the thumbprint of a certificate in the personal store.")]
+        public string? AzureCertificate { get; set; }
+
+        [CommandLine(Description = "Password of the file specified for --azurecertificate.", Secret = true)]
+        public string? AzureCertificatePassword { get; set; }
     }
 }

@@ -297,7 +297,7 @@ namespace PKISharp.WACS
             {
                 return null;
             }
-            if (cachedCertificate.PrivateKey == null)
+            if (cachedCertificate.PrivateKey == null && context.Renewal.CsrPluginOptions?.ExternalKey != true)
             {
                 // Cached certificates without private keys cannot be used for 
                 // new execution runs, they need to be re-ordered then

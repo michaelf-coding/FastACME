@@ -31,6 +31,12 @@ namespace PKISharp.WACS.Plugins.Azure.Common
             GetProtectedString<T>(a => a.AzureSecret).
             Required();
 
+        private ArgumentResult<string?> ClientCertificate => arguments.
+            GetString<T>(a => a.AzureCertificate);
+
+        private ArgumentResult<ProtectedString?> ClientCertificatePassword => arguments.
+            GetProtectedString<T>(a => a.AzureCertificatePassword);
+
         public async Task Aquire(IAzureOptionsCommon options, IInputService _input)
         {
             var defaultEnvironment = (await Environment.GetValue()) ?? AzureEnvironments.AzureCloud;
@@ -60,7 +66,16 @@ namespace PKISharp.WACS.Plugins.Azure.Common
                 // These options are only necessary for client id/secret authentication.
                 options.TenantId = await TenantId.Interactive(_input).WithLabel("Directory/tenant id").GetValue();
                 options.ClientId = await ClientId.Required().Interactive(_input).WithLabel("Application client id").GetValue();
-                options.Secret = await ClientSecret.Interactive(_input).WithLabel("Application client secret").GetValue();
+                if (!string.IsNullOrWhiteSpace(await ClientCertificate.GetValue()) ||
+                    await _input.PromptYesNo("Do you want to sign in with a certificate instead of a client secret?", false))
+                {
+                    options.ClientCertificate = await ClientCertificate.Required().Interactive(_input).WithLabel("Path to .pfx or .pem file, or thumbprint").GetValue();
+                    options.ClientCertificatePassword = await ClientCertificatePassword.Interactive(_input).WithLabel("Password of the file").GetValue();
+                }
+                else
+                {
+                    options.Secret = await ClientSecret.Interactive(_input).WithLabel("Application client secret").GetValue();
+                }
             }
             else
             {
@@ -77,7 +92,15 @@ namespace PKISharp.WACS.Plugins.Azure.Common
                 // These options are only necessary for client id/secret authentication.
                 options.TenantId = await TenantId.GetValue();
                 options.ClientId = await ClientId.Required().GetValue();
-                options.Secret = await ClientSecret.GetValue();
+                options.ClientCertificate = await ClientCertificate.GetValue();
+                if (!string.IsNullOrWhiteSpace(options.ClientCertificate))
+                {
+                    options.ClientCertificatePassword = await ClientCertificatePassword.GetValue();
+                }
+                else
+                {
+                    options.Secret = await ClientSecret.GetValue();
+                }
             }
             else
             {
@@ -120,6 +143,8 @@ namespace PKISharp.WACS.Plugins.Azure.Common
             yield return (TenantId.Meta, options.TenantId);
             yield return (ClientId.Meta, options.ClientId);
             yield return (ClientSecret.Meta, options.Secret);
+            yield return (ClientCertificate.Meta, options.ClientCertificate);
+            yield return (ClientCertificatePassword.Meta, options.ClientCertificatePassword);
         }
     }
 }

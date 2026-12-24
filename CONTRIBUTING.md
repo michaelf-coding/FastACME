@@ -12,6 +12,8 @@ dotnet test src/main.test/wacs.test.csproj --filter "FullyQualifiedName~Validati
 
 For endpoint changes, use `--filter "FullyQualifiedName~AcmeEndpointTests"`. External script suites and [opt-in public DNS lookups](docs/release-checks.md) have separate environment requirements. State exactly which tests you ran. For provider changes, cover concurrent values, failed acknowledgments and cleanup.
 
+The Group Policy templates in `dist/PolicyDefinitions` are generated from the settings classes. After you add or change a setting, run the test `TemplatesMatchSettings` with the environment variable `FASTACME_UPDATE_TEMPLATES` set to `1` and commit the updated files.
+
 Use [FastACME issues](https://github.com/michaelf-coding/FastACME/issues/new/choose) for non-sensitive defects. Never include live credentials, private records or raw configuration in a report. Follow [SECURITY.md](SECURITY.md) for confidential matters.
 
 ## Documentation

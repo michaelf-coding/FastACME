@@ -11,17 +11,20 @@ namespace PKISharp.WACS.Configuration.Settings.Types
     {
         IJsonSettings? Json { get;}
         IScriptSecretsSettings? Script { get; }
+        IKeyVaultSecretsSettings? KeyVault { get; }
     }
 
     internal class InheritSecretsSettings(params IEnumerable<SecretsSettings?> chain) : InheritSettings<SecretsSettings>(chain), ISecretsSettings
     {
         public IJsonSettings Json => new InheritJsonSettings(Chain.Select(c => c?.Json));
         public IScriptSecretsSettings Script => new InheritScriptSecretsSettings(Chain.Select(c => c?.Script));
+        public IKeyVaultSecretsSettings KeyVault => new InheritKeyVaultSecretsSettings(Chain.Select(c => c?.KeyVault));
     }
 
     public class SecretsSettings
     {
         public JsonSettings? Json { get; set; }
         public ScriptSecretsSettings? Script { get; set; }
+        public KeyVaultSecretsSettings? KeyVault { get; set; }
     }
 }

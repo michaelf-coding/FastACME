@@ -15,6 +15,14 @@ namespace PKISharp.WACS.Extensions
             [.. target.Parts.SelectMany(GetIdentifiers).Distinct()];
 
         /// <summary>
+        /// Unique identifiers in the order of the certificate request. Some
+        /// authorities use the first name as the subject of the certificate,
+        /// so the common name comes first and the others keep their order.
+        /// </summary>
+        public static List<Identifier> GetRequestIdentifiers(this Target target) =>
+            [.. target.GetIdentifiers().OrderByDescending(x => x == target.CommonName)];
+
+        /// <summary>
         /// Parse unique identifiers that the certificate should be created for
         /// </summary>
         public static List<Identifier> GetIdentifiers(this TargetPart part) => 

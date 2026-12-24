@@ -1,0 +1,1084 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="fastacme" namespace="FastACME.Policies" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_FastACME" displayName="$(string.SUPPORTED_FastACME)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="FastACME" displayName="$(string.FastACME)" />
+    <category name="Client" displayName="$(string.Client)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="UI" displayName="$(string.UI)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="UI_Color" displayName="$(string.UI_Color)">
+      <parentCategory ref="UI" />
+    </category>
+    <category name="Acme" displayName="$(string.Acme)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Execution" displayName="$(string.Execution)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Proxy" displayName="$(string.Proxy)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Cache" displayName="$(string.Cache)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="ScheduledTask" displayName="$(string.ScheduledTask)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Notification" displayName="$(string.Notification)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Notification_Email" displayName="$(string.Notification_Email)">
+      <parentCategory ref="Notification" />
+    </category>
+    <category name="Notification_Script" displayName="$(string.Notification_Script)">
+      <parentCategory ref="Notification" />
+    </category>
+    <category name="Notification_Webhook" displayName="$(string.Notification_Webhook)">
+      <parentCategory ref="Notification" />
+    </category>
+    <category name="Security" displayName="$(string.Security)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Script" displayName="$(string.Script)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Source" displayName="$(string.Source)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Validation" displayName="$(string.Validation)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Validation_Dns" displayName="$(string.Validation_Dns)">
+      <parentCategory ref="Validation" />
+    </category>
+    <category name="Validation_Dns_PreValidation" displayName="$(string.Validation_Dns_PreValidation)">
+      <parentCategory ref="Validation_Dns" />
+    </category>
+    <category name="Validation_Dns_Substitution" displayName="$(string.Validation_Dns_Substitution)">
+      <parentCategory ref="Validation_Dns" />
+    </category>
+    <category name="Validation_Http" displayName="$(string.Validation_Http)">
+      <parentCategory ref="Validation" />
+    </category>
+    <category name="Validation_Http_Ftp" displayName="$(string.Validation_Http_Ftp)">
+      <parentCategory ref="Validation_Http" />
+    </category>
+    <category name="Validation_Http_SelfHosting" displayName="$(string.Validation_Http_SelfHosting)">
+      <parentCategory ref="Validation_Http" />
+    </category>
+    <category name="Validation_Tls" displayName="$(string.Validation_Tls)">
+      <parentCategory ref="Validation" />
+    </category>
+    <category name="Validation_Tls_SelfHosting" displayName="$(string.Validation_Tls_SelfHosting)">
+      <parentCategory ref="Validation_Tls" />
+    </category>
+    <category name="Validation_Parallelism" displayName="$(string.Validation_Parallelism)">
+      <parentCategory ref="Validation" />
+    </category>
+    <category name="Order" displayName="$(string.Order)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Csr" displayName="$(string.Csr)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Csr_Rsa" displayName="$(string.Csr_Rsa)">
+      <parentCategory ref="Csr" />
+    </category>
+    <category name="Csr_Ec" displayName="$(string.Csr_Ec)">
+      <parentCategory ref="Csr" />
+    </category>
+    <category name="Store" displayName="$(string.Store)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Store_CertificateStore" displayName="$(string.Store_CertificateStore)">
+      <parentCategory ref="Store" />
+    </category>
+    <category name="Store_CentralSsl" displayName="$(string.Store_CentralSsl)">
+      <parentCategory ref="Store" />
+    </category>
+    <category name="Store_PemFiles" displayName="$(string.Store_PemFiles)">
+      <parentCategory ref="Store" />
+    </category>
+    <category name="Store_PfxFile" displayName="$(string.Store_PfxFile)">
+      <parentCategory ref="Store" />
+    </category>
+    <category name="Store_P7bFile" displayName="$(string.Store_P7bFile)">
+      <parentCategory ref="Store" />
+    </category>
+    <category name="Installation" displayName="$(string.Installation)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Installation_IIS" displayName="$(string.Installation_IIS)">
+      <parentCategory ref="Installation" />
+    </category>
+    <category name="Secrets" displayName="$(string.Secrets)">
+      <parentCategory ref="FastACME" />
+    </category>
+    <category name="Secrets_Json" displayName="$(string.Secrets_Json)">
+      <parentCategory ref="Secrets" />
+    </category>
+    <category name="Secrets_Script" displayName="$(string.Secrets_Script)">
+      <parentCategory ref="Secrets" />
+    </category>
+    <category name="Secrets_KeyVault" displayName="$(string.Secrets_KeyVault)">
+      <parentCategory ref="Secrets" />
+    </category>
+  </categories>
+  <policies>
+    <policy name="Client_ClientName" class="Machine" displayName="$(string.Client_ClientName)" explainText="$(string.Client_ClientName_Help)" key="SOFTWARE\Policies\FastACME\Client" presentation="$(presentation.Client_ClientName)">
+      <parentCategory ref="Client" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ClientName" valueName="ClientName" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Client_ConfigurationPath" class="Machine" displayName="$(string.Client_ConfigurationPath)" explainText="$(string.Client_ConfigurationPath_Help)" key="SOFTWARE\Policies\FastACME\Client" presentation="$(presentation.Client_ConfigurationPath)">
+      <parentCategory ref="Client" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ConfigurationPath" valueName="ConfigurationPath" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Client_LogPath" class="Machine" displayName="$(string.Client_LogPath)" explainText="$(string.Client_LogPath_Help)" key="SOFTWARE\Policies\FastACME\Client" presentation="$(presentation.Client_LogPath)">
+      <parentCategory ref="Client" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="LogPath" valueName="LogPath" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Client_PluginPath" class="Machine" displayName="$(string.Client_PluginPath)" explainText="$(string.Client_PluginPath_Help)" key="SOFTWARE\Policies\FastACME\Client" presentation="$(presentation.Client_PluginPath)">
+      <parentCategory ref="Client" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="PluginPath" valueName="PluginPath" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Client_UpdateCheck" class="Machine" displayName="$(string.Client_UpdateCheck)" explainText="$(string.Client_UpdateCheck_Help)" key="SOFTWARE\Policies\FastACME\Client" valueName="UpdateCheck">
+      <parentCategory ref="Client" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="UI_DateFormat" class="Machine" displayName="$(string.UI_DateFormat)" explainText="$(string.UI_DateFormat_Help)" key="SOFTWARE\Policies\FastACME\UI" presentation="$(presentation.UI_DateFormat)">
+      <parentCategory ref="UI" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DateFormat" valueName="DateFormat" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="UI_PageSize" class="Machine" displayName="$(string.UI_PageSize)" explainText="$(string.UI_PageSize_Help)" key="SOFTWARE\Policies\FastACME\UI" presentation="$(presentation.UI_PageSize)">
+      <parentCategory ref="UI" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="PageSize" valueName="PageSize" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="UI_TextEncoding" class="Machine" displayName="$(string.UI_TextEncoding)" explainText="$(string.UI_TextEncoding_Help)" key="SOFTWARE\Policies\FastACME\UI" presentation="$(presentation.UI_TextEncoding)">
+      <parentCategory ref="UI" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="TextEncoding" valueName="TextEncoding" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="UI_Color_Background" class="Machine" displayName="$(string.UI_Color_Background)" explainText="$(string.UI_Color_Background_Help)" key="SOFTWARE\Policies\FastACME\UI\Color" presentation="$(presentation.UI_Color_Background)">
+      <parentCategory ref="UI_Color" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Background" valueName="Background" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Acme_DefaultBaseUri" class="Machine" displayName="$(string.Acme_DefaultBaseUri)" explainText="$(string.Acme_DefaultBaseUri_Help)" key="SOFTWARE\Policies\FastACME\Acme" presentation="$(presentation.Acme_DefaultBaseUri)">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultBaseUri" valueName="DefaultBaseUri" required="true" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Acme_DefaultBaseUriTest" class="Machine" displayName="$(string.Acme_DefaultBaseUriTest)" explainText="$(string.Acme_DefaultBaseUriTest_Help)" key="SOFTWARE\Policies\FastACME\Acme" presentation="$(presentation.Acme_DefaultBaseUriTest)">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultBaseUriTest" valueName="DefaultBaseUriTest" required="true" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Acme_DefaultBaseUriImport" class="Machine" displayName="$(string.Acme_DefaultBaseUriImport)" explainText="$(string.Acme_DefaultBaseUriImport_Help)" key="SOFTWARE\Policies\FastACME\Acme" presentation="$(presentation.Acme_DefaultBaseUriImport)">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultBaseUriImport" valueName="DefaultBaseUriImport" required="true" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Acme_PostAsGet" class="Machine" displayName="$(string.Acme_PostAsGet)" explainText="$(string.Acme_PostAsGet_Help)" key="SOFTWARE\Policies\FastACME\Acme" valueName="PostAsGet">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Acme_ValidateServerCertificate" class="Machine" displayName="$(string.Acme_ValidateServerCertificate)" explainText="$(string.Acme_ValidateServerCertificate_Help)" key="SOFTWARE\Policies\FastACME\Acme" valueName="ValidateServerCertificate">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Acme_AllowInsecureBaseUri" class="Machine" displayName="$(string.Acme_AllowInsecureBaseUri)" explainText="$(string.Acme_AllowInsecureBaseUri_Help)" key="SOFTWARE\Policies\FastACME\Acme" valueName="AllowInsecureBaseUri">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Acme_RetryCount" class="Machine" displayName="$(string.Acme_RetryCount)" explainText="$(string.Acme_RetryCount_Help)" key="SOFTWARE\Policies\FastACME\Acme" presentation="$(presentation.Acme_RetryCount)">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="RetryCount" valueName="RetryCount" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Acme_RetryInterval" class="Machine" displayName="$(string.Acme_RetryInterval)" explainText="$(string.Acme_RetryInterval_Help)" key="SOFTWARE\Policies\FastACME\Acme" presentation="$(presentation.Acme_RetryInterval)">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="RetryInterval" valueName="RetryInterval" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Acme_PreferredIssuer" class="Machine" displayName="$(string.Acme_PreferredIssuer)" explainText="$(string.Acme_PreferredIssuer_Help)" key="SOFTWARE\Policies\FastACME\Acme" presentation="$(presentation.Acme_PreferredIssuer)">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="PreferredIssuer" valueName="PreferredIssuer" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Acme_CertificateProfile" class="Machine" displayName="$(string.Acme_CertificateProfile)" explainText="$(string.Acme_CertificateProfile_Help)" key="SOFTWARE\Policies\FastACME\Acme" presentation="$(presentation.Acme_CertificateProfile)">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="CertificateProfile" valueName="CertificateProfile" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Acme_MaxDomains" class="Machine" displayName="$(string.Acme_MaxDomains)" explainText="$(string.Acme_MaxDomains_Help)" key="SOFTWARE\Policies\FastACME\Acme" presentation="$(presentation.Acme_MaxDomains)">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="MaxDomains" valueName="MaxDomains" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Acme_PublicSuffixListUri" class="Machine" displayName="$(string.Acme_PublicSuffixListUri)" explainText="$(string.Acme_PublicSuffixListUri_Help)" key="SOFTWARE\Policies\FastACME\Acme" presentation="$(presentation.Acme_PublicSuffixListUri)">
+      <parentCategory ref="Acme" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="PublicSuffixListUri" valueName="PublicSuffixListUri" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Execution_DefaultPreExecutionScript" class="Machine" displayName="$(string.Execution_DefaultPreExecutionScript)" explainText="$(string.Execution_DefaultPreExecutionScript_Help)" key="SOFTWARE\Policies\FastACME\Execution" presentation="$(presentation.Execution_DefaultPreExecutionScript)">
+      <parentCategory ref="Execution" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultPreExecutionScript" valueName="DefaultPreExecutionScript" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Execution_DefaultPostExecutionScript" class="Machine" displayName="$(string.Execution_DefaultPostExecutionScript)" explainText="$(string.Execution_DefaultPostExecutionScript_Help)" key="SOFTWARE\Policies\FastACME\Execution" presentation="$(presentation.Execution_DefaultPostExecutionScript)">
+      <parentCategory ref="Execution" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultPostExecutionScript" valueName="DefaultPostExecutionScript" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Proxy_Url" class="Machine" displayName="$(string.Proxy_Url)" explainText="$(string.Proxy_Url_Help)" key="SOFTWARE\Policies\FastACME\Proxy" presentation="$(presentation.Proxy_Url)">
+      <parentCategory ref="Proxy" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Url" valueName="Url" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Proxy_UserName" class="Machine" displayName="$(string.Proxy_UserName)" explainText="$(string.Proxy_UserName_Help)" key="SOFTWARE\Policies\FastACME\Proxy" presentation="$(presentation.Proxy_UserName)">
+      <parentCategory ref="Proxy" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="UserName" valueName="UserName" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Proxy_Password" class="Machine" displayName="$(string.Proxy_Password)" explainText="$(string.Proxy_Password_Help)" key="SOFTWARE\Policies\FastACME\Proxy" presentation="$(presentation.Proxy_Password)">
+      <parentCategory ref="Proxy" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Password" valueName="Password" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Cache_Path" class="Machine" displayName="$(string.Cache_Path)" explainText="$(string.Cache_Path_Help)" key="SOFTWARE\Policies\FastACME\Cache" presentation="$(presentation.Cache_Path)">
+      <parentCategory ref="Cache" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Path" valueName="Path" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Cache_ReuseDays" class="Machine" displayName="$(string.Cache_ReuseDays)" explainText="$(string.Cache_ReuseDays_Help)" key="SOFTWARE\Policies\FastACME\Cache" presentation="$(presentation.Cache_ReuseDays)">
+      <parentCategory ref="Cache" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="ReuseDays" valueName="ReuseDays" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Cache_DeleteStaleFiles" class="Machine" displayName="$(string.Cache_DeleteStaleFiles)" explainText="$(string.Cache_DeleteStaleFiles_Help)" key="SOFTWARE\Policies\FastACME\Cache" valueName="DeleteStaleFiles">
+      <parentCategory ref="Cache" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Cache_DeleteStaleFilesDays" class="Machine" displayName="$(string.Cache_DeleteStaleFilesDays)" explainText="$(string.Cache_DeleteStaleFilesDays_Help)" key="SOFTWARE\Policies\FastACME\Cache" presentation="$(presentation.Cache_DeleteStaleFilesDays)">
+      <parentCategory ref="Cache" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="DeleteStaleFilesDays" valueName="DeleteStaleFilesDays" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Cache_ProtectionMode" class="Machine" displayName="$(string.Cache_ProtectionMode)" explainText="$(string.Cache_ProtectionMode_Help)" key="SOFTWARE\Policies\FastACME\Cache" presentation="$(presentation.Cache_ProtectionMode)">
+      <parentCategory ref="Cache" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ProtectionMode" valueName="ProtectionMode" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="ScheduledTask_RenewalPercentage" class="Machine" displayName="$(string.ScheduledTask_RenewalPercentage)" explainText="$(string.ScheduledTask_RenewalPercentage_Help)" key="SOFTWARE\Policies\FastACME\ScheduledTask" presentation="$(presentation.ScheduledTask_RenewalPercentage)">
+      <parentCategory ref="ScheduledTask" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="RenewalPercentage" valueName="RenewalPercentage" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="ScheduledTask_RenewalDays" class="Machine" displayName="$(string.ScheduledTask_RenewalDays)" explainText="$(string.ScheduledTask_RenewalDays_Help)" key="SOFTWARE\Policies\FastACME\ScheduledTask" presentation="$(presentation.ScheduledTask_RenewalDays)">
+      <parentCategory ref="ScheduledTask" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="RenewalDays" valueName="RenewalDays" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="ScheduledTask_RenewalDaysRange" class="Machine" displayName="$(string.ScheduledTask_RenewalDaysRange)" explainText="$(string.ScheduledTask_RenewalDaysRange_Help)" key="SOFTWARE\Policies\FastACME\ScheduledTask" presentation="$(presentation.ScheduledTask_RenewalDaysRange)">
+      <parentCategory ref="ScheduledTask" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="RenewalDaysRange" valueName="RenewalDaysRange" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="ScheduledTask_RenewalDisableServerSchedule" class="Machine" displayName="$(string.ScheduledTask_RenewalDisableServerSchedule)" explainText="$(string.ScheduledTask_RenewalDisableServerSchedule_Help)" key="SOFTWARE\Policies\FastACME\ScheduledTask" valueName="RenewalDisableServerSchedule">
+      <parentCategory ref="ScheduledTask" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="ScheduledTask_RenewalMinimumValidDays" class="Machine" displayName="$(string.ScheduledTask_RenewalMinimumValidDays)" explainText="$(string.ScheduledTask_RenewalMinimumValidDays_Help)" key="SOFTWARE\Policies\FastACME\ScheduledTask" presentation="$(presentation.ScheduledTask_RenewalMinimumValidDays)">
+      <parentCategory ref="ScheduledTask" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="RenewalMinimumValidDays" valueName="RenewalMinimumValidDays" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="ScheduledTask_StartBoundary" class="Machine" displayName="$(string.ScheduledTask_StartBoundary)" explainText="$(string.ScheduledTask_StartBoundary_Help)" key="SOFTWARE\Policies\FastACME\ScheduledTask" presentation="$(presentation.ScheduledTask_StartBoundary)">
+      <parentCategory ref="ScheduledTask" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="StartBoundary" valueName="StartBoundary" required="true" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="ScheduledTask_ExecutionTimeLimit" class="Machine" displayName="$(string.ScheduledTask_ExecutionTimeLimit)" explainText="$(string.ScheduledTask_ExecutionTimeLimit_Help)" key="SOFTWARE\Policies\FastACME\ScheduledTask" presentation="$(presentation.ScheduledTask_ExecutionTimeLimit)">
+      <parentCategory ref="ScheduledTask" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ExecutionTimeLimit" valueName="ExecutionTimeLimit" required="true" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="ScheduledTask_RandomDelay" class="Machine" displayName="$(string.ScheduledTask_RandomDelay)" explainText="$(string.ScheduledTask_RandomDelay_Help)" key="SOFTWARE\Policies\FastACME\ScheduledTask" presentation="$(presentation.ScheduledTask_RandomDelay)">
+      <parentCategory ref="ScheduledTask" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="RandomDelay" valueName="RandomDelay" required="true" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="ScheduledTask_AllowUnprotectedInstallPath" class="Machine" displayName="$(string.ScheduledTask_AllowUnprotectedInstallPath)" explainText="$(string.ScheduledTask_AllowUnprotectedInstallPath_Help)" key="SOFTWARE\Policies\FastACME\ScheduledTask" valueName="AllowUnprotectedInstallPath">
+      <parentCategory ref="ScheduledTask" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Notification_ComputerName" class="Machine" displayName="$(string.Notification_ComputerName)" explainText="$(string.Notification_ComputerName_Help)" key="SOFTWARE\Policies\FastACME\Notification" presentation="$(presentation.Notification_ComputerName)">
+      <parentCategory ref="Notification" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ComputerName" valueName="ComputerName" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_SmtpServer" class="Machine" displayName="$(string.Notification_Email_SmtpServer)" explainText="$(string.Notification_Email_SmtpServer_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" presentation="$(presentation.Notification_Email_SmtpServer)">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="SmtpServer" valueName="SmtpServer" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_SmtpLocalDomain" class="Machine" displayName="$(string.Notification_Email_SmtpLocalDomain)" explainText="$(string.Notification_Email_SmtpLocalDomain_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" presentation="$(presentation.Notification_Email_SmtpLocalDomain)">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="SmtpLocalDomain" valueName="SmtpLocalDomain" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_SmtpPort" class="Machine" displayName="$(string.Notification_Email_SmtpPort)" explainText="$(string.Notification_Email_SmtpPort_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" presentation="$(presentation.Notification_Email_SmtpPort)">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="SmtpPort" valueName="SmtpPort" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_SmtpUser" class="Machine" displayName="$(string.Notification_Email_SmtpUser)" explainText="$(string.Notification_Email_SmtpUser_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" presentation="$(presentation.Notification_Email_SmtpUser)">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="SmtpUser" valueName="SmtpUser" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_SmtpPassword" class="Machine" displayName="$(string.Notification_Email_SmtpPassword)" explainText="$(string.Notification_Email_SmtpPassword_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" presentation="$(presentation.Notification_Email_SmtpPassword)">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="SmtpPassword" valueName="SmtpPassword" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_SmtpSecure" class="Machine" displayName="$(string.Notification_Email_SmtpSecure)" explainText="$(string.Notification_Email_SmtpSecure_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" valueName="SmtpSecure">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Notification_Email_SmtpSecureMode" class="Machine" displayName="$(string.Notification_Email_SmtpSecureMode)" explainText="$(string.Notification_Email_SmtpSecureMode_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" presentation="$(presentation.Notification_Email_SmtpSecureMode)">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="SmtpSecureMode" valueName="SmtpSecureMode" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_SenderName" class="Machine" displayName="$(string.Notification_Email_SenderName)" explainText="$(string.Notification_Email_SenderName_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" presentation="$(presentation.Notification_Email_SenderName)">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="SenderName" valueName="SenderName" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_SenderAddress" class="Machine" displayName="$(string.Notification_Email_SenderAddress)" explainText="$(string.Notification_Email_SenderAddress_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" presentation="$(presentation.Notification_Email_SenderAddress)">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="SenderAddress" valueName="SenderAddress" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_ReceiverAddresses" class="Machine" displayName="$(string.Notification_Email_ReceiverAddresses)" explainText="$(string.Notification_Email_ReceiverAddresses_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" presentation="$(presentation.Notification_Email_ReceiverAddresses)">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <multiText id="ReceiverAddresses" valueName="ReceiverAddresses" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Email_NotifyOnSuccess" class="Machine" displayName="$(string.Notification_Email_NotifyOnSuccess)" explainText="$(string.Notification_Email_NotifyOnSuccess_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" valueName="NotifyOnSuccess">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Notification_Email_NotifyOnUpdate" class="Machine" displayName="$(string.Notification_Email_NotifyOnUpdate)" explainText="$(string.Notification_Email_NotifyOnUpdate_Help)" key="SOFTWARE\Policies\FastACME\Notification\Email" valueName="NotifyOnUpdate">
+      <parentCategory ref="Notification_Email" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Notification_Script_Path" class="Machine" displayName="$(string.Notification_Script_Path)" explainText="$(string.Notification_Script_Path_Help)" key="SOFTWARE\Policies\FastACME\Notification\Script" presentation="$(presentation.Notification_Script_Path)">
+      <parentCategory ref="Notification_Script" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Path" valueName="Path" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Script_Parameters" class="Machine" displayName="$(string.Notification_Script_Parameters)" explainText="$(string.Notification_Script_Parameters_Help)" key="SOFTWARE\Policies\FastACME\Notification\Script" presentation="$(presentation.Notification_Script_Parameters)">
+      <parentCategory ref="Notification_Script" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Parameters" valueName="Parameters" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Script_NotifyOnSuccess" class="Machine" displayName="$(string.Notification_Script_NotifyOnSuccess)" explainText="$(string.Notification_Script_NotifyOnSuccess_Help)" key="SOFTWARE\Policies\FastACME\Notification\Script" valueName="NotifyOnSuccess">
+      <parentCategory ref="Notification_Script" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Notification_Script_NotifyOnUpdate" class="Machine" displayName="$(string.Notification_Script_NotifyOnUpdate)" explainText="$(string.Notification_Script_NotifyOnUpdate_Help)" key="SOFTWARE\Policies\FastACME\Notification\Script" valueName="NotifyOnUpdate">
+      <parentCategory ref="Notification_Script" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Notification_Webhook_Url" class="Machine" displayName="$(string.Notification_Webhook_Url)" explainText="$(string.Notification_Webhook_Url_Help)" key="SOFTWARE\Policies\FastACME\Notification\Webhook" presentation="$(presentation.Notification_Webhook_Url)">
+      <parentCategory ref="Notification_Webhook" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Url" valueName="Url" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Webhook_Headers" class="Machine" displayName="$(string.Notification_Webhook_Headers)" explainText="$(string.Notification_Webhook_Headers_Help)" key="SOFTWARE\Policies\FastACME\Notification\Webhook" presentation="$(presentation.Notification_Webhook_Headers)">
+      <parentCategory ref="Notification_Webhook" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <multiText id="Headers" valueName="Headers" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Webhook_Body" class="Machine" displayName="$(string.Notification_Webhook_Body)" explainText="$(string.Notification_Webhook_Body_Help)" key="SOFTWARE\Policies\FastACME\Notification\Webhook" presentation="$(presentation.Notification_Webhook_Body)">
+      <parentCategory ref="Notification_Webhook" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Body" valueName="Body" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Notification_Webhook_AllowInsecureUrl" class="Machine" displayName="$(string.Notification_Webhook_AllowInsecureUrl)" explainText="$(string.Notification_Webhook_AllowInsecureUrl_Help)" key="SOFTWARE\Policies\FastACME\Notification\Webhook" valueName="AllowInsecureUrl">
+      <parentCategory ref="Notification_Webhook" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Notification_Webhook_NotifyOnSuccess" class="Machine" displayName="$(string.Notification_Webhook_NotifyOnSuccess)" explainText="$(string.Notification_Webhook_NotifyOnSuccess_Help)" key="SOFTWARE\Policies\FastACME\Notification\Webhook" valueName="NotifyOnSuccess">
+      <parentCategory ref="Notification_Webhook" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Notification_Webhook_NotifyOnUpdate" class="Machine" displayName="$(string.Notification_Webhook_NotifyOnUpdate)" explainText="$(string.Notification_Webhook_NotifyOnUpdate_Help)" key="SOFTWARE\Policies\FastACME\Notification\Webhook" valueName="NotifyOnUpdate">
+      <parentCategory ref="Notification_Webhook" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Notification_AllowInsecureAuthentication" class="Machine" displayName="$(string.Notification_AllowInsecureAuthentication)" explainText="$(string.Notification_AllowInsecureAuthentication_Help)" key="SOFTWARE\Policies\FastACME\Notification" valueName="AllowInsecureAuthentication">
+      <parentCategory ref="Notification" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Security_EncryptConfig" class="Machine" displayName="$(string.Security_EncryptConfig)" explainText="$(string.Security_EncryptConfig_Help)" key="SOFTWARE\Policies\FastACME\Security" valueName="EncryptConfig">
+      <parentCategory ref="Security" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Security_FriendlyNameDateTimeStamp" class="Machine" displayName="$(string.Security_FriendlyNameDateTimeStamp)" explainText="$(string.Security_FriendlyNameDateTimeStamp_Help)" key="SOFTWARE\Policies\FastACME\Security" valueName="FriendlyNameDateTimeStamp">
+      <parentCategory ref="Security" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Security_AllowDangerousCertificateReparse" class="Machine" displayName="$(string.Security_AllowDangerousCertificateReparse)" explainText="$(string.Security_AllowDangerousCertificateReparse_Help)" key="SOFTWARE\Policies\FastACME\Security" valueName="AllowDangerousCertificateReparse">
+      <parentCategory ref="Security" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Security_FolderTrust" class="Machine" displayName="$(string.Security_FolderTrust)" explainText="$(string.Security_FolderTrust_Help)" key="SOFTWARE\Policies\FastACME\Security" presentation="$(presentation.Security_FolderTrust)">
+      <parentCategory ref="Security" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="FolderTrust" valueName="FolderTrust" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Script_Timeout" class="Machine" displayName="$(string.Script_Timeout)" explainText="$(string.Script_Timeout_Help)" key="SOFTWARE\Policies\FastACME\Script" presentation="$(presentation.Script_Timeout)">
+      <parentCategory ref="Script" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="Timeout" valueName="Timeout" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Script_PowershellExecutablePath" class="Machine" displayName="$(string.Script_PowershellExecutablePath)" explainText="$(string.Script_PowershellExecutablePath_Help)" key="SOFTWARE\Policies\FastACME\Script" presentation="$(presentation.Script_PowershellExecutablePath)">
+      <parentCategory ref="Script" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="PowershellExecutablePath" valueName="PowershellExecutablePath" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Source_DefaultSource" class="Machine" displayName="$(string.Source_DefaultSource)" explainText="$(string.Source_DefaultSource_Help)" key="SOFTWARE\Policies\FastACME\Source" presentation="$(presentation.Source_DefaultSource)">
+      <parentCategory ref="Source" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultSource" valueName="DefaultSource" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Validation_DefaultValidation" class="Machine" displayName="$(string.Validation_DefaultValidation)" explainText="$(string.Validation_DefaultValidation_Help)" key="SOFTWARE\Policies\FastACME\Validation" presentation="$(presentation.Validation_DefaultValidation)">
+      <parentCategory ref="Validation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultValidation" valueName="DefaultValidation" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Validation_DefaultValidationMode" class="Machine" displayName="$(string.Validation_DefaultValidationMode)" explainText="$(string.Validation_DefaultValidationMode_Help)" key="SOFTWARE\Policies\FastACME\Validation" presentation="$(presentation.Validation_DefaultValidationMode)">
+      <parentCategory ref="Validation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultValidationMode" valueName="DefaultValidationMode" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Validation_AllowInsecureTransport" class="Machine" displayName="$(string.Validation_AllowInsecureTransport)" explainText="$(string.Validation_AllowInsecureTransport_Help)" key="SOFTWARE\Policies\FastACME\Validation" valueName="AllowInsecureTransport">
+      <parentCategory ref="Validation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Validation_Dns_Servers" class="Machine" displayName="$(string.Validation_Dns_Servers)" explainText="$(string.Validation_Dns_Servers_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns" presentation="$(presentation.Validation_Dns_Servers)">
+      <parentCategory ref="Validation_Dns" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <multiText id="Servers" valueName="Servers" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Validation_Dns_TryAuthoritativeServers" class="Machine" displayName="$(string.Validation_Dns_TryAuthoritativeServers)" explainText="$(string.Validation_Dns_TryAuthoritativeServers_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns" valueName="TryAuthoritativeServers">
+      <parentCategory ref="Validation_Dns" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Validation_Dns_PreValidation_Enabled" class="Machine" displayName="$(string.Validation_Dns_PreValidation_Enabled)" explainText="$(string.Validation_Dns_PreValidation_Enabled_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns\PreValidation" valueName="Enabled">
+      <parentCategory ref="Validation_Dns_PreValidation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Validation_Dns_PreValidation_RequireSuccess" class="Machine" displayName="$(string.Validation_Dns_PreValidation_RequireSuccess)" explainText="$(string.Validation_Dns_PreValidation_RequireSuccess_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns\PreValidation" valueName="RequireSuccess">
+      <parentCategory ref="Validation_Dns_PreValidation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Validation_Dns_PreValidation_RetryCount" class="Machine" displayName="$(string.Validation_Dns_PreValidation_RetryCount)" explainText="$(string.Validation_Dns_PreValidation_RetryCount_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns\PreValidation" presentation="$(presentation.Validation_Dns_PreValidation_RetryCount)">
+      <parentCategory ref="Validation_Dns_PreValidation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="RetryCount" valueName="RetryCount" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Validation_Dns_PreValidation_RetryInterval" class="Machine" displayName="$(string.Validation_Dns_PreValidation_RetryInterval)" explainText="$(string.Validation_Dns_PreValidation_RetryInterval_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns\PreValidation" presentation="$(presentation.Validation_Dns_PreValidation_RetryInterval)">
+      <parentCategory ref="Validation_Dns_PreValidation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="RetryInterval" valueName="RetryInterval" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Validation_Dns_PreValidation_CheckLocal" class="Machine" displayName="$(string.Validation_Dns_PreValidation_CheckLocal)" explainText="$(string.Validation_Dns_PreValidation_CheckLocal_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns\PreValidation" valueName="CheckLocal">
+      <parentCategory ref="Validation_Dns_PreValidation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Validation_Dns_Substitution_Enabled" class="Machine" displayName="$(string.Validation_Dns_Substitution_Enabled)" explainText="$(string.Validation_Dns_Substitution_Enabled_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns\Substitution" valueName="Enabled">
+      <parentCategory ref="Validation_Dns_Substitution" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Validation_Dns_PropagationDelay" class="Machine" displayName="$(string.Validation_Dns_PropagationDelay)" explainText="$(string.Validation_Dns_PropagationDelay_Help)" key="SOFTWARE\Policies\FastACME\Validation\Dns" presentation="$(presentation.Validation_Dns_PropagationDelay)">
+      <parentCategory ref="Validation_Dns" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="PropagationDelay" valueName="PropagationDelay" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Validation_Http_CleanupFolders" class="Machine" displayName="$(string.Validation_Http_CleanupFolders)" explainText="$(string.Validation_Http_CleanupFolders_Help)" key="SOFTWARE\Policies\FastACME\Validation\Http" valueName="CleanupFolders">
+      <parentCategory ref="Validation_Http" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Validation_Http_SelfHosting_Port" class="Machine" displayName="$(string.Validation_Http_SelfHosting_Port)" explainText="$(string.Validation_Http_SelfHosting_Port_Help)" key="SOFTWARE\Policies\FastACME\Validation\Http\SelfHosting" presentation="$(presentation.Validation_Http_SelfHosting_Port)">
+      <parentCategory ref="Validation_Http_SelfHosting" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="Port" valueName="Port" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Validation_Tls_SelfHosting_Port" class="Machine" displayName="$(string.Validation_Tls_SelfHosting_Port)" explainText="$(string.Validation_Tls_SelfHosting_Port_Help)" key="SOFTWARE\Policies\FastACME\Validation\Tls\SelfHosting" presentation="$(presentation.Validation_Tls_SelfHosting_Port)">
+      <parentCategory ref="Validation_Tls_SelfHosting" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="Port" valueName="Port" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Validation_Parallelism_Enabled" class="Machine" displayName="$(string.Validation_Parallelism_Enabled)" explainText="$(string.Validation_Parallelism_Enabled_Help)" key="SOFTWARE\Policies\FastACME\Validation\Parallelism" valueName="Enabled">
+      <parentCategory ref="Validation_Parallelism" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Validation_Parallelism_BatchSize" class="Machine" displayName="$(string.Validation_Parallelism_BatchSize)" explainText="$(string.Validation_Parallelism_BatchSize_Help)" key="SOFTWARE\Policies\FastACME\Validation\Parallelism" presentation="$(presentation.Validation_Parallelism_BatchSize)">
+      <parentCategory ref="Validation_Parallelism" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="BatchSize" valueName="BatchSize" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Order_DefaultOrder" class="Machine" displayName="$(string.Order_DefaultOrder)" explainText="$(string.Order_DefaultOrder_Help)" key="SOFTWARE\Policies\FastACME\Order" presentation="$(presentation.Order_DefaultOrder)">
+      <parentCategory ref="Order" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultOrder" valueName="DefaultOrder" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Order_DefaultValidDays" class="Machine" displayName="$(string.Order_DefaultValidDays)" explainText="$(string.Order_DefaultValidDays_Help)" key="SOFTWARE\Policies\FastACME\Order" presentation="$(presentation.Order_DefaultValidDays)">
+      <parentCategory ref="Order" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="DefaultValidDays" valueName="DefaultValidDays" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Csr_DefaultCsr" class="Machine" displayName="$(string.Csr_DefaultCsr)" explainText="$(string.Csr_DefaultCsr_Help)" key="SOFTWARE\Policies\FastACME\Csr" presentation="$(presentation.Csr_DefaultCsr)">
+      <parentCategory ref="Csr" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultCsr" valueName="DefaultCsr" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Csr_Rsa_KeyBits" class="Machine" displayName="$(string.Csr_Rsa_KeyBits)" explainText="$(string.Csr_Rsa_KeyBits_Help)" key="SOFTWARE\Policies\FastACME\Csr\Rsa" presentation="$(presentation.Csr_Rsa_KeyBits)">
+      <parentCategory ref="Csr_Rsa" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <decimal id="KeyBits" valueName="KeyBits" required="true" minValue="0" maxValue="2147483647" />
+      </elements>
+    </policy>
+    <policy name="Csr_Rsa_SignatureAlgorithm" class="Machine" displayName="$(string.Csr_Rsa_SignatureAlgorithm)" explainText="$(string.Csr_Rsa_SignatureAlgorithm_Help)" key="SOFTWARE\Policies\FastACME\Csr\Rsa" presentation="$(presentation.Csr_Rsa_SignatureAlgorithm)">
+      <parentCategory ref="Csr_Rsa" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="SignatureAlgorithm" valueName="SignatureAlgorithm" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Csr_Ec_CurveName" class="Machine" displayName="$(string.Csr_Ec_CurveName)" explainText="$(string.Csr_Ec_CurveName_Help)" key="SOFTWARE\Policies\FastACME\Csr\Ec" presentation="$(presentation.Csr_Ec_CurveName)">
+      <parentCategory ref="Csr_Ec" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="CurveName" valueName="CurveName" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Csr_Ec_SignatureAlgorithm" class="Machine" displayName="$(string.Csr_Ec_SignatureAlgorithm)" explainText="$(string.Csr_Ec_SignatureAlgorithm_Help)" key="SOFTWARE\Policies\FastACME\Csr\Ec" presentation="$(presentation.Csr_Ec_SignatureAlgorithm)">
+      <parentCategory ref="Csr_Ec" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="SignatureAlgorithm" valueName="SignatureAlgorithm" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_DefaultStore" class="Machine" displayName="$(string.Store_DefaultStore)" explainText="$(string.Store_DefaultStore_Help)" key="SOFTWARE\Policies\FastACME\Store" presentation="$(presentation.Store_DefaultStore)">
+      <parentCategory ref="Store" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultStore" valueName="DefaultStore" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_CertificateStore_DefaultStore" class="Machine" displayName="$(string.Store_CertificateStore_DefaultStore)" explainText="$(string.Store_CertificateStore_DefaultStore_Help)" key="SOFTWARE\Policies\FastACME\Store\CertificateStore" presentation="$(presentation.Store_CertificateStore_DefaultStore)">
+      <parentCategory ref="Store_CertificateStore" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultStore" valueName="DefaultStore" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_CertificateStore_PrivateKeyExportable" class="Machine" displayName="$(string.Store_CertificateStore_PrivateKeyExportable)" explainText="$(string.Store_CertificateStore_PrivateKeyExportable_Help)" key="SOFTWARE\Policies\FastACME\Store\CertificateStore" valueName="PrivateKeyExportable">
+      <parentCategory ref="Store_CertificateStore" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Store_CertificateStore_UseNextGenerationCryptoApi" class="Machine" displayName="$(string.Store_CertificateStore_UseNextGenerationCryptoApi)" explainText="$(string.Store_CertificateStore_UseNextGenerationCryptoApi_Help)" key="SOFTWARE\Policies\FastACME\Store\CertificateStore" valueName="UseNextGenerationCryptoApi">
+      <parentCategory ref="Store_CertificateStore" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Store_CentralSsl_DefaultPath" class="Machine" displayName="$(string.Store_CentralSsl_DefaultPath)" explainText="$(string.Store_CentralSsl_DefaultPath_Help)" key="SOFTWARE\Policies\FastACME\Store\CentralSsl" presentation="$(presentation.Store_CentralSsl_DefaultPath)">
+      <parentCategory ref="Store_CentralSsl" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultPath" valueName="DefaultPath" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_CentralSsl_DefaultPassword" class="Machine" displayName="$(string.Store_CentralSsl_DefaultPassword)" explainText="$(string.Store_CentralSsl_DefaultPassword_Help)" key="SOFTWARE\Policies\FastACME\Store\CentralSsl" presentation="$(presentation.Store_CentralSsl_DefaultPassword)">
+      <parentCategory ref="Store_CentralSsl" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultPassword" valueName="DefaultPassword" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_CentralSsl_DefaultProtectionMode" class="Machine" displayName="$(string.Store_CentralSsl_DefaultProtectionMode)" explainText="$(string.Store_CentralSsl_DefaultProtectionMode_Help)" key="SOFTWARE\Policies\FastACME\Store\CentralSsl" presentation="$(presentation.Store_CentralSsl_DefaultProtectionMode)">
+      <parentCategory ref="Store_CentralSsl" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultProtectionMode" valueName="DefaultProtectionMode" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_PemFiles_DefaultPath" class="Machine" displayName="$(string.Store_PemFiles_DefaultPath)" explainText="$(string.Store_PemFiles_DefaultPath_Help)" key="SOFTWARE\Policies\FastACME\Store\PemFiles" presentation="$(presentation.Store_PemFiles_DefaultPath)">
+      <parentCategory ref="Store_PemFiles" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultPath" valueName="DefaultPath" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_PemFiles_DefaultPassword" class="Machine" displayName="$(string.Store_PemFiles_DefaultPassword)" explainText="$(string.Store_PemFiles_DefaultPassword_Help)" key="SOFTWARE\Policies\FastACME\Store\PemFiles" presentation="$(presentation.Store_PemFiles_DefaultPassword)">
+      <parentCategory ref="Store_PemFiles" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultPassword" valueName="DefaultPassword" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_PemFiles_KeyFormat" class="Machine" displayName="$(string.Store_PemFiles_KeyFormat)" explainText="$(string.Store_PemFiles_KeyFormat_Help)" key="SOFTWARE\Policies\FastACME\Store\PemFiles" presentation="$(presentation.Store_PemFiles_KeyFormat)">
+      <parentCategory ref="Store_PemFiles" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="KeyFormat" valueName="KeyFormat" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_PfxFile_DefaultPath" class="Machine" displayName="$(string.Store_PfxFile_DefaultPath)" explainText="$(string.Store_PfxFile_DefaultPath_Help)" key="SOFTWARE\Policies\FastACME\Store\PfxFile" presentation="$(presentation.Store_PfxFile_DefaultPath)">
+      <parentCategory ref="Store_PfxFile" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultPath" valueName="DefaultPath" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_PfxFile_DefaultPassword" class="Machine" displayName="$(string.Store_PfxFile_DefaultPassword)" explainText="$(string.Store_PfxFile_DefaultPassword_Help)" key="SOFTWARE\Policies\FastACME\Store\PfxFile" presentation="$(presentation.Store_PfxFile_DefaultPassword)">
+      <parentCategory ref="Store_PfxFile" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultPassword" valueName="DefaultPassword" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_PfxFile_DefaultProtectionMode" class="Machine" displayName="$(string.Store_PfxFile_DefaultProtectionMode)" explainText="$(string.Store_PfxFile_DefaultProtectionMode_Help)" key="SOFTWARE\Policies\FastACME\Store\PfxFile" presentation="$(presentation.Store_PfxFile_DefaultProtectionMode)">
+      <parentCategory ref="Store_PfxFile" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultProtectionMode" valueName="DefaultProtectionMode" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Store_P7bFile_DefaultPath" class="Machine" displayName="$(string.Store_P7bFile_DefaultPath)" explainText="$(string.Store_P7bFile_DefaultPath_Help)" key="SOFTWARE\Policies\FastACME\Store\P7bFile" presentation="$(presentation.Store_P7bFile_DefaultPath)">
+      <parentCategory ref="Store_P7bFile" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultPath" valueName="DefaultPath" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Installation_DefaultInstallation" class="Machine" displayName="$(string.Installation_DefaultInstallation)" explainText="$(string.Installation_DefaultInstallation_Help)" key="SOFTWARE\Policies\FastACME\Installation" presentation="$(presentation.Installation_DefaultInstallation)">
+      <parentCategory ref="Installation" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="DefaultInstallation" valueName="DefaultInstallation" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Installation_IIS_BindingFlags" class="Machine" displayName="$(string.Installation_IIS_BindingFlags)" explainText="$(string.Installation_IIS_BindingFlags_Help)" key="SOFTWARE\Policies\FastACME\Installation\IIS" presentation="$(presentation.Installation_IIS_BindingFlags)">
+      <parentCategory ref="Installation_IIS" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <multiText id="BindingFlags" valueName="BindingFlags" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_Json_FilePath" class="Machine" displayName="$(string.Secrets_Json_FilePath)" explainText="$(string.Secrets_Json_FilePath_Help)" key="SOFTWARE\Policies\FastACME\Secrets\Json" presentation="$(presentation.Secrets_Json_FilePath)">
+      <parentCategory ref="Secrets_Json" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="FilePath" valueName="FilePath" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_Script_Get" class="Machine" displayName="$(string.Secrets_Script_Get)" explainText="$(string.Secrets_Script_Get_Help)" key="SOFTWARE\Policies\FastACME\Secrets\Script" presentation="$(presentation.Secrets_Script_Get)">
+      <parentCategory ref="Secrets_Script" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Get" valueName="Get" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_Script_GetArguments" class="Machine" displayName="$(string.Secrets_Script_GetArguments)" explainText="$(string.Secrets_Script_GetArguments_Help)" key="SOFTWARE\Policies\FastACME\Secrets\Script" presentation="$(presentation.Secrets_Script_GetArguments)">
+      <parentCategory ref="Secrets_Script" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="GetArguments" valueName="GetArguments" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_VaultName" class="Machine" displayName="$(string.Secrets_KeyVault_VaultName)" explainText="$(string.Secrets_KeyVault_VaultName_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_VaultName)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="VaultName" valueName="VaultName" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_AzureEnvironment" class="Machine" displayName="$(string.Secrets_KeyVault_AzureEnvironment)" explainText="$(string.Secrets_KeyVault_AzureEnvironment_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_AzureEnvironment)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="AzureEnvironment" valueName="AzureEnvironment" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_UseManagedIdentity" class="Machine" displayName="$(string.Secrets_KeyVault_UseManagedIdentity)" explainText="$(string.Secrets_KeyVault_UseManagedIdentity_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" valueName="UseManagedIdentity">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Secrets_KeyVault_TenantId" class="Machine" displayName="$(string.Secrets_KeyVault_TenantId)" explainText="$(string.Secrets_KeyVault_TenantId_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_TenantId)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="TenantId" valueName="TenantId" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_ClientId" class="Machine" displayName="$(string.Secrets_KeyVault_ClientId)" explainText="$(string.Secrets_KeyVault_ClientId_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_ClientId)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ClientId" valueName="ClientId" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_ClientSecret" class="Machine" displayName="$(string.Secrets_KeyVault_ClientSecret)" explainText="$(string.Secrets_KeyVault_ClientSecret_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_ClientSecret)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ClientSecret" valueName="ClientSecret" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_Certificate" class="Machine" displayName="$(string.Secrets_KeyVault_Certificate)" explainText="$(string.Secrets_KeyVault_Certificate_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_Certificate)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Certificate" valueName="Certificate" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_CertificatePassword" class="Machine" displayName="$(string.Secrets_KeyVault_CertificatePassword)" explainText="$(string.Secrets_KeyVault_CertificatePassword_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_CertificatePassword)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="CertificatePassword" valueName="CertificatePassword" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>
