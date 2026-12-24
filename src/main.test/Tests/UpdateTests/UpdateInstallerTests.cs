@@ -129,6 +129,7 @@ public sealed class UpdateInstallerTests
         Assert.AreEqual("my settings", File.ReadAllText(test.Program("settings.json")));
         Assert.AreEqual("new", File.ReadAllText(test.Program("Scripts/added.txt")));
         CollectionAssert.AreEqual(new[] { "stop", "test", "start reporter" }, test.Host.Calls);
+        Assert.AreEqual("2.9.0", test.Host.RecordedVersion);
         test.AssertNoTemporaryFiles();
         if (!OperatingSystem.IsWindows())
         {
@@ -145,6 +146,7 @@ public sealed class UpdateInstallerTests
         Assert.AreEqual("old plugin", File.ReadAllText(test.Program(KeyVault)));
         Assert.IsFalse(File.Exists(test.Program("Scripts/added.txt")));
         CollectionAssert.AreEqual(new[] { "stop", "test", "restore reporter" }, test.Host.Calls);
+        Assert.AreEqual("2.8.0", test.Host.RecordedVersion);
         test.AssertNoTemporaryFiles();
         Assert.IsNull(updated.Previous());
         await Assert.ThrowsExactlyAsync<UpdateException>(updated.Rollback);
@@ -685,6 +687,7 @@ public sealed class UpdateInstallerTests
         public bool FailRestore { get; set; }
         public Action? OnRestore { get; set; }
         public string? RestoredVersion { get; set; }
+        public string? RecordedVersion { get; private set; }
 
         public ServiceSnapshot CaptureServices() => Services;
 
@@ -702,6 +705,8 @@ public sealed class UpdateInstallerTests
             OnRestore?.Invoke();
             return FailRestore ? throw new InvalidOperationException("The restored service stopped.") : Task.CompletedTask;
         }
+
+        public void RecordVersion(string version) => RecordedVersion = version;
 
         public Task<InstallationHealth> TestInstallation()
         {

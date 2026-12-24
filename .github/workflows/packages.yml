@@ -1,0 +1,108 @@
+name: Packages
+
+# Prepares the WinGet and Chocolatey packages of a published stable release and, on request,
+# publishes the .NET tool to nuget.org and the Chocolatey package to the community repository.
+# WinGet manifests are submitted by hand as a pull request to microsoft/winget-pkgs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of a published stable release, for example v2.10.0
+        required: true
+      nuget:
+        description: Publish the .NET tool to nuget.org
+        type: boolean
+        default: false
+      chocolatey:
+        description: Publish the Chocolatey package
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
+
+jobs:
+  prepare:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        persist-credentials: false
+    - name: Download and verify the release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == false ]]
+        gh release download "$RELEASE_TAG" --dir release --pattern SHA256SUMS.txt --pattern '*-setup.exe' --pattern '*.nupkg'
+        for file in release/*; do
+          gh attestation verify "$file" --repo "$GH_REPO" --source-ref "refs/tags/$RELEASE_TAG"
+        done
+        cd release && sha256sum --check --strict --ignore-missing SHA256SUMS.txt
+    - name: Write the packages
+      shell: bash
+      run: |
+        set -euo pipefail
+        python packaging/write_packages.py "${RELEASE_TAG#v}" release packages
+        choco pack packages/chocolatey/fastacme.nuspec --outputdirectory packages
+        mkdir packages/nuget && cp release/*.nupkg packages/nuget/
+    - name: Upload the packages
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: packages
+        path: packages/
+        if-no-files-found: error
+
+  nuget:
+    needs: prepare
+    if: inputs.nuget
+    runs-on: ubuntu-latest
+    environment: packages
+    permissions:
+      id-token: write
+    steps:
+    - name: Download the packages
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: packages
+        path: packages
+    # Trusted publishing: nuget.org issues a key for this workflow, so no key is stored here.
+    - name: Sign in to nuget.org
+      id: login
+      uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+      with:
+        user: ${{ vars.NUGET_USER }}
+    - name: Publish the .NET tool
+      env:
+        NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+      run: dotnet nuget push 'packages/nuget/*.nupkg' --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json
+
+  chocolatey:
+    needs: prepare
+    if: inputs.chocolatey
+    runs-on: windows-latest
+    environment: packages
+    steps:
+    - name: Download the packages
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: packages
+        path: packages
+    - name: Publish the Chocolatey package
+      shell: pwsh
+      env:
+        CHOCOLATEY_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+      run: |
+        choco push (Get-Item packages/fastacme.*.nupkg).FullName --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_KEY
+        exit $LASTEXITCODE

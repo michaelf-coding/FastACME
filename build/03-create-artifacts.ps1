@@ -1,5 +1,5 @@
 ﻿# Modified by the FastACME project from simple-acme.
-# Writes the release archives and SHA256SUMS.txt to out/release.
+# Writes the release archives to out/release.
 
 function New-ClientArchive {
 	param($Config, $Platform)
@@ -8,26 +8,16 @@ function New-ClientArchive {
 	if ($Config -eq "ReleaseTrimmed") {
 		$postfix = "trimmed"
 	}
-	$sourceDir = Join-Path $Publish "$Config/$Platform"
-	$binary = "wacs.exe"
-	$settings = "settings.json"
-	if ($Platform -like "linux*") {
-		$binary = "wacs"
-		$settings = "settings.linux.json"
-	}
 
 	Reset-Folder $Temp
-	Copy-Item (Join-Path $sourceDir $binary) $Temp
-	Copy-Item (Join-Path $sourceDir $settings) (Join-Path $Temp "settings_default.json")
-	Copy-Item (Join-Path $Root "dist/*") $Temp -Recurse
-	Set-Content -Path (Join-Path $Temp "version.txt") -Value "FastACME v$Version ($Platform, $Config, $Commit)"
+	Copy-ClientFiles $Config $Platform $Temp
 	Compress-Folder $Temp (Join-Path $Out "FastACME.v$Version.$Platform.$postfix.zip")
 }
 
 function New-PluginArchive {
 	param($Plugin)
 
-	New-Archive $Plugin.Folder $Plugin.Files (Join-Path $Out "$($Plugin.Name).v$Version.zip")
+	New-Archive (Join-Path $Publish "plugins/$($Plugin.Name)") $Plugin.Files (Join-Path $Out "$($Plugin.Name).v$Version.zip")
 }
 
 foreach ($config in $Configs) {
@@ -47,12 +37,4 @@ if (-not $SkipPlugins) {
 
 Remove-Item $Temp -Recurse -Force
 
-# Checksums in the format read by sha256sum -c
-$sums = Get-ChildItem $Out -File |
-	Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
-	Sort-Object Name |
-	ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" }
-[IO.File]::WriteAllText((Join-Path $Out "SHA256SUMS.txt"), ($sums -join "`n") + "`n")
-
-Status "Artifacts created"
-Get-Content (Join-Path $Out "SHA256SUMS.txt")
+Status "Archives created"

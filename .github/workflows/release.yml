@@ -55,9 +55,104 @@ jobs:
         dotnet-version: 10.0.405
     - name: Test
       run: dotnet test ./src/main.test/wacs.test.csproj --configuration Release --verbosity normal --filter "TestCategory!=LiveDns"
-    - name: Build artifacts
+    - name: Build the programs, plugins and tool package
       shell: pwsh
-      run: ./build/build.ps1 -Tag $env:RELEASE_TAG
+      run: ./build/build.ps1 -Tag $env:RELEASE_TAG -Stage Publish
+    - name: Upload the unsigned files
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: unsigned
+        path: |
+          out/publish/
+          out/release/
+        if-no-files-found: error
+        retention-days: 5
+
+  # Signs the Windows programs and installers when the "signing" environment has a signing account.
+  # Restore, build and tests run in the other jobs, so that they cannot request a signature.
+  package:
+    needs: build
+    runs-on: windows-latest
+    environment: signing
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGN: ${{ vars.SIGNING_ACCOUNT != '' }}
+    steps:
+    - name: Checkout tag
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        ref: ${{ github.ref }}
+        persist-credentials: false
+    - name: Download the unsigned files
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: unsigned
+        path: out
+    - name: Sign in to Azure
+      if: env.SIGN == 'true'
+      uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+      with:
+        client-id: ${{ vars.AZURE_CLIENT_ID }}
+        tenant-id: ${{ vars.AZURE_TENANT_ID }}
+        subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    - name: Collect the programs
+      if: env.SIGN == 'true'
+      shell: pwsh
+      run: ./build/signing.ps1 -Files Programs -Step Prepare
+    - name: Sign the programs
+      if: env.SIGN == 'true'
+      uses: ./.github/actions/sign
+      with:
+        endpoint: ${{ vars.SIGNING_ENDPOINT }}
+        account: ${{ vars.SIGNING_ACCOUNT }}
+        profile: ${{ vars.SIGNING_PROFILE }}
+    - name: Verify the programs and create the uninstaller
+      if: env.SIGN == 'true'
+      shell: pwsh
+      run: |
+        ./build/signing.ps1 -Files Programs -Step Complete
+        ./build/build.ps1 -Tag $env:RELEASE_TAG -Stage Uninstaller
+        ./build/signing.ps1 -Files Uninstaller -Step Prepare
+    - name: Sign the uninstaller
+      if: env.SIGN == 'true'
+      uses: ./.github/actions/sign
+      with:
+        endpoint: ${{ vars.SIGNING_ENDPOINT }}
+        account: ${{ vars.SIGNING_ACCOUNT }}
+        profile: ${{ vars.SIGNING_PROFILE }}
+    - name: Verify the uninstaller
+      if: env.SIGN == 'true'
+      shell: pwsh
+      run: ./build/signing.ps1 -Files Uninstaller -Step Complete
+    - name: Create the archives and installers
+      shell: pwsh
+      run: |
+        ./build/build.ps1 -Tag $env:RELEASE_TAG -Stage Archives
+        ./build/build.ps1 -Tag $env:RELEASE_TAG -Stage Installers
+    - name: Collect the installers
+      if: env.SIGN == 'true'
+      shell: pwsh
+      run: ./build/signing.ps1 -Files Installers -Step Prepare
+    - name: Sign the installers
+      if: env.SIGN == 'true'
+      uses: ./.github/actions/sign
+      with:
+        endpoint: ${{ vars.SIGNING_ENDPOINT }}
+        account: ${{ vars.SIGNING_ACCOUNT }}
+        profile: ${{ vars.SIGNING_PROFILE }}
+    - name: Verify the installers
+      if: env.SIGN == 'true'
+      shell: pwsh
+      run: ./build/signing.ps1 -Files Installers -Step Complete
+    - name: Report unsigned files
+      if: env.SIGN != 'true'
+      shell: bash
+      run: echo "::warning::The signing environment has no signing account. The Windows files are not signed."
+    - name: Write checksums
+      shell: pwsh
+      run: ./build/build.ps1 -Tag $env:RELEASE_TAG -Stage Checksums
     - name: Verify release archive contents
       run: python .github/release-checks/verify_archives.py out/release
     - name: Upload artifacts
@@ -67,8 +162,27 @@ jobs:
         path: out/release/
         if-no-files-found: error
 
+  installer:
+    name: Test the Windows installer
+    needs: package
+    runs-on: windows-latest
+    steps:
+    - name: Checkout tag
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        ref: ${{ github.ref }}
+        persist-credentials: false
+    - name: Download artifacts
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: release
+        path: out/release
+    - name: Install, upgrade and uninstall
+      shell: pwsh
+      run: ./build/test-installer.ps1 -Installer (Get-Item out/release/*win-x64-setup.exe).FullName
+
   publish:
-    needs: build
+    needs: [package, installer]
     runs-on: ubuntu-latest
     # Publishing waits for approval in the "release" environment.
     environment: release
