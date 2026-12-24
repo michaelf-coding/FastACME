@@ -2,7 +2,7 @@
 
 [FastACME](../README.md) / Group Policy
 
-In an Active Directory domain, Group Policy can manage the FastACME settings of all Windows machines from one place. Every setting in `settings.json` has a matching policy. The templates for the policy editor are in the `PolicyDefinitions` folder of the release ZIP.
+In an Active Directory domain, Group Policy can manage the FastACME settings of all Windows machines from one place. Every setting in `settings.json` has a matching policy. The templates for the policy editor are in the `PolicyDefinitions` folder of the release ZIP and of the installed program.
 
 ## Set up the templates
 
