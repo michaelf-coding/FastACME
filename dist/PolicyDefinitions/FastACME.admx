@@ -131,6 +131,9 @@
     <category name="Secrets_Script" displayName="$(string.Secrets_Script)">
       <parentCategory ref="Secrets" />
     </category>
+    <category name="Secrets_KeyVault" displayName="$(string.Secrets_KeyVault)">
+      <parentCategory ref="Secrets" />
+    </category>
   </categories>
   <policies>
     <policy name="Client_ClientName" class="Machine" displayName="$(string.Client_ClientName)" explainText="$(string.Client_ClientName_Help)" key="SOFTWARE\Policies\FastACME\Client" presentation="$(presentation.Client_ClientName)">
@@ -1016,6 +1019,65 @@
       <supportedOn ref="SUPPORTED_FastACME" />
       <elements>
         <text id="GetArguments" valueName="GetArguments" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_VaultName" class="Machine" displayName="$(string.Secrets_KeyVault_VaultName)" explainText="$(string.Secrets_KeyVault_VaultName_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_VaultName)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="VaultName" valueName="VaultName" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_AzureEnvironment" class="Machine" displayName="$(string.Secrets_KeyVault_AzureEnvironment)" explainText="$(string.Secrets_KeyVault_AzureEnvironment_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_AzureEnvironment)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="AzureEnvironment" valueName="AzureEnvironment" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_UseManagedIdentity" class="Machine" displayName="$(string.Secrets_KeyVault_UseManagedIdentity)" explainText="$(string.Secrets_KeyVault_UseManagedIdentity_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" valueName="UseManagedIdentity">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="Secrets_KeyVault_TenantId" class="Machine" displayName="$(string.Secrets_KeyVault_TenantId)" explainText="$(string.Secrets_KeyVault_TenantId_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_TenantId)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="TenantId" valueName="TenantId" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_ClientId" class="Machine" displayName="$(string.Secrets_KeyVault_ClientId)" explainText="$(string.Secrets_KeyVault_ClientId_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_ClientId)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ClientId" valueName="ClientId" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_ClientSecret" class="Machine" displayName="$(string.Secrets_KeyVault_ClientSecret)" explainText="$(string.Secrets_KeyVault_ClientSecret_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_ClientSecret)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="ClientSecret" valueName="ClientSecret" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_Certificate" class="Machine" displayName="$(string.Secrets_KeyVault_Certificate)" explainText="$(string.Secrets_KeyVault_Certificate_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_Certificate)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="Certificate" valueName="Certificate" required="false" maxLength="8192" />
+      </elements>
+    </policy>
+    <policy name="Secrets_KeyVault_CertificatePassword" class="Machine" displayName="$(string.Secrets_KeyVault_CertificatePassword)" explainText="$(string.Secrets_KeyVault_CertificatePassword_Help)" key="SOFTWARE\Policies\FastACME\Secrets\KeyVault" presentation="$(presentation.Secrets_KeyVault_CertificatePassword)">
+      <parentCategory ref="Secrets_KeyVault" />
+      <supportedOn ref="SUPPORTED_FastACME" />
+      <elements>
+        <text id="CertificatePassword" valueName="CertificatePassword" required="false" maxLength="8192" />
       </elements>
     </policy>
   </policies>

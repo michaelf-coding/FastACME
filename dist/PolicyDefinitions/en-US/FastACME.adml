@@ -806,6 +806,47 @@ The values of {key} and {operation} are also available to the script as the envi
 Without a value: defaults to -key {key}
 
 Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
+      <string id="Secrets_KeyVault">KeyVault</string>
+      <string id="Secrets_KeyVault_VaultName">Secrets.KeyVault.VaultName</string>
+      <string id="Secrets_KeyVault_VaultName_Help">Name or full address of the Azure Key Vault with secrets for references like vault://keyvault/name. Requires the Azure Key Vault plugin.
+
+Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
+      <string id="Secrets_KeyVault_AzureEnvironment">Secrets.KeyVault.AzureEnvironment</string>
+      <string id="Secrets_KeyVault_AzureEnvironment_Help">Azure environment of the vault: AzureCloud, AzureChinaCloud or AzureUSGovernment.
+
+Default: AzureCloud
+
+Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
+      <string id="Secrets_KeyVault_UseManagedIdentity">Secrets.KeyVault.UseManagedIdentity</string>
+      <string id="Secrets_KeyVault_UseManagedIdentity_Help">Sign in with the managed identity of the machine.
+
+Default: false
+
+Enabled sets this to true and Disabled sets it to false on all computers in scope. Not Configured uses the value from settings.json.</string>
+      <string id="Secrets_KeyVault_TenantId">Secrets.KeyVault.TenantId</string>
+      <string id="Secrets_KeyVault_TenantId_Help">Directory (tenant) identifier. Not needed for a managed identity.
+
+Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
+      <string id="Secrets_KeyVault_ClientId">Secrets.KeyVault.ClientId</string>
+      <string id="Secrets_KeyVault_ClientId_Help">Application (client) identifier, or the identifier of a user-assigned managed identity.
+
+Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
+      <string id="Secrets_KeyVault_ClientSecret">Secrets.KeyVault.ClientSecret</string>
+      <string id="Secrets_KeyVault_ClientSecret_Help">Client secret of the application. Use a reference to another vault, e.g. vault://json/azure.
+
+All users of the computer can read policy values. Enter a reference such as vault://json/name instead of the secret itself.
+
+Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
+      <string id="Secrets_KeyVault_Certificate">Secrets.KeyVault.Certificate</string>
+      <string id="Secrets_KeyVault_Certificate_Help">Certificate to sign in with instead of a client secret. Path to a .pfx or .pem file with the private key, or on Windows the thumbprint of a certificate in the personal store.
+
+Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
+      <string id="Secrets_KeyVault_CertificatePassword">Secrets.KeyVault.CertificatePassword</string>
+      <string id="Secrets_KeyVault_CertificatePassword_Help">Password of the certificate file. Use a reference to another vault, e.g. vault://json/azure.
+
+All users of the computer can read policy values. Enter a reference such as vault://json/name instead of the secret itself.
+
+Enabled applies this value to all computers in scope, before settings.json and the settings of a renewal. Disabled and Not Configured use the value from settings.json.</string>
     </stringTable>
     <presentationTable>
       <presentation id="Client_ClientName">
@@ -1185,6 +1226,41 @@ Enabled applies this value to all computers in scope, before settings.json and t
       <presentation id="Secrets_Script_GetArguments">
         <textBox refId="GetArguments">
           <label>GetArguments</label>
+        </textBox>
+      </presentation>
+      <presentation id="Secrets_KeyVault_VaultName">
+        <textBox refId="VaultName">
+          <label>VaultName</label>
+        </textBox>
+      </presentation>
+      <presentation id="Secrets_KeyVault_AzureEnvironment">
+        <textBox refId="AzureEnvironment">
+          <label>AzureEnvironment</label>
+        </textBox>
+      </presentation>
+      <presentation id="Secrets_KeyVault_TenantId">
+        <textBox refId="TenantId">
+          <label>TenantId</label>
+        </textBox>
+      </presentation>
+      <presentation id="Secrets_KeyVault_ClientId">
+        <textBox refId="ClientId">
+          <label>ClientId</label>
+        </textBox>
+      </presentation>
+      <presentation id="Secrets_KeyVault_ClientSecret">
+        <textBox refId="ClientSecret">
+          <label>ClientSecret</label>
+        </textBox>
+      </presentation>
+      <presentation id="Secrets_KeyVault_Certificate">
+        <textBox refId="Certificate">
+          <label>Certificate</label>
+        </textBox>
+      </presentation>
+      <presentation id="Secrets_KeyVault_CertificatePassword">
+        <textBox refId="CertificatePassword">
+          <label>CertificatePassword</label>
         </textBox>
       </presentation>
     </presentationTable>

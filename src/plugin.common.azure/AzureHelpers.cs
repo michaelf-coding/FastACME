@@ -61,7 +61,9 @@ namespace PKISharp.WACS.Plugins.Azure.Common
         /// <summary>
         /// Create the right type of TokenCredential based on user preferences
         /// </summary>
-        public async Task<TokenCredential> GetTokenCredential()
+        /// <param name="client">Client for requests to Entra ID, which follows the proxy
+        /// settings. Managed identities use an address on the machine itself instead.</param>
+        public async Task<TokenCredential> GetTokenCredential(HttpClient client)
         {
             var credentialOptions = new ManagedIdentityCredentialOptions() { AuthorityHost = AzureAuthorityHost };
             if (options.UseMsi && string.IsNullOrEmpty(options.ClientId))
@@ -74,12 +76,29 @@ namespace PKISharp.WACS.Plugins.Azure.Common
                 credentialOptions = new ManagedIdentityCredentialOptions(clientId) { AuthorityHost = AzureAuthorityHost };
                 return new ManagedIdentityCredential(credentialOptions);
             }
+            if (!string.IsNullOrWhiteSpace(options.ClientCertificate))
+            {
+                var password = await ssm.EvaluateSecret(options.ClientCertificatePassword?.Value);
+                return new ClientCertificateCredential(
+                    options.TenantId,
+                    options.ClientId,
+                    AzureClientCertificate.Load(options.ClientCertificate, password),
+                    new ClientCertificateCredentialOptions()
+                    {
+                        AuthorityHost = AzureAuthorityHost,
+                        Transport = new HttpClientTransport(client)
+                    });
+            }
             var clientSecret = await ssm.EvaluateSecret(options.Secret?.Value);
             return new ClientSecretCredential(
                     options.TenantId,
                     options.ClientId,
                     clientSecret,
-                    options: credentialOptions);
+                    new ClientSecretCredentialOptions()
+                    {
+                        AuthorityHost = AzureAuthorityHost,
+                        Transport = new HttpClientTransport(client)
+                    });
         }
 
         public ArmClientOptions ArmOptions(HttpClient client)

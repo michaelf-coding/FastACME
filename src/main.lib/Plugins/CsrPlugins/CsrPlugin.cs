@@ -118,6 +118,8 @@ namespace PKISharp.WACS.Plugins.CsrPlugins
 
         public abstract string GetSignatureAlgorithm();
 
+        async Task<AsymmetricCipherKeyPair?> ICsrPlugin.GetKeys() => await GetKeys();
+
         /// <summary>
         /// Get public and private keys
         /// </summary>
