@@ -142,7 +142,7 @@ namespace PKISharp.WACS.Host
         /// <summary>
         /// Encrypt/Decrypt all machine-dependent information
         /// </summary>
-        internal async Task Encrypt(RunLevel runLevel)
+        internal async Task Encrypt(RunLevel runLevel, TimeSpan? lockWait = null)
         {
             var userApproved = !runLevel.HasFlag(RunLevel.Interactive);
             var encryptConfig = settings.Security.EncryptConfig;
@@ -169,6 +169,15 @@ namespace PKISharp.WACS.Host
             }
             if (userApproved)
             {
+                // Rewriting the files must not overlap with a renewal that updates them,
+                // and has to start from the result of the previous lock holder.
+                using var guard = await RenewalLock.AcquireForRun(settings, log, exceptionHandler,
+                    lockWait ?? (runLevel.HasFlag(RunLevel.Interactive) ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(2)));
+                if (guard == null)
+                {
+                    return;
+                }
+                renewalStore.InvalidateCache();
                 await renewalStore.Encrypt(); //re-saves all renewals, forcing re-write of all protected strings 
 
                 var accountManager = container.Resolve<AccountManager>();

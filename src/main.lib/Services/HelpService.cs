@@ -150,7 +150,8 @@ namespace PKISharp.WACS.Services
                 {
                     return "Validation";
                 }
-                if (plugin.Capability.IsAssignableTo(typeof(DnsValidationCapability)))
+                if (plugin.Capability.IsAssignableTo(typeof(DnsValidationCapability)) ||
+                    plugin.Capability.IsAssignableTo(typeof(DnsPersistValidationCapability)))
                 {
                     return "DNS validation";
                 }
@@ -231,6 +232,10 @@ namespace PKISharp.WACS.Services
             if (plugin.Capability.IsAssignableTo(typeof(DnsValidationCapability)))
             {
                 return Constants.Dns01ChallengeType;
+            }
+            if (plugin.Capability.IsAssignableTo(typeof(DnsPersistValidationCapability)))
+            {
+                return Constants.DnsPersist01ChallengeType;
             }
             if (plugin.Capability.IsAssignableTo(typeof(TlsValidationCapability)))
             {

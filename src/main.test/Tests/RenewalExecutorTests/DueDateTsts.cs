@@ -56,6 +56,33 @@ namespace PKISharp.WACS.UnitTests.Tests.RenewalExecutorTests
             Assert.AreEqual(expected.Source, actual.Source);
         }
 
+        [TestMethod]
+        [DataRow(160, null, 112)]
+        [DataRow(160, 2, 112)]
+        [DataRow(160, 7, -8)]
+        [DataRow(24, null, 16.8)]
+        [DataRow(45 * 24, null, 38 * 24)]
+        [DataRow(90 * 24, null, 83 * 24)]
+        public void MinimumValidDaysAreLimitedToPartOfTheLifetime(int lifetimeHours, int? minimumDays, double expectedHours)
+        {
+            var service = new DueDateRuntimeService(
+                new Mock.Services.MockSettingsService(new Settings
+                {
+                    ScheduledTask = new ScheduledTaskSettings { RenewalMinimumValidDays = minimumDays }
+                }),
+                new Mock.Services.LogService(),
+                new Mock.Services.InputService([]));
+            var validFrom = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var dueDate = service.ComputeDueDate(validFrom, validFrom.AddHours(lifetimeHours));
+            Assert.AreEqual(expectedHours, (dueDate.End - validFrom).TotalHours, 0.001);
+            Assert.AreEqual("rd-mv", dueDate.Source);
+
+            // A server window that opens earlier still takes precedence.
+            var window = new AcmeRenewalInfoSuggestedWindow { Start = validFrom.AddHours(10), End = validFrom.AddHours(12) };
+            var early = service.ComputeDueDate(validFrom, validFrom.AddHours(lifetimeHours), new AcmeRenewalInfo { SuggestedWindow = window });
+            Assert.AreEqual(Math.Min(expectedHours, 12), (early.End - validFrom).TotalHours, 0.001);
+        }
+
         [DataRow(70, 999, "rd-rp", "2025-03-12")]
         [DataRow(80, 999, "rd-rp", "2025-03-22")]
         [DataRow(85, 999, "rd-rp", "2025-03-27")]

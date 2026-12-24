@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace PKISharp.WACS.Clients.Acme
@@ -41,7 +42,7 @@ namespace PKISharp.WACS.Clients.Acme
 
         private readonly ILogService _log;
         private readonly ISettings _settings;
-        private readonly AcmeProtocolClient _client;
+        private readonly ChallengeProtocolClient _client;
 
         /// <summary>
         /// Which account is this client authorized for
@@ -64,7 +65,7 @@ namespace PKISharp.WACS.Clients.Acme
             _log = log;
             _settings = settings;
             httpClient.BaseAddress = settings.BaseUri;
-            _client = new AcmeProtocolClient(httpClient, acmeLogger, usePostAsGet: _settings.Acme.PostAsGet)
+            _client = new ChallengeProtocolClient(httpClient, acmeLogger, _settings.Acme.PostAsGet)
             {
                 Directory = directory,
                 Signer = account.Signer.JwsTool(),
@@ -130,6 +131,29 @@ namespace PKISharp.WACS.Clients.Acme
         /// <param name="challenge"></param>
         /// <returns></returns>
         /// <exception cref="NotSupportedException"></exception>
+        internal async Task<IChallengeValidationDetails> DecodeChallengeValidation(AuthorizationContext context, AcmeChallenge challenge)
+        {
+            if (challenge.Type == null)
+            {
+                throw new NotSupportedException("Missing challenge type");
+            }
+            if (challenge.Type == Constants.DnsPersist01ChallengeType)
+            {
+                // The properties of this challenge depend on the revision of the
+                // specification, so they are taken from the original response.
+                var body = await Download(context.Uri);
+                return DnsPersistChallenge.Parse(Encoding.UTF8.GetString(body), challenge.Url, _client.Directory.Meta, _client.Account, _client.Signer);
+            }
+            return DecodeChallengeValidation(context.Authorization, challenge);
+        }
+
+        /// <summary>
+        /// Decode a challenge that is based on a token
+        /// </summary>
+        /// <param name="auth"></param>
+        /// <param name="challenge"></param>
+        /// <returns></returns>
+        /// <exception cref="NotSupportedException"></exception>
         internal IChallengeValidationDetails DecodeChallengeValidation(AcmeAuthorization auth, AcmeChallenge challenge)
         {
             if (challenge.Type == null)
@@ -165,16 +189,19 @@ namespace PKISharp.WACS.Clients.Acme
         /// Answer the challenge
         /// </summary>
         /// <param name="challenge"></param>
+        /// <param name="payload"></param>
         /// <returns></returns>
         /// <exception cref="NotSupportedException"></exception>
-        internal async Task<AcmeChallenge> AnswerChallenge(AuthorizationContext auth, AcmeChallenge challenge)
+        internal async Task<AcmeChallenge> AnswerChallenge(AuthorizationContext auth, AcmeChallenge challenge, string? payload = null)
         {
             // Have to loop to wait for server to stop being pending
             if (challenge.Url == null)
             {
                 throw new NotSupportedException("Missing challenge url");
             }
-            await _client.Retry(() => _client.AnswerChallengeAsync(challenge.Url), _log);
+            await _client.Retry(() => payload == null ?
+                _client.AnswerChallengeAsync(challenge.Url) :
+                _client.AnswerChallengeAsync(challenge.Url, payload), _log);
             var tries = 1;
             do
             {
@@ -312,7 +339,14 @@ namespace PKISharp.WACS.Clients.Acme
         /// </summary>
         /// <param name="url"></param>
         /// <returns></returns>
-        internal async Task<byte[]> GetCertificate(string url)
+        internal Task<byte[]> GetCertificate(string url) => Download(url);
+
+        /// <summary>
+        /// Get the original response for a resource
+        /// </summary>
+        /// <param name="url"></param>
+        /// <returns></returns>
+        private async Task<byte[]> Download(string url)
         {
             return await _client.Retry(async () => {
                 var response = await _client.GetAsync(url);

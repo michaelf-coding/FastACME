@@ -1,5 +1,6 @@
 using PKISharp.WACS.Configuration.Arguments;
 using PKISharp.WACS.Configuration.Settings;
+using PKISharp.WACS.Configuration.Settings.Policy;
 using PKISharp.WACS.DomainObjects;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Encryption;
@@ -37,12 +38,12 @@ public static class CertificateSnapshot
             ? OperatingSystem.IsWindows() ? "settings.json" : "settings.linux.json"
             : "settings_default.json";
         var global = OptionalSettings(settings) ?? Settings.Load(new FileInfo(Path.Combine(VersionService.ResourcePath, template)));
-        return ReadConfigured(global, allowMissing);
+        return ReadConfigured(global, allowMissing, PolicySettings.Load().Settings);
     }
 
-    internal static IReadOnlyList<CertificateStatus> ReadConfigured(Settings global, bool allowMissing = false)
+    internal static IReadOnlyList<CertificateStatus> ReadConfigured(Settings global, bool allowMissing = false, Settings? policy = null)
     {
-        var settings = new InheritSettings(global);
+        var settings = InheritSettings.Create(global, policy);
         settings.BaseUri = SettingsService.ChooseBaseUri(settings, new MainArguments());
         // A new pairing can precede the first invocation of FastACME. Once
         // enrolled a missing endpoint directory must never clear a report.

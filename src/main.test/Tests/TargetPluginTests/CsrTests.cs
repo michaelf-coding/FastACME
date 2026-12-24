@@ -6,6 +6,10 @@ using PKISharp.WACS.UnitTests.Mock.Services;
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading.Tasks;
 
 namespace PKISharp.WACS.UnitTests.Tests.TargetPluginTests
 {
@@ -60,6 +64,54 @@ ZkoLUgEWU5OcCkq5AIpmloeaCTC/vKrlS5M3BvjEmQ==
             finally
             {
                 File.Delete(tempFile);
+            }
+        }
+
+        [TestMethod]
+        [DataRow("", "one.example.test,192.0.2.1", null, "one.example.test,192.0.2.1")]
+        [DataRow("O=Example", "one.example.test", null, "one.example.test")]
+        [DataRow("CN=one.example.test", "", "one.example.test", "one.example.test")]
+        [DataRow("CN=one.example.test", "two.example.test", "one.example.test", "two.example.test,one.example.test")]
+        [DataRow("CN=192.0.2.1", "192.0.2.1", null, "192.0.2.1")]
+        [DataRow("CN=192.0.2.1", "one.example.test", null, "one.example.test,192.0.2.1")]
+        [DataRow("CN=2001:DB8::1", "2001:db8::1", null, "2001:db8::1")]
+        public async Task CommonNameIsOptional(string subject, string names, string? commonName, string expected)
+        {
+            var target = await Generate(subject, names);
+            Assert.IsNotNull(target);
+            Assert.AreEqual(commonName, target.CommonName?.Value);
+            var identifiers = target.Parts.Single().Identifiers.ToList();
+            Assert.AreEqual(expected, string.Join(',', identifiers.Select(x => x.Value)));
+            Assert.IsTrue(identifiers.All(x => x is IpIdentifier == IPAddress.TryParse(x.Value, out _)));
+        }
+
+        [TestMethod]
+        public async Task RequestWithoutNamesIsRejected() => Assert.IsNull(await Generate("O=Example", ""));
+
+        private static async Task<Target?> Generate(string subject, string names)
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256);
+            if (names.Length > 0)
+            {
+                var builder = new SubjectAlternativeNameBuilder();
+                foreach (var name in names.Split(','))
+                {
+                    if (IPAddress.TryParse(name, out var address)) { builder.AddIpAddress(address); }
+                    else { builder.AddDnsName(name); }
+                }
+                request.CertificateExtensions.Add(builder.Build());
+            }
+            var file = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(file, request.CreateSigningRequestPem());
+                var log = new Mock.Services.LogService(false);
+                return await new Csr(log, new CsrOptions { CsrFile = file }, new Clients.ScriptClient(log, new MockSettingsService())).Generate();
+            }
+            finally
+            {
+                File.Delete(file);
             }
         }
 

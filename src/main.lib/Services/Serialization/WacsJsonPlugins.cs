@@ -20,6 +20,7 @@ namespace PKISharp.WACS.Services.Serialization
     [JsonSerializable(typeof(Validation.Any.ManualOptions), TypeInfoPropertyName = "DnsManualOptions")]
     [JsonSerializable(typeof(Validation.Any.ScriptOptions))]
     [JsonSerializable(typeof(Validation.Any.NullOptions), TypeInfoPropertyName = "ValidationNullOptions")]
+    [JsonSerializable(typeof(Validation.Dns.DnsPersistOptions))]
     [JsonSerializable(typeof(Validation.Http.FileSystemOptions))]
     [JsonSerializable(typeof(Validation.Http.SelfHostingOptions))]
     [JsonSerializable(typeof(Validation.Tls.SelfHostingOptions), TypeInfoPropertyName = "TlsSelfHostingOptions")]

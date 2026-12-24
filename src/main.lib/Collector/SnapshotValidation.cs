@@ -43,7 +43,7 @@ internal sealed record SnapshotValidation(string? Plugin, string? ChallengeType)
     internal string Challenge()
     {
         var challenge = ChallengeType?.ToLowerInvariant();
-        if (challenge is Constants.Dns01ChallengeType or Constants.Http01ChallengeType or Constants.TlsAlpn01ChallengeType)
+        if (challenge is Constants.Dns01ChallengeType or Constants.DnsPersist01ChallengeType or Constants.Http01ChallengeType or Constants.TlsAlpn01ChallengeType)
         {
             return challenge;
         }
@@ -87,6 +87,7 @@ internal sealed record SnapshotValidation(string? Plugin, string? ChallengeType)
             "6ea628c3-0f74-68bb-cf17-4fdd3d53f3af" => Constants.Dns01ChallengeType, // tencent
             "c49a7a9a-f8c9-494a-a6a4-c6b9daae7d9d" => Constants.Dns01ChallengeType, // transip
             "86c8d86b-2069-4048-9bf1-fadb07e84d61" => Constants.Dns01ChallengeType, // webnames
+            "43b1c0c7-5b3c-4a2f-9a5e-0d6f4d1b7e92" => Constants.DnsPersist01ChallengeType, // dns-persist
             _ => "unknown"
         };
     }

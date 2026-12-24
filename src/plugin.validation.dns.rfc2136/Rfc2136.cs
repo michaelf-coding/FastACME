@@ -1,16 +1,13 @@
-using ARSoft.Tools.Net;
-using ARSoft.Tools.Net.Dns;
-using ARSoft.Tools.Net.Dns.DynamicUpdate;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Plugins.Base.Capabilities;
 using PKISharp.WACS.Plugins.Interfaces;
 using PKISharp.WACS.Services;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
-using ArDnsClient = ARSoft.Tools.Net.Dns.DnsClient;
 
 namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 {
@@ -30,8 +27,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         DomainParseService domainParser,
         Rfc2136Options options) : DnsValidation<Rfc2136>(dnsClient, log, settings)
     {
-        private readonly Dictionary<string, string> _zoneMap = [];
-        private ArDnsClient? _client;
+        private readonly ConcurrentDictionary<string, string> _zoneMap = [];
+        private bool _legacyWarning;
 
         /// <summary>
         /// Allow multiple validation at once when DisableMultiThreading = false
@@ -53,19 +50,24 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 ToList();
 
             var currentZone = topZone;
+            DnsUpdateClient client;
+            TsigKey key;
+            try
+            {
+                (client, key) = await Connect();
+            }
+            catch (Exception ex)
+            {
+                _log.Error(ex, "Unable to create {domain}", domain);
+                return false;
+            }
+            var reasons = new List<string>();
             while (true)
             {
-                var msg = new DnsUpdateMessage { ZoneName = DomainName.Parse(currentZone) };
-                msg.Updates.Add(
-                    new AddRecordUpdate(
-                        new TxtRecord(
-                            DomainName.Parse(domain),
-                            60,
-                            record.Value)));
                 try
                 {
                     _log.Verbose("Attempt to create {domain} in zone {zone}", domain, currentZone);
-                    await SendUpdate(msg);
+                    await client.Send(new DnsUpdateMessage(currentZone, domain, record.Value, false, key, DateTimeOffset.UtcNow));
 
                     // Cache successful zone result after successful
                     // update so that we don't have to retry again
@@ -76,7 +78,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 catch (Exception ex)
                 {
                     _log.Debug("Error creating {domain} in zone {zone}: {ex}", domain, currentZone, ex.Message);
-                    _client = null;
+                    reasons.Add($"{currentZone}: {ex.Message}");
                 }
 
                 if (subDomains.Count != 0)
@@ -86,6 +88,7 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
                 }
                 else
                 {
+                    _log.Error("Unable to create {domain}. {reasons}", domain, string.Join("; ", reasons));
                     return false;
                 }
             }       
@@ -100,14 +103,11 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         {
             var domain = record.Authority.Domain;
             var topZone = _zoneMap.TryGetValue(domain, out string? value) ? value : domainParser.GetRegisterableDomain(domain);
-            var msg = new DnsUpdateMessage { ZoneName = DomainName.Parse(topZone) };
-            var txtRecord = new TxtRecord(DomainName.Parse(domain), 0, record.Value);
-            var delete = new DeleteRecordUpdate(txtRecord);
-            msg.Updates.Add(delete);
             try
             {
                 _log.Verbose("Deleting record {name} in zone {zone}", record.Authority.Domain, topZone);
-                await SendUpdate(msg);
+                var (client, key) = await Connect();
+                await client.Send(new DnsUpdateMessage(topZone, domain, record.Value, true, key, DateTimeOffset.UtcNow));
             }
             catch (Exception ex)
             {
@@ -116,79 +116,71 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         }
 
         /// <summary>
-        /// Construct client and cache result
+        /// Find the server and the key to sign with
         /// </summary>
         /// <returns></returns>
-        /// <exception cref="InvalidOperationException"></exception>
-        /// <exception cref="Exception"></exception>
-        private async Task<ArDnsClient> GetClient()
+        /// <exception cref="InvalidOperationException">The settings are incomplete or not valid</exception>
+        private async Task<(DnsUpdateClient, TsigKey)> Connect()
         {
-            if (_client == null)
+            var key = await GetKey();
+            var port = options.ServerPort ?? 53;
+            if (!IPAddress.TryParse(options.ServerHost, out var ipAddress))
             {
-                var port = options.ServerPort ?? 53;
-                if (!IPAddress.TryParse(options.ServerHost, out var ipAddress))
+                if (string.IsNullOrEmpty(options.ServerHost))
                 {
-                    if (string.IsNullOrEmpty(options.ServerHost))
-                    {
-                        throw new InvalidOperationException("Missing ServerHost");
-                    }
-                    var lookup = await lcp.
-                        GetSystemClient().
-                        GetIps(options.ServerHost);
-                    if (!lookup.Any())
-                    {
-                        throw new Exception($"Unable to find IP for {options.ServerHost}");
-                    }
-                    ipAddress = lookup.First();
+                    throw new InvalidOperationException("Missing ServerHost");
                 }
-                _log.Verbose("Connnecting to DNS server at {ipAddress}:{port} using key {key}", ipAddress, port, options.TsigKeyName);
-                _client = new ArDnsClient(
-                    [ipAddress],
-                    [new UdpClientTransport(port), new TcpClientTransport(port)],
-                    true);
+                var lookup = await lcp.
+                    GetSystemClient().
+                    GetIps(options.ServerHost);
+                ipAddress = lookup.FirstOrDefault() ??
+                    throw new InvalidOperationException($"Unable to find IP for {options.ServerHost}");
             }
-            return _client;
+            _log.Verbose("Connecting to DNS server at {ipAddress}:{port} using key {key}/{algorithm}", ipAddress, port, key.Name, key.Algorithm.Name);
+            return (new DnsUpdateClient(new IPEndPoint(ipAddress, port), TimeSpan.FromSeconds(10)), key);
         }
 
         /// <summary>
-        /// Add TSIG options and send the message to the server
+        /// Read the key from the settings
         /// </summary>
-        /// <param name="msg"></param>
         /// <returns></returns>
-        /// <exception cref="Exception"></exception>
-        private async Task SendUpdate(DnsUpdateMessage msg)
+        /// <exception cref="InvalidOperationException">The settings are incomplete or not valid</exception>
+        internal async Task<TsigKey> GetKey()
         {
-            if (!Enum.TryParse<TSigAlgorithm>(options.TsigKeyAlgorithm, true, out var algorithm))
+            TsigAlgorithm? algorithm;
+            if (string.IsNullOrWhiteSpace(options.TsigKeyAlgorithm))
             {
-                if (!string.IsNullOrWhiteSpace(options.TsigKeyAlgorithm))
-                {
-                    _log.Warning("Unrecognized TsigKeyAlgorithm {alg}, fallback to MD5", options.TsigKeyAlgorithm);
-                }
-                algorithm = TSigAlgorithm.Md5;
+                // Earlier versions stored no algorithm and used this one
+                algorithm = TsigAlgorithm.Md5;
             }
-
-            var key = await ssm.EvaluateSecret(options.TsigKeySecret);
-            if (string.IsNullOrEmpty(key))
+            else if (!TsigAlgorithm.TryParse(options.TsigKeyAlgorithm, out algorithm))
+            {
+                throw new InvalidOperationException(
+                    $"Unsupported TsigKeyAlgorithm {options.TsigKeyAlgorithm}, use one of {string.Join(", ", TsigAlgorithm.Recommended)}");
+            }
+            if (algorithm.Legacy && !_legacyWarning)
+            {
+                _legacyWarning = true;
+                _log.Warning("This renewal signs DNS updates with {algorithm}, which is outdated. " +
+                    "Create a key for {recommended} on the DNS server and edit the renewal to use it.",
+                    algorithm.DnsName, TsigAlgorithm.Sha256.DnsName);
+            }
+            if (string.IsNullOrWhiteSpace(options.TsigKeyName))
+            {
+                throw new InvalidOperationException("Missing TsigKeyName");
+            }
+            var secret = await ssm.EvaluateSecret(options.TsigKeySecret);
+            if (string.IsNullOrEmpty(secret))
             {
                 throw new InvalidOperationException("Missing TsigKeySecret");
             }
-
-            msg.TSigOptions = new TSigRecord(
-                DomainName.Parse(options.TsigKeyName ?? ""),
-                algorithm,
-                DateTime.Now,
-                new TimeSpan(0, 5, 0),
-                msg.TransactionID,
-                ReturnCode.NoError,
-                null,
-                Convert.FromBase64String(key));
-
-            var client = await GetClient();
-            _log.Verbose("Send DNS update transaction {TransactionID} using {key}/{algorithm}", msg.TransactionID, options.TsigKeyName, algorithm);
-            var ret = await client.SendUpdateAsync(msg);
-            if (ret == null || ret.ReturnCode != ReturnCode.NoError)
+            try
             {
-                throw new Exception(ret?.ReturnCode.ToString() ?? "no response");
+                return new TsigKey(options.TsigKeyName.Trim(), algorithm, Convert.FromBase64String(secret));
+            }
+            catch (FormatException)
+            {
+                throw new InvalidOperationException("TsigKeySecret is not valid Base64");
             }
         }
     }

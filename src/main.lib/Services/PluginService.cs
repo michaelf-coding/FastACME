@@ -146,6 +146,9 @@ namespace PKISharp.WACS.Services
                     case Constants.Dns01ChallengeType:
                         validationCapability = typeof(DnsValidationCapability);
                         break;
+                    case Constants.DnsPersist01ChallengeType:
+                        validationCapability = typeof(DnsPersistValidationCapability);
+                        break;
                     case Constants.TlsAlpn01ChallengeType:
                         validationCapability = typeof(TlsValidationCapability);
                         break;
