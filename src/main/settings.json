@@ -77,6 +77,14 @@
       "Parameters": null,
       "NotifyOnSuccess": false,
       "NotifyOnUpdate": false
+    },
+    "Webhook": {
+      "Url": null,
+      "Headers": [],
+      "Body": null,
+      "AllowInsecureUrl": false,
+      "NotifyOnSuccess": false,
+      "NotifyOnUpdate": false
     }
   },
   "Security": {
