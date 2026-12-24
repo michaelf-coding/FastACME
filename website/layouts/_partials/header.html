@@ -1,0 +1,23 @@
+{{- $page := .page -}}
+{{- $product := .product -}}
+<header class="site-header">
+  <div class="header-inner">
+    <button type="button" class="icon-button menu-button needs-script" id="drawer-open" aria-label="Menu" aria-expanded="false" aria-controls="drawer">{{ partial "icon.html" "menu" }}</button>
+    <a class="brand" href="/"{{ if $page.IsHome }} aria-current="page"{{ end }}>{{ partial "logo.html" . }}<span class="brand-name">FastACME</span> <span class="brand-docs">Docs</span></a>
+    <nav class="product-tabs" aria-label="Products">
+      {{- range hugo.Data.navigation.products }}
+      <a href="{{ .path }}/"{{ if eq .id $product.id }} aria-current="true"{{ end }}>{{ .short_name }}</a>
+      {{- end }}
+    </nav>
+    <div class="header-tools">
+      <button type="button" class="search-button needs-script" command="show-modal" commandfor="search" aria-keyshortcuts="Control+K">{{ partial "icon.html" "search" }}<span class="search-label">Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+      <button type="button" class="icon-button needs-script" id="theme-toggle">
+        <span class="if-light">{{ partial "icon.html" "moon" }}<span class="visually-hidden">Switch to dark theme</span></span>
+        <span class="if-dark">{{ partial "icon.html" "sun" }}<span class="visually-hidden">Switch to light theme</span></span>
+      </button>
+      {{- with $product }}
+      <a class="repo-link" href="{{ .github }}">GitHub</a>
+      {{- end }}
+    </div>
+  </div>
+</header>

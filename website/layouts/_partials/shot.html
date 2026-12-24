@@ -1,0 +1,32 @@
+{{- /*
+  A screenshot from one of the repositories. It links to the image in
+  full size. A dark version, if there is one, shows in the dark theme.
+  "src" and "dark" name files below assets, as build.py copies them.
+*/ -}}
+{{- $light := resources.Get .src -}}
+{{- if not $light }}{{ errorf "%s: the image %q is missing" .page.File.Path .src }}{{ end -}}
+{{- $darkName := .dark | default (replaceRE `(\.[a-z]+)$` "-dark$1" .src) -}}
+{{- $dark := resources.Get $darkName -}}
+{{- $repository := index (split .src "/") 1 -}}
+{{- $style := (index hugo.Data.site.repositories $repository).image_style | default "page" -}}
+{{- /* Screenshots are taken at two device pixels for each CSS pixel. */ -}}
+{{- $display := div $light.Width 2 -}}
+{{- with .width }}{{ $display = int . }}{{ end -}}
+{{- $alt := .alt -}}
+{{- $variants := slice (dict "image" $light "class" (cond (not $dark) "" "if-light")) -}}
+{{- with $dark }}{{ $variants = $variants | append (dict "image" . "class" "if-dark") }}{{ end -}}
+<a class="shot shot-{{ $style }}" href="{{ ($light.Resize (printf "%dx webp q88" $light.Width)).RelPermalink }}" style="max-width: {{ $display }}px">
+  {{- range $variants }}
+  {{- $image := .image }}
+  {{- $full := $image.Resize (printf "%dx webp q88" $image.Width) }}
+  {{- $sources := slice }}
+  {{- range slice 480 800 1200 1600 }}
+    {{- if lt . $image.Width }}
+      {{- $sized := $image.Resize (printf "%dx webp q84" .) }}
+      {{- $sources = $sources | append (printf "%s %dw" $sized.RelPermalink .) }}
+    {{- end }}
+  {{- end }}
+  {{- $sources = $sources | append (printf "%s %dw" $full.RelPermalink $image.Width) }}
+  <img{{ with .class }} class="{{ . }}"{{ end }} src="{{ $full.RelPermalink }}" srcset="{{ delimit $sources ", " }}" sizes="(min-width: 60rem) min({{ $display }}px, 46rem), min({{ $display }}px, calc(100vw - 2rem))" width="{{ $image.Width }}" height="{{ $image.Height }}" alt="{{ $alt }}" loading="lazy" decoding="async">
+  {{- end }}
+</a>

@@ -1,0 +1,6 @@
+# Output of build.py and Hugo.
+/.build/
+/public/
+/resources/
+/.hugo_build.lock
+__pycache__/

@@ -1,0 +1,11 @@
+{{- /* Headings of levels 2 and 3 as a flat list. */ -}}
+{{- $items := slice -}}
+{{- range . -}}
+  {{- if and .ID (ge .Level 2) (le .Level 3) -}}
+    {{- $items = $items | append (dict "id" .ID "title" .Title "level" .Level) -}}
+  {{- end -}}
+  {{- with .Headings -}}
+    {{- $items = $items | append (partial "toc-items.html" .) -}}
+  {{- end -}}
+{{- end -}}
+{{- return $items -}}

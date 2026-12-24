@@ -1,0 +1,60 @@
+name: Reference data
+
+# The reference pages of the documentation site are written from
+# website/reference, which holds the output of `wacs --docs`. This
+# workflow builds the client and checks that the files are current.
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'global.json'
+      - 'website/reference/*.yml'
+      - 'website/reference.py'
+      - '.github/workflows/docs-reference.yml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'global.json'
+      - 'website/reference/*.yml'
+      - 'website/reference.py'
+      - '.github/workflows/docs-reference.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    name: Compare with the client
+    # The client only describes its Windows plugins on Windows.
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        submodules: recursive
+        persist-credentials: false
+    - name: Setup .NET
+      uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+      with:
+        dotnet-version: 10.0.405
+    - name: Generate the reference data
+      shell: pwsh
+      run: python website/reference.py generate (Join-Path $env:RUNNER_TEMP reference)
+    - name: Compare with website/reference
+      shell: pwsh
+      run: python website/reference.py check (Join-Path $env:RUNNER_TEMP reference)
+    - name: Keep the generated files
+      if: failure()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: reference
+        path: |
+          ${{ runner.temp }}/reference/arguments.yml
+          ${{ runner.temp }}/reference/plugins.yml
+          ${{ runner.temp }}/reference/settings.yml
+        if-no-files-found: ignore

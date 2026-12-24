@@ -1,0 +1,152 @@
+# Text for the plugin reference that the client does not provide.
+#
+# The names, descriptions and options of the plugins come from the
+# three .yml files in this folder, which `wacs --docs` writes. This file
+# adds what a reader needs around them. The build stops when an entry
+# names a plugin that the client no longer has.
+#
+#   [type."<type>"]      heading and introduction of a group of plugins
+#   [plugin."<path>"]    notes for one plugin, by its address below the index
+#     title         name to show in place of the name in the client
+#     windows       true when the plugin only works on Windows
+#     requirements  rows of the "Provider requirements" table in DNS-01.md
+#                   to show on the page of the plugin
+#     text          Markdown shown above the options
+
+[index]
+intro = """
+A renewal runs the same steps every time. A source plugin finds the host names, an order plugin divides them over certificates and a validation plugin proves to the certificate authority that you control each name. A CSR plugin then creates the private key, store plugins save the certificate and installation plugins put it to use.
+
+You choose one plugin for each step in the menu, or name it on the command line. FastACME saves the choices with the renewal and uses them again for every later run.
+"""
+
+[type.source]
+nav = "Source"
+title = "Source plugins"
+summary = "A source plugin decides which host names a certificate covers. Select one with `--source`."
+
+[type.order]
+nav = "Order"
+title = "Order plugins"
+summary = "An order plugin decides how the names from the source are divided over certificates. Select one with `--order`. Without it, FastACME requests a single certificate."
+
+[type."validation.http"]
+nav = "HTTP"
+title = "HTTP validation plugins"
+summary = "For HTTP-01 validation the certificate authority requests a file over HTTP on port 80 of each host name. These plugins put that file where the request finds it. HTTP validation does not work for wildcard names."
+
+[type."validation.dns"]
+nav = "DNS"
+title = "DNS validation plugins"
+summary = "For DNS-01 validation the certificate authority looks up a TXT record below each name. These plugins create that record at a DNS provider and remove it afterwards. Wildcard names need DNS validation."
+more = "Read the [DNS-01 guide](DNS-01.md) before the first order. It lists the [permissions and cleanup behavior](DNS-01.md#provider-requirements) of the providers and explains how FastACME [checks the record](DNS-01.md#resolver-policy) before it asks the certificate authority to look."
+
+[type."validation.tls-alpn"]
+nav = "TLS-ALPN"
+title = "TLS-ALPN validation plugins"
+summary = "For TLS-ALPN-01 validation the certificate authority connects to port 443 of each host name and expects a certificate made for the challenge. FastACME answers that connection itself."
+
+[type.validation]
+nav = "Validation"
+title = "Validation plugins"
+summary = "A validation plugin proves to the certificate authority that you control a name. Select one with `--validation`. The plugins below work with more than one kind of challenge."
+
+[type.csr]
+nav = "CSR"
+title = "CSR plugins"
+summary = "A CSR plugin creates the private key and the certificate signing request. Select one with `--csr`."
+
+[type.store]
+nav = "Store"
+title = "Store plugins"
+summary = "A store plugin saves the issued certificate where a service can read it. Select one or more with `--store`, separated by commas."
+
+[type.installation]
+nav = "Installation"
+title = "Installation plugins"
+summary = "An installation plugin makes a service use the new certificate. Select one or more with `--installation`, separated by commas."
+
+# Windows only
+
+[plugin."source/iis"]
+windows = true
+
+[plugin."order/site"]
+windows = true
+
+[plugin."store/centralssl"]
+windows = true
+
+[plugin."store/certificatestore"]
+windows = true
+
+[plugin."store/userstore"]
+windows = true
+
+[plugin."installation/iis"]
+windows = true
+
+# DNS providers
+
+[plugin."validation/dns/acme-dns"]
+requirements = ["acme-dns"]
+
+[plugin."validation/dns/aliyun"]
+title = "Alibaba Cloud (Aliyun)"
+requirements = ["Aliyun and Tencent DNSPod"]
+
+[plugin."validation/dns/azure"]
+requirements = ["Azure DNS"]
+
+[plugin."validation/dns/bunny"]
+requirements = ["Bunny, Cloudflare and Linode"]
+
+[plugin."validation/dns/cloudflare"]
+requirements = ["Bunny, Cloudflare and Linode"]
+
+[plugin."validation/dns/dnsexit"]
+requirements = ["DNSExit"]
+
+[plugin."validation/dns/dnsmadeeasy"]
+requirements = ["DNS Made Easy"]
+
+[plugin."validation/dns/dnsmint"]
+title = "DNSMint"
+
+[plugin."validation/dns/dreamhost"]
+requirements = ["DreamHost"]
+
+[plugin."validation/dns/gcpdns"]
+title = "Google Cloud DNS"
+requirements = ["Google Cloud DNS"]
+
+[plugin."validation/dns/godaddy"]
+requirements = ["GoDaddy v3", "GoDaddy legacy"]
+
+[plugin."validation/dns/hetzner"]
+requirements = ["Hetzner Cloud"]
+
+[plugin."validation/dns/linode"]
+requirements = ["Bunny, Cloudflare and Linode"]
+
+[plugin."validation/dns/ns1"]
+title = "IBM NS1"
+requirements = ["IBM NS1"]
+
+[plugin."validation/dns/rfc2136"]
+title = "RFC 2136 dynamic update"
+requirements = ["RFC 2136"]
+
+[plugin."validation/dns/route53"]
+title = "Amazon Route 53"
+requirements = ["Amazon Route 53"]
+
+[plugin."validation/dns/simply"]
+requirements = ["Simply"]
+
+[plugin."validation/dns/tencent"]
+title = "Tencent Cloud DNSPod"
+requirements = ["Aliyun and Tencent DNSPod"]
+
+[plugin."validation/http/webdav"]
+title = "WebDAV"

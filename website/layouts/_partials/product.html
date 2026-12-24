@@ -1,0 +1,6 @@
+{{- /* The product that a page belongs to, from the navigation data. */ -}}
+{{- $found := dict -}}
+{{- range hugo.Data.navigation.products -}}
+  {{- if eq .id $.Params.product -}}{{- $found = . -}}{{- end -}}
+{{- end -}}
+{{- return $found -}}

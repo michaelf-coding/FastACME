@@ -1,0 +1,12 @@
+{{- $item := .item -}}
+{{- $here := .here -}}
+{{- $current := eq $item.path $here -}}
+{{- $open := and $item.children (or $current (hasPrefix $here (printf "%s/" $item.path))) -}}
+<li>
+  <a href="{{ $item.path }}/"{{ if $current }} aria-current="page"{{ end }}{{ if $item.children }} class="has-children{{ if $open }} is-open{{ end }}"{{ end }}>{{ $item.title }}</a>
+  {{- if $open }}
+  <ul class="nav-list">
+    {{- range $item.children }}{{ partial "nav-item.html" (dict "item" . "here" $here) }}{{ end }}
+  </ul>
+  {{- end }}
+</li>

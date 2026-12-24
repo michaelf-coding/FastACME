@@ -1,0 +1,86 @@
+# Hugo configuration of the FastACME documentation site.
+# Build the site with `python3 website/build.py`, which writes the pages
+# to .build before it runs Hugo. See README.md in this folder.
+
+baseURL = "/"
+title = "FastACME documentation"
+
+# Links inside the site are written relative to the current page, so the
+# finished site works at any address and in any subfolder.
+relativeURLs = true
+
+# build.py writes the sitemap and the search index after Hugo has run.
+disableKinds = ["taxonomy", "term", "rss", "sitemap"]
+disableHugoGeneratorInject = true
+enableRobotsTXT = false
+enableEmoji = false
+timeout = "120s"
+
+[params]
+  # build.py sets these: "offline" for a copy that is opened from a folder,
+  # "canonical" to the public address of the site when it is known.
+  offline = false
+  canonical = ""
+
+[markup.goldmark.parser]
+  # Heading anchors match the ones GitHub creates for the same Markdown.
+  autoHeadingIDType = "github"
+[markup.goldmark.parser.attribute]
+  block = false
+  title = false
+[markup.goldmark.renderer]
+  # The documents contain a little HTML of our own, such as pictures.
+  unsafe = true
+[markup.goldmark.extensions]
+  linkify = true
+  strikethrough = true
+  table = true
+  taskList = true
+[markup.goldmark.extensions.typographer]
+  # "--option" must stay as written.
+  disable = true
+[markup.highlight]
+  noClasses = false
+  codeFences = true
+[markup.tableOfContents]
+  startLevel = 2
+  endLevel = 3
+  ordered = false
+
+[minify]
+  minifyOutput = true
+[minify.tdewolff.html]
+  keepQuotes = true
+  keepEndTags = true
+  keepDocumentTags = true
+  keepWhitespace = false
+
+[outputs]
+  home = ["html"]
+  section = ["html"]
+  page = ["html"]
+
+[[module.mounts]]
+  source = "content"
+  target = "content"
+[[module.mounts]]
+  source = ".build/content"
+  target = "content"
+[[module.mounts]]
+  source = "assets"
+  target = "assets"
+[[module.mounts]]
+  source = ".build/assets"
+  target = "assets"
+[[module.mounts]]
+  source = ".build/data"
+  target = "data"
+[[module.mounts]]
+  source = "layouts"
+  target = "layouts"
+[[module.mounts]]
+  source = "static"
+  target = "static"
+
+[imaging]
+  resampleFilter = "lanczos"
