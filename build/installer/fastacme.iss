@@ -284,8 +284,9 @@ end;
 
 function InitializeUninstall: Boolean;
 begin
-  Result := SuppressibleMsgBox('Scheduled renewals stop when {#AppName} is removed. Certificates, settings and ' +
-    'renewals are kept. Continue?', mbConfirmation, MB_YESNO, IDYES) = IDYES;
+  // Windows and package managers remove programs with /SILENT, which does not suppress message boxes.
+  Result := UninstallSilent or (SuppressibleMsgBox('Scheduled renewals stop when {#AppName} is removed. Certificates, settings and ' +
+    'renewals are kept. Continue?', mbConfirmation, MB_YESNO, IDYES) = IDYES);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

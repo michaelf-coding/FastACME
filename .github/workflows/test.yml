@@ -97,6 +97,7 @@ jobs:
   # Builds the installer with a temporary certificate, in the same steps as the release workflow.
   installer:
     runs-on: windows-latest
+    timeout-minutes: 20
 
     steps:
     - name: Checkout code
