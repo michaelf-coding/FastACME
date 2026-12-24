@@ -2,21 +2,6 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "FluentCloudflare": {
-        "type": "Direct",
-        "requested": "[0.3.0, )",
-        "resolved": "0.3.0",
-        "contentHash": "XgxIBGZiAEc9739uywNY/WCVfCHbb42/yERbEqvR0/8mp74kI1AdaTxE+wUr1FN7AZ6c2gOJ3ld46yTAvL+IEg==",
-        "dependencies": {
-          "Newtonsoft.Json": "11.0.1"
-        }
-      },
-      "Newtonsoft.Json": {
-        "type": "Direct",
-        "requested": "[13.0.4, )",
-        "resolved": "13.0.4",
-        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
-      },
       "Autofac": {
         "type": "Transitive",
         "resolved": "9.3.5",

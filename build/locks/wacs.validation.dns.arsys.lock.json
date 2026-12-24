@@ -2,44 +2,6 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "System.Security.Cryptography.Xml": {
-        "type": "Direct",
-        "requested": "[11.0.1, )",
-        "resolved": "11.0.1",
-        "contentHash": "7sDtOM09tAqe5WiwTkmNME+7z4qtDfo16+gGP9Ue7R3755txvD8+9LMzWHI1yfSF8oiATeZpmkLwIpyIZ3UqkQ==",
-        "dependencies": {
-          "System.Security.Cryptography.Pkcs": "11.0.1"
-        }
-      },
-      "System.ServiceModel.Http": {
-        "type": "Direct",
-        "requested": "[10.1.0, )",
-        "resolved": "10.1.0",
-        "contentHash": "5V9AKWVw6q3eLBw7OH/pT8vu3azHaQcSauWiNIL7A842WNLycvoZ+ux5ZZ516idgDdIisHg0HRu0ZukdO8EVDg==",
-        "dependencies": {
-          "System.ServiceModel.Primitives": "10.1.0"
-        }
-      },
-      "System.ServiceModel.NetTcp": {
-        "type": "Direct",
-        "requested": "[10.1.0, )",
-        "resolved": "10.1.0",
-        "contentHash": "FUUOvYmlvRWBqw0USNZ6sR/rFN+MSOBPlh2+AyCxbVz8aUBIyjKWIIgMs4PCoRd7lZfVJqJdD9EVjUzk8qUV4Q==",
-        "dependencies": {
-          "System.ServiceModel.NetFramingBase": "10.1.0",
-          "System.ServiceModel.Primitives": "10.1.0"
-        }
-      },
-      "System.ServiceModel.Primitives": {
-        "type": "Direct",
-        "requested": "[10.1.0, )",
-        "resolved": "10.1.0",
-        "contentHash": "aFwU1C7xHmHKGt06PMMmaPWIn3RIP/kmF7WuazlTgSMbwDYXW4wIymax+KZegm2VWWljerevIY6m8EW/F/s1rg==",
-        "dependencies": {
-          "Microsoft.Extensions.ObjectPool": "10.0.13",
-          "System.Security.Cryptography.Xml": "10.0.13"
-        }
-      },
       "Autofac": {
         "type": "Transitive",
         "resolved": "9.3.5",
@@ -157,11 +119,6 @@
         "dependencies": {
           "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.3"
         }
-      },
-      "Microsoft.Extensions.ObjectPool": {
-        "type": "Transitive",
-        "resolved": "10.0.13",
-        "contentHash": "NX3bhcc0WitPKAVc9Zfi8jeEPClhfEmobUJM4a4bkWhJcBt5IWg6lCrItUoFy4whLjU+atXktURYCweQlR7wfg=="
       },
       "Microsoft.Extensions.Primitives": {
         "type": "Transitive",
@@ -310,14 +267,6 @@
         "type": "Transitive",
         "resolved": "11.0.1",
         "contentHash": "+gV7Rrx2fQXRfCxeXqMTOaaWOpvRy6E/6iy2tnNiY3bjoptXHEZMP+PP/+xVdBi8uERH31u4nJk0lhKOh75yyA=="
-      },
-      "System.ServiceModel.NetFramingBase": {
-        "type": "Transitive",
-        "resolved": "10.1.0",
-        "contentHash": "6vpcfpMZI5R+r00nTTf/DNHxpR7naTbvzv/CHx/J0Ee8uaAsFW13AcKbri/GRSj6NGZd0W8eufwuLrIbM7mucw==",
-        "dependencies": {
-          "System.ServiceModel.Primitives": "10.1.0"
-        }
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",

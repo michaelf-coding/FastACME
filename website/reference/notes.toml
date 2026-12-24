@@ -106,6 +106,9 @@ requirements = ["acme-dns"]
 title = "Alibaba Cloud (Aliyun)"
 requirements = ["Aliyun and Tencent DNSPod"]
 
+[plugin."validation/dns/arsys"]
+requirements = ["Arsys"]
+
 [plugin."validation/dns/azure"]
 requirements = ["Azure DNS"]
 
@@ -114,6 +117,9 @@ requirements = ["Bunny, Cloudflare and Linode"]
 
 [plugin."validation/dns/cloudflare"]
 requirements = ["Bunny, Cloudflare and Linode"]
+
+[plugin."validation/dns/digitalocean"]
+requirements = ["DigitalOcean"]
 
 [plugin."validation/dns/dnsexit"]
 requirements = ["DNSExit"]

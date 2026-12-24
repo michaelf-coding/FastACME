@@ -80,6 +80,35 @@ public class ProviderHttpClientTests
     }
 
     [TestMethod]
+    public async Task DigitalOceanUsesTheSensitiveClient()
+    {
+        var options = new DigitalOceanOptions { ApiToken = _protection.Protect("token") };
+        using var plugin = new DigitalOcean(options, null!, _secrets, _log, _proxy, _settings);
+        await IgnoreFailure(() => plugin.CreateRecord(Record<DigitalOcean>()));
+        AssertSensitiveClientOnly();
+    }
+
+    [TestMethod]
+    public async Task AliyunUsesTheSensitiveClient()
+    {
+        var options = new ALiYunOptions { ApiServer = "dns.aliyuncs.com", ApiID = _protection.Protect("id"), ApiSecret = _protection.Protect("secret") };
+        using var plugin = new ALiYun(_secrets, null!, _log, _settings, _proxy, options);
+        await IgnoreFailure(() => plugin.CreateRecord(Record<ALiYun>()));
+        AssertSensitiveClientOnly();
+    }
+
+    [TestMethod]
+    public async Task ArsysUsesTheSensitiveClient()
+    {
+        var parser = new DomainParseService(_log, new Mock.Services.ProxyService(), _settings);
+        await parser.Initialize();
+        var options = new ArsysOptions { DNSApiKey = _protection.Protect("key") };
+        using var plugin = new Arsys(options, null!, _log, _settings, _proxy, _secrets, parser);
+        await IgnoreFailure(() => plugin.CreateRecord(Record<Arsys>()));
+        AssertSensitiveClientOnly();
+    }
+
+    [TestMethod]
     public async Task DnsMadeEasyUsesTheSensitiveClient()
     {
         var options = new DnsMadeEasyOptions { ApiKey = _protection.Protect("key"), ApiSecret = _protection.Protect("secret") };

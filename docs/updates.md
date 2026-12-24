@@ -51,6 +51,20 @@ Your `settings.json`, renewals, certificates, pairing, and scheduled task or cro
 
 If two installations share a configuration folder, their default `plugins` directory is shared too. An update or rollback can replace plugins used by both programs. Set a separate `Client.PluginPath` for each installation if they need to run different plugin versions.
 
+### Remove unused plugin libraries
+
+An update does not delete libraries that the plugins no longer use. FastACME still opens every library in the plugin folder when it starts, and vulnerability scanners can report them. On Linux, two of the Arsys libraries also log `Error loading assembly`. After updating from 2.9.1 or earlier, delete these files from the plugin folder:
+
+| Plugin | Unused libraries |
+| --- | --- |
+| Aliyun | `AlibabaCloud.*.dll`, `Aliyun.Credentials.dll`, `Tea.dll` |
+| Arsys | `Microsoft.Extensions.ObjectPool.dll`, `System.Security.Cryptography.Xml.dll`, `System.ServiceModel.dll`, `System.ServiceModel.*.dll` |
+| Cloudflare | `FluentCloudflare.dll` |
+| DigitalOcean | `DigitalOcean.API.dll`, `RestSharp.dll` |
+| RFC 2136 | `ARSoft.Tools.Net.dll` |
+
+Wait until the new version has renewed a certificate. [Going back to the previous version](#go-back-to-the-previous-version) does not restore files that you deleted. Keep `Newtonsoft.Json.dll`, which other plugins share, and any library that a custom plugin needs.
+
 ### Recover an interrupted update
 
 **If 2.9.0 started the update**, its journal lacks the installation paths that 2.9.1 needs for automatic recovery. If the new executable is in place and recovery stops, follow the manual repair steps below. Use your separate backup to identify the correct files for this installation.

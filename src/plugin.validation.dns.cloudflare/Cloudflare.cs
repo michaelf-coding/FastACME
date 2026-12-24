@@ -1,8 +1,4 @@
 // Modified by the FastACME project from simple-acme.
-using FluentCloudflare.Abstractions.Builders;
-using FluentCloudflare.Api;
-using FluentCloudflare.Api.Entities;
-using FluentCloudflare.Extensions;
 using PKISharp.WACS.Clients.DNS;
 using PKISharp.WACS.Extensions;
 using PKISharp.WACS.Plugins.Base.Capabilities;
@@ -23,40 +19,38 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         ("73af2c2e-4cf1-4198-a4c8-1129003cfb75", 
         "Cloudflare", "Create verification records in Cloudflare DNS",
         External = true)]
-    public class Cloudflare(
+    internal class Cloudflare(
         CloudflareOptions options,
         IProxyService proxyService,
         LookupClientProvider dnsClient,
         SecretServiceManager ssm,
         ILogService log,
-        ISettings settings) : DnsValidation<Cloudflare, IAuthorizedSyntax>(dnsClient, log, settings, proxyService)
+        ISettings settings) : DnsValidation<Cloudflare, CloudflareClient>(dnsClient, log, settings, proxyService)
     {
-        private readonly ConcurrentDictionary<DnsValidationRecord, (Zone Zone, string Id)> _created = new();
+        private readonly ConcurrentDictionary<DnsValidationRecord, (string ZoneId, string Id)> _created = new();
         protected override bool RetryAtParent => false;
 
-        protected override async Task<IAuthorizedSyntax> CreateClient(HttpClient client) =>
-            FluentCloudflare.Cloudflare.WithToken(await ssm.EvaluateSecret(options.ApiToken));
+        protected override async Task<CloudflareClient> CreateClient(HttpClient client) =>
+            new(client, await ssm.EvaluateSecret(options.ApiToken) ?? "");
 
         private static string Normalize(string name) => name.TrimEnd('.').ConvertPunycode();
 
-        private async Task<Zone?> GetHostedZone(IAuthorizedSyntax context, HttpClient http, string recordName)
+        private async Task<string?> GetHostedZone(CloudflareClient client, string recordName)
         {
-            var zones = new Dictionary<string, Zone>(StringComparer.OrdinalIgnoreCase);
+            var zones = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             int? total = null;
             for (var page = 1; ; page++)
             {
-                var response = await context.Zones.List().PerPage(50).Page(page).ParseAsync(http);
-                var info = response.ResultInfo;
-                if (!response.Success || (int)response.StatusCode is < 200 or >= 300 ||
-                    info == null || info.Page != page || info.Count <= 0 || response.Result?.Count != info.Count ||
-                    (total ??= info.TotalCount) != info.TotalCount)
+                var (found, info) = await client.GetZones(page);
+                if (info == null || info.Page != page || info.Count <= 0 || found?.Count != info.Count ||
+                    (total ??= info.Total) != info.Total)
                 {
                     throw new InvalidDataException("Cloudflare returned an incomplete zone list.");
                 }
-                foreach (var zone in response.Result)
+                foreach (var zone in found)
                 {
                     if (string.IsNullOrWhiteSpace(zone.Id) || string.IsNullOrWhiteSpace(zone.Name) ||
-                        !zones.TryAdd(Normalize(zone.Name), zone))
+                        !zones.TryAdd(Normalize(zone.Name), zone.Id))
                     {
                         throw new InvalidDataException("Cloudflare returned an invalid or ambiguous zone.");
                     }
@@ -72,8 +66,8 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
             }
         }
 
-        private static bool Matches(DnsRecord? entry, DnsValidationRecord record) =>
-            entry?.Type == DnsRecordType.TXT && !string.IsNullOrWhiteSpace(entry.Name) &&
+        private static bool Matches(CloudflareClient.DnsRecord? entry, DnsValidationRecord record) =>
+            entry?.Type == "TXT" && !string.IsNullOrWhiteSpace(entry.Name) &&
             Normalize(entry.Name).Equals(Normalize(record.Authority.Domain), StringComparison.OrdinalIgnoreCase) &&
             (entry.Content == record.Value || entry.Content == $"\"{record.Value}\"");
 
@@ -81,22 +75,19 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         {
             try
             {
-                var ctx = await GetClient();
-                var http = await GetHttpClient();
-                var zone = await GetHostedZone(ctx, http, record.Authority.Domain);
-                if (zone == null)
+                var client = await GetClient();
+                var zoneId = await GetHostedZone(client, record.Authority.Domain);
+                if (zoneId == null)
                 {
                     _log.Error("No Cloudflare zone matched {name}. Check Zone:Read and DNS:Edit access.", record.Authority.Domain);
                     return false;
                 }
-                var created = await ctx.Zone(zone).Dns.Create(DnsRecordType.TXT, record.Authority.Domain.TrimEnd('.'), record.Value)
-                    .Ttl(60)
-                    .CallAsync(http);
+                var created = await client.CreateTxtRecord(zoneId, record.Authority.Domain.TrimEnd('.'), record.Value);
                 if (string.IsNullOrWhiteSpace(created?.Id) || !Matches(created, record))
                 {
                     throw new InvalidDataException("Cloudflare did not confirm the new TXT record.");
                 }
-                _created[record] = (zone, created.Id);
+                _created[record] = (zoneId, created.Id);
                 return true;
             }
             catch (Exception ex)
@@ -110,16 +101,13 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
         {
             if (_created.TryRemove(record, out var created))
             {
-                var ctx = await GetClient();
-                var http = await GetHttpClient();
-                var dns = ctx.Zone(created.Zone).Dns;
-                var current = await dns.Get(created.Id).CallAsync(http);
+                var client = await GetClient();
+                var current = await client.GetRecord(created.ZoneId, created.Id);
                 if (current?.Id != created.Id || !Matches(current, record))
                 {
                     throw new InvalidOperationException("The confirmed Cloudflare TXT record is missing or changed.");
                 }
-                var deleted = await dns.Delete(created.Id).CallAsync(http);
-                if (deleted?.Id != created.Id)
+                if (await client.DeleteRecord(created.ZoneId, created.Id) != created.Id)
                 {
                     throw new InvalidDataException("Cloudflare did not confirm TXT record cleanup.");
                 }
