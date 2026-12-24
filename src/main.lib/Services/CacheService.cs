@@ -233,6 +233,10 @@ namespace PKISharp.WACS.Services
         {
             foreach (var f in _cache.EnumerateFiles($"*{KeysPostfix}"))
             {
+                if (!FileTrust.Accept(f, _settings, _log))
+                {
+                    continue;
+                }
                 var x = _psFactory.Parse(File.ReadAllText(f.FullName));
                 _log.Information("Rewriting {x}", f.Name);
                 await f.SafeWrite(x.DiskValue(_settings.Security.EncryptConfig), ownerOnly: true);
@@ -306,6 +310,10 @@ namespace PKISharp.WACS.Services
             var matches = Files(renewal, order).Where(x => x.Suffix is PfxPostFix or PfxPostFixLegacy);
             foreach (var match in matches)
             {
+                if (!FileTrust.Accept(match.File, _settings, _log))
+                {
+                    continue;
+                }
                 CertificateInfoCache info;
                 try
                 {
@@ -457,7 +465,7 @@ namespace PKISharp.WACS.Services
         public async Task StoreCsr(Order order, string csr)
         {
             var csrPath = new FileInfo(CsrPath(_settings, order, MaxCacheKeyVersion));
-            await csrPath.SafeWrite(csr);
+            await csrPath.SafeWrite(csr, ownerOnly: true);
             ClearCache(Files(order.Renewal, order.CacheKeyPart ?? "main")
                 .Where(x => x.Named && x.Suffix == CsrPostFix && !PathComparer.Equals(x.File.FullName, csrPath.FullName))
                 .Select(x => x.File));
