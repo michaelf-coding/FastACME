@@ -61,6 +61,7 @@ namespace PKISharp.WACS.Services
                 {
                     try
                     {
+                        FileTrust.PrepareWrite(_file, _settings, _log);
                         await _file.SafeWrite(val, ownerOnly: true);
                     } 
                     catch (Exception ex)
