@@ -1,5 +1,4 @@
-﻿using ARSoft.Tools.Net.Dns;
-using PKISharp.WACS.Configuration;
+﻿using PKISharp.WACS.Configuration;
 using PKISharp.WACS.Plugins.Base.Factories;
 using PKISharp.WACS.Services;
 using PKISharp.WACS.Services.Serialization;
@@ -30,7 +29,9 @@ namespace PKISharp.WACS.Plugins.ValidationPlugins.Dns
 
         private ArgumentResult<string?> TsigKeyAlgorithm => arguments.
             GetString<Rfc2136Arguments>(a => a.TsigKeyAlgorithm).
-            Validate(async x => Enum.TryParse<TSigAlgorithm>(x, true, out var algorithm), "unrecognized algorithm");
+            WithDefault(TsigAlgorithm.Sha256.Name).
+            Validate(async x => TsigAlgorithm.TryParse(x, out var algorithm) && !algorithm.Legacy,
+                $"unsupported algorithm, use one of {string.Join(", ", TsigAlgorithm.Recommended)}");
 
         public override async Task<Rfc2136Options?> Aquire(IInputService input, RunLevel runLevel)
         {

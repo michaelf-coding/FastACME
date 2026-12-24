@@ -251,6 +251,50 @@ namespace PKISharp.WACS.UnitTests.Tests.InstallationPluginTests
             });
         }
 
+        [TestMethod]
+        public void PowerShellIsStartedByFullPath()
+        {
+            var folder = Infrastructure.Directory.Temp().FullName;
+            var name = OperatingSystem.IsWindows() ? "custom-shell.exe" : "custom-shell";
+            var path = Path.Combine(folder, name);
+            File.WriteAllText(path, "");
+            Assert.AreEqual(path, ScriptClient.FindPowerShell(path));
+
+            var relative = $"custom-shell-{Guid.NewGuid():N}";
+            var original = Environment.GetEnvironmentVariable("PATH");
+            try
+            {
+                Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator, ".", "", folder, original));
+                Assert.AreEqual(path, ScriptClient.FindPowerShell("custom-shell"));
+                // Relative to the current folder, which may be on another drive than the temporary folder
+                Directory.CreateDirectory(relative);
+                File.WriteAllText(Path.Combine(relative, name), "");
+                Environment.SetEnvironmentVariable("PATH", relative);
+                Assert.ThrowsExactly<InvalidOperationException>(() => ScriptClient.FindPowerShell("custom-shell"));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("PATH", original);
+                if (Directory.Exists(relative))
+                {
+                    Directory.Delete(relative, true);
+                }
+            }
+            Assert.ThrowsExactly<InvalidOperationException>(() => ScriptClient.FindPowerShell(Path.Combine("tools", name)));
+        }
+
+        [OSCondition(OperatingSystems.Windows)]
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("powershell.exe")]
+        [DataRow("PowerShell")]
+        public void WindowsPowerShellComesFromTheSystemFolder(string? setting)
+        {
+            var path = ScriptClient.FindPowerShell(setting);
+            Assert.StartsWith(Environment.SystemDirectory, path);
+            Assert.IsTrue(File.Exists(path));
+        }
+
         private static string FromHex(string hex) => Encoding.UTF8.GetString(Convert.FromHexString(hex));
 
         private async Task<EchoResult> Echo(FileInfo script, string template, Dictionary<string, string?> replacements, MockSettingsService? settings = null)
