@@ -43,6 +43,10 @@ namespace PKISharp.WACS.Plugins.SecretPlugins
                 path = Path.Join(settings.Client.ConfigurationPath, "secrets.json");
             }
             _file = new FileInfo(path);
+            if (_file.Exists)
+            {
+                FileTrust.Require(_file, settings, log);
+            }
             CredentialEntryCollection? parsed;
             try
             {
